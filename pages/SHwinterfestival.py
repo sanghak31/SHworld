@@ -1,122 +1,126 @@
-import streamlit as st
 import random
 import time
 
-st.set_page_config(page_title="Random Snowball Fight", page_icon="⛄", layout="centered")
+import streamlit as st
 
-DAMAGES = [1, 3, 5, 9]
-MY_MAX_HP = 20
+st.set_page_config(page_title="random snowball fight", page_icon="❄️")
+
+DAMAGES = [1, 3, 5, 9]   # 눈덩이 피해는 1, 3, 5, 9 중 하나
+MY_MAX_HP = 20           # 내 HP
 
 
-def enemy_max_hp(level):
-    # 레벨 1은 HP 10, 레벨이 오를 때마다 +5
+def opp_max_hp(level):
+    # 레벨 1은 상대 HP 10, 레벨이 오를수록 5씩 증가
     return 10 + (level - 1) * 5
 
 
-# ---------- 상태 초기화 ----------
-defaults = {
-    'level': 1,
-    'round': 1,
-    'my_hp': MY_MAX_HP,
-    'enemy_hp': enemy_max_hp(1),
-    'phase': 'show',      # show -> shuffle -> pick -> fight -> round_end / win / lose
-    'snowballs': None,
-    'order': [],
-    'player_pick': None,
-    'ai_pick': None,
-    'log': [],
-}
-for k, v in defaults.items():
-    if k not in st.session_state:
-        st.session_state[k] = v
+def new_round():
+    s = st.session_state
+    s.balls = random.sample(DAMAGES, 3)   # 랜덤 데미지 눈덩이 3개
+    s.phase = "show"                      # show -> pick -> throw
+    s.my_idx = None
+    s.ai_idx = None
 
 
-def new_snowballs():
-    return [random.choice(DAMAGES) for _ in range(3)]
-
-
-if st.session_state.snowballs is None:
-    st.session_state.snowballs = new_snowballs()
-
-
-# ---------- 게임 진행 함수 ----------
 def start_level(level):
-    st.session_state.level = level
-    st.session_state.round = 1
-    st.session_state.my_hp = MY_MAX_HP
-    st.session_state.enemy_hp = enemy_max_hp(level)
-    start_round(reset_round_count=False)
+    s = st.session_state
+    s.level = level
+    s.my_hp = MY_MAX_HP
+    s.opp_hp = opp_max_hp(level)
+    s.log = []
+    new_round()
 
 
-def start_round(reset_round_count=True):
-    if reset_round_count:
-        st.session_state.round += 1
-    st.session_state.snowballs = new_snowballs()
-    st.session_state.order = []
-    st.session_state.player_pick = None
-    st.session_state.ai_pick = None
-    st.session_state.log = []
-    st.session_state.phase = 'show'
+if "level" not in st.session_state:
+    start_level(1)
+
+s = st.session_state
+
+st.title("❄️ random snowball fight")
+st.caption(f"레벨 {s.level}")
+
+opp_ph = st.empty()
+my_ph = st.empty()
 
 
-def go_shuffle():
-    st.session_state.phase = 'shuffle'
+def draw_hp():
+    opp_ph.markdown(f"### 🧊 상대 HP: **{s.opp_hp}** / {opp_max_hp(s.level)}")
+    opp_ph.progress(max(s.opp_hp, 0) / opp_max_hp(s.level))
+    my_ph.markdown(f"### 🧤 내 HP: **{s.my_hp}** / {MY_MAX_HP}")
+    my_ph.progress(max(s.my_hp, 0) / MY_MAX_HP)
 
 
-def pick_snowball(i):
-    st.session_state.player_pick = i
-    remaining = [j for j in range(3) if j != i]
-    st.session_state.ai_pick = random.choice(remaining)
-    st.session_state.phase = 'fight'
-
-
-# ---------- 화면 요소 ----------
-def snowball_card(value=None, highlight=None):
-    colors = {'me': '#FFF3B0', 'ai': '#FFD6D6', None: '#E8F4FD'}
-    text = f"💥 {value}" if value is not None else "❓"
-    st.markdown(
-        f"<div style='background:{colors[highlight]}; border:2px solid #9CC9EE; "
-        f"border-radius:12px; padding:18px 0; text-align:center; font-size:30px; "
-        f"line-height:1.5;'>⛄<br>{text}</div>",
-        unsafe_allow_html=True,
-    )
-
-
-def render_hp(box, enemy_hp, my_hp):
-    e_max = enemy_max_hp(st.session_state.level)
-    with box.container():
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown("### 🤖 상대")
-            st.markdown(f"## ❤️ {max(enemy_hp, 0)} / {e_max}")
-            st.progress(min(max(enemy_hp / e_max, 0), 1))
-        with c2:
-            st.markdown("### 🧑 나")
-            st.markdown(f"## ❤️ {max(my_hp, 0)} / {MY_MAX_HP}")
-            st.progress(min(max(my_hp / MY_MAX_HP, 0), 1))
-
-
-def animate_damage(box, target, amount):
-    """HP를 1씩 순차적으로 깎는 연출"""
-    key = 'enemy_hp' if target == 'enemy' else 'my_hp'
-    for _ in range(amount):
-        if st.session_state[key] <= 0:
+def drain(key, dmg):
+    """HP가 1씩 순차적으로 줄어드는 연출"""
+    for _ in range(dmg):
+        if s[key] <= 0:
             break
-        st.session_state[key] -= 1
-        render_hp(box, st.session_state.enemy_hp, st.session_state.my_hp)
-        time.sleep(0.25)
+        s[key] -= 1
+        draw_hp()
+        time.sleep(0.3)
 
 
-# ---------- 메인 화면 ----------
-st.title("⛄ Random Snowball Fight")
-st.markdown(f"### 🎯 레벨 {st.session_state.level} · 라운드 {st.session_state.round}")
+draw_hp()
+st.divider()
 
-hp_box = st.empty()
-render_hp(hp_box, st.session_state.enemy_hp, st.session_state.my_hp)
-st.markdown("---")
+# ---------- 게임 종료 화면 ----------
+if s.phase == "win":
+    st.success(f"🎉 레벨 {s.level} 클리어!")
+    if st.button("다음 레벨로 ▶"):
+        start_level(s.level + 1)
+        st.rerun()
+    st.stop()
 
-phase = st.session_state.phase
+if s.phase == "lose":
+    st.error("💀 눈덩이에 맞아 쓰러졌어요...")
+    if st.button("레벨 1부터 다시 시작"):
+        start_level(1)
+        st.rerun()
+    st.stop()
 
-# 1. 눈덩이 3개 공개
-if phase == 'show':
-    st.markdown("#### ❄️ 이번 라운드의 눈덩이를
+# ---------- 1단계: 눈덩이 3개 보여주기 ----------
+if s.phase == "show":
+    st.subheader("이번 라운드의 눈덩이")
+    cols = st.columns(3)
+    for c, d in zip(cols, s.balls):
+        c.metric("⛄ 피해량", d)
+    st.write("잘 기억해두세요! 곧 섞습니다.")
+    if st.button("🔀 섞기!"):
+        random.shuffle(s.balls)
+        s.phase = "pick"
+        st.rerun()
+
+# ---------- 2단계: 하나 고르기 ----------
+elif s.phase == "pick":
+    st.subheader("눈덩이를 하나 고르세요")
+    cols = st.columns(3)
+    for i, c in enumerate(cols):
+        if c.button(f"❄️ 눈덩이 {i + 1}", key=f"pick{i}", use_container_width=True):
+            s.my_idx = i
+            s.ai_idx = random.choice([j for j in range(3) if j != i])
+            s.phase = "throw"
+            st.rerun()
+
+# ---------- 3단계: 던지기 (플레이어 먼저, 그다음 AI) ----------
+elif s.phase == "throw":
+    my_d = s.balls[s.my_idx]
+    ai_d = s.balls[s.ai_idx]
+    st.subheader("준비 완료!")
+    st.write(f"내가 고른 눈덩이: **{s.my_idx + 1}번** · 상대가 고른 눈덩이: **{s.ai_idx + 1}번**")
+
+    if st.button("🎯 던지기!"):
+        st.write(f"내 눈덩이! 피해 **{my_d}**")
+        drain("opp_hp", my_d)
+        if s.opp_hp <= 0:
+            s.phase = "win"
+            st.rerun()
+
+        time.sleep(0.4)
+        st.write(f"상대의 눈덩이! 피해 **{ai_d}**")
+        drain("my_hp", ai_d)
+        if s.my_hp <= 0:
+            s.phase = "lose"
+            st.rerun()
+
+        new_round()
+        st.rerun()
