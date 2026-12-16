@@ -12,50 +12,108 @@ BASE_MY_HP = 20          # 내 기본 최대 HP
 
 # ---------------------------------------------------------------- 능력 목록
 # kind: passive(상시) / pre(눈덩이 고르기 전) / post(눈덩이 고른 후)
-# val: 1개(100%) 보유 시 효과 수치. n개 보유 시 val * n (n00%)
-# cap: 효과 수치 상한 (확률 100%, 눈덩이 3개 등)
+# eff(lv): 보유 단계(lv)별 효과 수치. lv 1 = 처음 얻음, lv 2 = 1번 강화 ...
+# desc: 능력 설명 ({v} = 현재 효과 수치)
+# up_name / up: 이미 가진 능력을 다시 얻을 때(강화) 보여줄 이름과 설명
+#               ({a} = 지금 수치, {b} = 강화 후 수치, {ro} = 로/으로)
+#               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 ABILITIES = {
-    "padding": dict(name="패딩", icon="🧥", kind="post", cd=4, val=4,
-                    desc="사용시 다음 눈덩이로부터 받는 피해가 {v} 감소합니다"),
-    "pebble": dict(name="자갈돌 첨가", icon="🪨", kind="passive", cd=0, val=1,
-                   desc="나의 눈덩이의 데미지가 {v} 증가합니다"),
-    "rock": dict(name="짱돌 첨가", icon="🗿", kind="post", cd=4, val=5,
-                 desc="사용시 다음 나의 눈덩이의 데미지가 {v} 증가합니다"),
-    "agile": dict(name="민첩 훈련", icon="🤸", kind="passive", cd=0, val=10, cap=100,
-                  desc="상대방의 눈덩이를 {v}% 확률로 피합니다"),
-    "roll": dict(name="구르기", icon="🌀", kind="post", cd=6, val=50, cap=100,
-                 desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다"),
-    "radar": dict(name="감지 레이터", icon="🔍", kind="pre", cd=4, val=1, cap=3,
-                  desc="사용시 선택한 눈덩이 {v}개의 데미지 정보를 알려줍니다"),
-    "ambi": dict(name="양손잡이", icon="🙌", kind="pre", cd=7, val=1, cap=2,
-                 desc="사용시 눈덩이를 {v}개 골라 던집니다"),
-    "stamina": dict(name="체력 훈련", icon="💪", kind="passive", cd=0, val=10,
-                    desc="나의 최대 체력이 {v} 증가합니다"),
+    "padding": dict(
+        name="패딩 착용", icon="🧥", kind="post", cd=4,
+        eff=lambda lv: 4 * lv,
+        desc="사용시 다음 눈덩이로부터 받는 피해가 {v} 감소합니다",
+        up_name="패딩 강화",
+        up="패딩 착용의 받는 피해 감소량이 {a}→{b}{ro} 증가합니다"),
+    "pebble": dict(
+        name="자갈돌 첨가", icon="🪨", kind="passive", cd=0,
+        eff=lambda lv: 1 * lv,
+        desc="나의 눈덩이의 데미지가 {v} 증가합니다"),
+    "rock": dict(
+        name="짱돌 첨가", icon="🗿", kind="post", cd=4,
+        eff=lambda lv: 5 * lv,
+        desc="사용시 다음 나의 눈덩이의 데미지가 {v} 증가합니다",
+        up_name="짱돌 강화",
+        up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
+    "agile": dict(
+        name="민첩 훈련", icon="🤸", kind="passive", cd=0,
+        eff=lambda lv: min(10 * lv, 100),
+        desc="상대방의 눈덩이를 {v}% 확률로 피합니다"),
+    "roll": dict(
+        name="구르기", icon="🌀", kind="post", cd=6,
+        eff=lambda lv: min(40 + 20 * (lv - 1), 100),
+        desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다",
+        up_name="구르기 강화",
+        up="구르기의 회피 확률이 {a}%→{b}%로 증가합니다"),
+    "radar": dict(
+        name="감지 레이더", icon="🔍", kind="pre", cd=4,
+        eff=lambda lv: min(20 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%)
+        desc="사용시 선택한 눈덩이 1개의 데미지 정보를 알려줍니다",
+        up_name="감지 레이더 강화",
+        up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
+    "ambi": dict(
+        name="양손잡이", icon="🙌", kind="pre", cd=7,
+        eff=lambda lv: max(7 - (lv - 1), 1),          # 쿨타임
+        desc="사용시 눈덩이를 2개 골라 던집니다",
+        up_name="양손잡이 강화",
+        up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
+    "stamina": dict(
+        name="체력 훈련", icon="💪", kind="passive", cd=0,
+        eff=lambda lv: 10 * lv,
+        desc="나의 최대 체력이 {v} 증가합니다"),
 }
 
 
+def josa_ro(n):
+    """숫자 뒤 조사: 끝자리가 0(영/십/백), 3(삼), 6(육)이면 '으로', 나머지는 '로'"""
+    return "으로" if n % 10 in (0, 3, 6) else "로"
+
+
 def lv_of(k):
-    """보유 개수(= 배율). 없으면 0"""
+    """보유 단계. 없으면 0"""
     return s.ab_lv.get(k, 0)
 
 
-def ab_value(k, lv=None):
-    """능력 효과 수치 = 기본 수치 x 보유 개수 (상한 적용)"""
-    a = ABILITIES[k]
+def eff(k, lv=None):
     lv = lv_of(k) if lv is None else lv
-    v = min(a["val"] * lv, a.get("cap", 10 ** 9))
-    if k == "ambi":          # 양손잡이: 기본 1개 + 추가 개수 (최대 3개 = 전부)
-        v += 1
-    return v
+    return ABILITIES[k]["eff"](lv) if lv > 0 else 0
 
 
-def ab_desc(k, lv=None):
-    return ABILITIES[k]["desc"].format(v=ab_value(k, lv))
+def cd_of(k):
+    """쿨타임 (양손잡이는 강화할수록 줄어듦)"""
+    return eff(k) if k == "ambi" else ABILITIES[k]["cd"]
 
 
-def kind_tag(a):
+def desc_of(k, lv=None):
+    """현재 보유 단계 기준 설명"""
+    lv = max(lv_of(k) if lv is None else lv, 1)
+    a = ABILITIES[k]
+    if k == "radar":
+        p = eff(k, lv)
+        return a["desc"] + (f" ({p}% 확률로 다른 하나의 눈덩이 정보도 알려줍니다)" if p else "")
+    if k == "ambi":
+        return a["desc"]
+    return a["desc"].format(v=eff(k, lv))
+
+
+def up_desc_of(k):
+    """이미 가진 능력을 다시 얻을 때(강화) 설명"""
+    lv = lv_of(k)
+    a_, b_ = eff(k, lv), eff(k, lv + 1)
+    if k == "radar" and a_ == 0:
+        return f"감지 레이더 사용시 {b_}% 확률로 다른 하나의 눈덩이의 정보도 알려줍니다"
+    return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
+
+
+def is_maxed(k):
+    """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등)"""
+    lv = lv_of(k)
+    return lv > 0 and eff(k, lv + 1) == eff(k, lv)
+
+
+def kind_tag(k):
     """상시 능력은 [상시], 사용 능력은 쿨타임 정보만 보여줌 (사용 시점은 알려주지 않음)"""
-    return "상시" if a["kind"] == "passive" else f"쿨타임 {a['cd']}라운드"
+    a = ABILITIES[k]
+    return "상시" if a["kind"] == "passive" else f"쿨타임 {cd_of(k)}라운드"
 
 
 def opp_max_hp(level):
@@ -84,10 +142,9 @@ def new_round():
     s.ai_idx = None
     s.mode = None                         # None / "detect" / "double"
     s.double_sel = []
-    s.double_need = 0                     # 양손잡이로 골라야 하는 눈덩이 수
-    s.detect_left = 0                     # 감지 레이더로 더 확인할 수 있는 눈덩이 수
     s.mode_idx = None                     # 지금 쓰는 '고르기 전' 능력(보유 슬롯 번호)
     s.detected = []
+    s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
     s.active = set()                      # 이번 라운드에 켜 둔 '고른 후' 능력(보유 슬롯 번호)
 
 
@@ -96,20 +153,19 @@ def start_level(level):
     s.my_hp = s.my_max
     s.opp_hp = opp_max_hp(level)
     s.cd = [0] * len(s.abilities)         # 능력마다 쿨타임 (레벨 시작 시 초기화)
-    s.log = []
     new_round()
 
 
 def reset_game():
     s.abilities = []                      # 보유 능력 (종류별 1칸, 중복 없음)
-    s.ab_lv = {}                          # 능력별 보유 개수 = 배율 (1개 100%, 2개 200% ...)
+    s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
     s.my_max = BASE_MY_HP
     start_level(1)
 
 
 def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
-    s.cd[idx] = ABILITIES[s.abilities[idx]]["cd"] + 1
+    s.cd[idx] = cd_of(s.abilities[idx]) + 1
 
 
 def end_round():
@@ -119,11 +175,12 @@ def end_round():
 
 def clear_level():
     s.phase = "clear"
-    s.offer = random.sample(list(ABILITIES), 3)   # 능력 3가지 중 하나 선택
+    pool = [k for k in ABILITIES if not is_maxed(k)]   # 최대로 강화된 능력은 제외
+    s.offer = random.sample(pool, min(3, len(pool)))   # 능력 3가지 중 하나 선택
 
 
-# 이전 버전(같은 능력을 여러 칸 보유) 세션이면 새로 시작
-if "level" not in s or "ab_lv" not in s:
+# 이전 버전 세션이면 새로 시작
+if "level" not in s or "ab_lv" not in s or "radar_msg" not in s:
     reset_game()
 
 # ---------------------------------------------------------------- 화면 상단
@@ -132,16 +189,19 @@ st.caption(f"레벨 {s.level}")
 
 with st.sidebar:
     st.header("내 능력")
-    st.caption("같은 능력을 여러 번 얻으면 효과 배율이 올라가요. (1개 100%, 2개 200%, 3개 300% ...)")
+    st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
     if not s.abilities:
         st.write("아직 능력이 없어요.")
     for idx, k in enumerate(s.abilities):
         a = ABILITIES[k]
         lv = lv_of(k)
+        badge = ""
+        if lv > 1:
+            badge = f" `강화 {lv - 1}`" if "up" in a else f" `x{lv}`"
         tag = " `상시`" if a["kind"] == "passive" else ""
-        line = f"{a['icon']} **{a['name']}** `{lv * 100}%`{tag}  \n{ab_desc(k)}"
+        line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k)}"
         if a["kind"] != "passive":
-            line += f"  \n쿨타임 {a['cd']}라운드" + (
+            line += f"  \n쿨타임 {cd_of(k)}라운드" + (
                 f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 사용 가능")
         st.markdown(line)
 
@@ -173,6 +233,8 @@ CARD_CSS = """
 .ab-card .own { font-size: 0.85rem; font-weight: 700; color: #78909c; margin-top: 8px; }
 .ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
 .ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
+.ab-card.upg { border-color: #8e24aa; background: #f3e5f5; }
+.ab-card.upg .tag { color: #8e24aa; }
 .ab-card.dim { opacity: 0.45; }
 /* 사용 가능: 초록 / 적용중: 진한 초록 / 쿨타임: 회색 */
 .ab-card.s-ready { border-color: #43a047; } .ab-card.s-ready .tag { color: #43a047; }
@@ -218,30 +280,43 @@ def card_html(i, value=None, who=None):
             f'<div class="tag">{tag}</div></div>')
 
 
-def ability_card(k, lv=1, owned=0, state=None, cd_left=0, still=False):
-    """state: None(선택 화면) / 'active'(적용중) / 'ready'(사용 가능) / 'cool'(쿨타임 중)
-    lv: 카드에 표시할 효과 배율(보유 개수), owned: 선택 화면에서 현재 보유 개수"""
+def _card(cls, icon, name, tag, desc, extra=""):
+    return (f'<div class="ab-card {cls}"><div class="icon">{icon}</div>'
+            f'<div class="name">{name}</div>'
+            f'<div class="tag">[{tag}]</div>'
+            f'<div class="desc">{desc}</div>{extra}</div>')
+
+
+def offer_card(k):
+    """레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화)을 구분"""
     a = ABILITIES[k]
     cls = "passive" if a["kind"] == "passive" else "act"
-    if state:
-        cls += f" s-{state}"
-    cls += " still" if still else ""
-    tag = {"active": "적용중", "ready": "사용 가능",
-           "cool": f"남은 쿨타임 : {cd_left}"}.get(state) or kind_tag(a)
-    extra = ""
-    if owned:
-        extra = (f'<div class="own">현재 {owned * 100}% → 선택 시 {(owned + 1) * 100}%'
-                 f'<br>(지금: {ab_desc(k, owned)})</div>')
-    elif state and lv > 1:
-        extra = f'<div class="own">효과 {lv * 100}%</div>'
-    return (f'<div class="ab-card {cls}"><div class="icon">{a["icon"]}</div>'
-            f'<div class="name">{a["name"]}</div>'
-            f'<div class="tag">[{tag}]</div>'
-            f'<div class="desc">{ab_desc(k, lv)}</div>{extra}</div>')
+    owned = lv_of(k)
+    if not owned:                                  # 처음 얻는 능력
+        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
+                     '<div class="own">새 능력</div>')
+    if "up" in a:                                  # 강화
+        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k),
+                     f'<div class="own">보유 중인 {a["name"]}을(를) 강화합니다</div>')
+    # 상시 능력: 같은 설명, 효과만 더해짐
+    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
+                 f'<div class="own">보유 중 · 효과가 더해져요<br>'
+                 f'(현재 {eff(k)} → 선택 시 {eff(k, owned + 1)})</div>')
 
 
-def ability_use_cards(idxs, extra_disabled=False):
-    """능력 카드를 그린다. 카드 자체를 누르면 사용. 눌린 능력의 번호를 돌려준다."""
+def use_card(k, state, cd_left):
+    """state: 'active'(적용중) / 'ready'(사용 가능) / 'cool'(쿨타임 중)"""
+    a = ABILITIES[k]
+    tag = {"active": "적용중 · 다시 누르면 취소", "ready": "사용 가능",
+           "cool": f"남은 쿨타임 : {cd_left}"}[state]
+    lv = lv_of(k)
+    extra = f'<div class="own">강화 {lv - 1}단계</div>' if lv > 1 else ""
+    return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k), extra)
+
+
+def ability_use_cards(idxs, lock_others=False):
+    """능력 카드를 그린다. 카드 자체를 누르면 사용 / 적용중이면 취소.
+    lock_others: 적용중이 아닌 카드는 누를 수 없게 함. 눌린 능력의 번호를 돌려준다."""
     clicked = None
     for row in range(0, len(idxs), 3):
         cols = st.columns(3)
@@ -251,11 +326,9 @@ def ability_use_cards(idxs, extra_disabled=False):
             ready = s.cd[idx] == 0 and not used
             state = "active" if used else ("ready" if ready else "cool")
             with c.container(key=f"abcard_{idx}"):
-                st.markdown(ability_card(k, lv=lv_of(k), state=state,
-                                         cd_left=s.cd[idx], still=True),
-                            unsafe_allow_html=True)
-                if st.button(" ", key=f"use_{idx}",
-                             disabled=(not ready) or extra_disabled):
+                st.markdown(use_card(k, state, s.cd[idx]), unsafe_allow_html=True)
+                clickable = used or (ready and not lock_others)
+                if st.button(" ", key=f"use_{idx}", disabled=not clickable):
                     clicked = idx
     return clicked
 
@@ -304,17 +377,15 @@ if s.phase == "clear":
     st.subheader("능력을 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
     for c, k in zip(cols, s.offer):
-        owned = lv_of(k)
-        # 이미 가진 능력이면 선택 후(배율 +100%) 효과를 보여줌
-        c.markdown(ability_card(k, lv=owned + 1, owned=owned), unsafe_allow_html=True)
+        c.markdown(offer_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"ab_{k}", use_container_width=True):
             if k in s.ab_lv:
-                s.ab_lv[k] += 1           # 같은 능력: 칸을 늘리지 않고 배율만 올림
+                s.ab_lv[k] += 1           # 이미 가진 능력: 강화
             else:
                 s.abilities.append(k)
                 s.ab_lv[k] = 1
             if k == "stamina":
-                s.my_max += ABILITIES["stamina"]["val"]
+                s.my_max += 10
             start_level(s.level + 1)
             st.rerun()
     st.stop()
@@ -326,20 +397,17 @@ if s.phase == "lose":
         st.rerun()
     st.stop()
 
-if s.log:
-    st.caption("지난 라운드: " + " / ".join(s.log))
-
 # ---------------------------------------------------------------- 1단계: 눈덩이 3개 보여주기
 if s.phase == "show":
     st.subheader("이번 라운드의 눈덩이")
     cols = st.columns(3)
     for i, c in enumerate(cols):
         c.markdown(card_html(i, s.balls[i], "show"), unsafe_allow_html=True)
-    st.write("잘 기억해두세요! 곧 섞습니다.")
     if st.button("🔀 섞기!"):
         random.shuffle(s.balls)
         s.phase = "pick"
         st.rerun()
+    st.write("잘 기억해두세요! 곧 섞습니다.")
 
 # ---------------------------------------------------------------- 2단계: 하나 고르기
 elif s.phase == "pick":
@@ -351,17 +419,16 @@ elif s.phase == "pick":
     )
 
     if s.mode == "detect":
-        st.info(f"🔍 데미지를 확인할 눈덩이를 선택하세요. (남은 {s.detect_left}개)")
+        st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
     elif s.mode == "double":
-        st.info(f"🙌 던질 눈덩이를 {s.double_need}개 고르세요. "
-                f"({len(s.double_sel)}/{s.double_need})")
-    if s.mode:
-        if st.button("능력 사용 취소"):
-            s.mode = None
-            s.mode_idx = None
-            s.double_sel = []
-            s.detect_left = 0
-            st.rerun()
+        st.info(f"🙌 던질 눈덩이를 두 개 고르세요. ({len(s.double_sel)}/2)")
+    if s.radar_msg:
+        st.success(s.radar_msg)
+
+    def cancel_mode():
+        s.mode = None
+        s.mode_idx = None
+        s.double_sel = []
 
     with st.container(key="ballrow"):
         cols = st.columns(3)
@@ -376,20 +443,20 @@ elif s.phase == "pick":
                 if s.mode == "detect":
                     s.detected.append(i)
                     use_ability(s.mode_idx)
-                    s.detect_left -= 1
-                    if s.detect_left <= 0 or len(s.detected) == 3:
-                        s.mode = None
-                        s.mode_idx = None
-                        s.detect_left = 0
+                    # 감지 레이더 강화: 확률적으로 다른 눈덩이 하나도 공개
+                    others = [j for j in range(3) if j not in s.detected]
+                    if others and random.random() < eff("radar") / 100:
+                        j = random.choice(others)
+                        s.detected.append(j)
+                        s.radar_msg = f"🔍 감지 레이더 강화! 눈덩이 {j + 1}의 정보도 알아냈어요."
+                    cancel_mode()
                 elif s.mode == "double":
                     s.double_sel.append(i)
-                    if len(s.double_sel) == s.double_need:
+                    if len(s.double_sel) == 2:
                         use_ability(s.mode_idx)
-                        s.mode_idx = None
                         s.my_idxs = list(s.double_sel)
-                        rest = [j for j in range(3) if j not in s.my_idxs]
-                        s.ai_idx = rest[0] if rest else None   # 3개 다 가져가면 상대는 못 던짐
-                        s.mode = None
+                        s.ai_idx = [j for j in range(3) if j not in s.my_idxs][0]
+                        cancel_mode()
                         s.phase = "throw"
                 else:
                     s.my_idxs = [i]
@@ -397,36 +464,34 @@ elif s.phase == "pick":
                     s.phase = "throw"
                 st.rerun()
 
-    # 눈덩이 선택 아래에 능력 카드
+    # 눈덩이 선택 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     pre = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "pre"]
     if pre:
         st.markdown("**능력**")
-        clicked = ability_use_cards(pre, extra_disabled=s.mode is not None)
+        clicked = ability_use_cards(pre, lock_others=s.mode is not None)
         if clicked is not None:
-            k = s.abilities[clicked]
-            s.mode_idx = clicked
-            s.double_sel = []
-            if k == "radar":
-                s.mode = "detect"
-                s.detect_left = min(ab_value(k), 3 - len(s.detected))
-                if s.detect_left <= 0:            # 이미 다 확인한 경우
-                    s.mode = None
-                    s.mode_idx = None
+            if clicked == s.mode_idx:                 # 취소
+                cancel_mode()
             else:
-                s.mode = "double"
-                s.double_need = ab_value(k)
+                k = s.abilities[clicked]
+                if k == "radar" and len(s.detected) == 3:
+                    pass                              # 이미 전부 확인함
+                else:
+                    s.mode_idx = clicked
+                    s.double_sel = []
+                    s.mode = "detect" if k == "radar" else "double"
             st.rerun()
 
 # ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
 elif s.phase == "throw":
     my_ds = [s.balls[i] for i in s.my_idxs]
-    ai_d = s.balls[s.ai_idx] if s.ai_idx is not None else None
+    ai_d = s.balls[s.ai_idx]
 
-    # 피해 계산 (배율 적용): 추가/감소량은 합쳐서 하나로 표시 (예: 9+6, 9-8)
+    # 피해 계산: 추가/감소량은 합쳐서 하나로 표시 (예: 9+6, 9-8)
     act = {s.abilities[i] for i in s.active}
-    pebble = ab_value("pebble")                                # 상시
-    rock = ab_value("rock") if "rock" in act else 0            # 첫 번째 눈덩이에만
-    padding = ab_value("padding") if "padding" in act else 0
+    pebble = eff("pebble")                                     # 상시
+    rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
+    padding = eff("padding") if "padding" in act else 0
 
     my_final, my_formula = [], []
     for n, d in enumerate(my_ds):
@@ -434,14 +499,11 @@ elif s.phase == "throw":
         my_final.append(d + plus)
         my_formula.append(f"{d}+{plus}" if plus else f"{d}")
 
-    if ai_d is not None:
-        ai_final = max(0, ai_d - padding)
-        ai_formula = f"{ai_d}-{padding}" if padding else f"{ai_d}"
-    else:
-        ai_final, ai_formula = 0, "없음"
+    ai_final = max(0, ai_d - padding)
+    ai_formula = f"{ai_d}-{padding}" if padding else f"{ai_d}"
 
-    agile_p = ab_value("agile") / 100
-    roll_p = ab_value("roll") / 100 if "roll" in act else 0
+    agile_p = eff("agile") / 100
+    roll_p = eff("roll") / 100 if "roll" in act else 0
     dodge_p = 1 - (1 - agile_p) * (1 - roll_p)
 
     st.subheader("준비 완료!")
@@ -456,49 +518,43 @@ elif s.phase == "throw":
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
-    # 눈덩이 카드 아래에 능력 카드
+    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula))
+    st.write(f"상대 눈덩이 피해: **{ai_formula}**"
+             + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
+
+    # 눈덩이와 능력 사이에 던지기 버튼
+    if st.button("🎯 던지기!"):
+        for n, d in enumerate(my_final):
+            name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
+            st.write(f"{name}! 피해 **{my_formula[n]}**")
+            drain("opp_hp", d)
+            if s.opp_hp <= 0:
+                clear_level()
+                st.rerun()
+
+        time.sleep(0.4)
+        if random.random() < dodge_p:
+            st.write("🌀 상대의 눈덩이를 피했다!")
+        else:
+            st.write(f"상대의 눈덩이! 피해 **{ai_formula}**")
+            drain("my_hp", ai_final)
+            if s.my_hp <= 0:
+                s.phase = "lose"
+                st.rerun()
+
+        end_round()
+        st.rerun()
+
+    # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
     if post:
         st.markdown("**능력**")
         clicked = ability_use_cards(post)
         if clicked is not None:
-            s.active.add(clicked)
-            use_ability(clicked)
-            st.rerun()
-
-    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula))
-    if ai_d is None:
-        st.write("상대는 던질 눈덩이가 없어요!")
-    else:
-        st.write(f"상대 눈덩이 피해: **{ai_formula}**"
-                 + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
-
-    if st.button("🎯 던지기!"):
-        log = []
-        for n, d in enumerate(my_final):
-            name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
-            st.write(f"{name}! 피해 **{my_formula[n]}**")
-            drain("opp_hp", d)
-            log.append(f"{name} {my_formula[n]}")
-            if s.opp_hp <= 0:
-                clear_level()
-                st.rerun()
-
-        if ai_d is not None:
-            time.sleep(0.4)
-            if random.random() < dodge_p:
-                st.write("🌀 상대의 눈덩이를 피했다!")
-                log.append("상대 눈덩이 회피")
+            if clicked in s.active:              # 취소: 쿨타임도 되돌림
+                s.active.discard(clicked)
+                s.cd[clicked] = 0
             else:
-                st.write(f"상대의 눈덩이! 피해 **{ai_formula}**")
-                drain("my_hp", ai_final)
-                log.append(f"상대 눈덩이 {ai_formula}")
-                if s.my_hp <= 0:
-                    s.phase = "lose"
-                    st.rerun()
-        else:
-            log.append("상대 눈덩이 없음")
-
-        end_round()
-        s.log = log
-        st.rerun()
+                s.active.add(clicked)
+                use_ability(clicked)
+            st.rerun()
