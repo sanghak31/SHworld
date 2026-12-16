@@ -26,10 +26,19 @@ BALL_TABLE = [
 ]
 
 
+def ice_bonus(level):
+    """레벨 10 이후 얼음덩이 추가 피해 (누적).
+    레벨이 1 오를 때마다 (그전 레벨 // 10)만큼 더해짐
+    → 11~20레벨: +1씩, 21~30레벨: +2씩, 31~40레벨: +3씩 ..."""
+    return sum((lv - 1) // 10 for lv in range(11, level + 1))
+
+
 def draw_ball():
     """현재 레벨에서 등장 가능한 것 중 중요도에 비례해 하나 뽑음"""
     pool = [b for b in BALL_TABLE if s.level >= b[3]]
     t, v, _, _ = random.choices(pool, weights=[b[2] for b in pool])[0]
+    if t == "ice":
+        v += ice_bonus(s.level)
     return {"v": v, "t": t}
 
 
