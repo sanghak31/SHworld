@@ -30,7 +30,11 @@ ABILITIES = {
     "stamina": dict(name="체력 훈련", icon="💪", kind="passive", cd=0,
                     desc="나의 최대 체력이 10 증가합니다"),
 }
-KIND_LABEL = {"passive": "상시", "pre": "눈덩이 고르기 전", "post": "눈덩이 고른 후"}
+
+
+def kind_tag(a):
+    """상시 능력은 [상시], 사용 능력은 쿨타임 정보만 보여줌 (사용 시점은 알려주지 않음)"""
+    return "상시" if a["kind"] == "passive" else f"쿨타임 {a['cd']}라운드"
 
 
 def opp_max_hp(level):
@@ -108,7 +112,8 @@ with st.sidebar:
         st.write("아직 능력이 없어요.")
     for idx, k in enumerate(s.abilities):
         a = ABILITIES[k]
-        line = f"{a['icon']} **{a['name']}** `{KIND_LABEL[a['kind']]}`  \n{a['desc']}"
+        tag = " `상시`" if a["kind"] == "passive" else ""
+        line = f"{a['icon']} **{a['name']}**{tag}  \n{a['desc']}"
         if a["kind"] != "passive":
             line += f"  \n쿨타임 {a['cd']}라운드" + (
                 f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 사용 가능")
@@ -141,8 +146,10 @@ CARD_CSS = """
 .ab-card .desc { font-size: 1rem; font-weight: 600; color: #000; }
 .ab-card .own { font-size: 0.85rem; font-weight: 700; color: #78909c; margin-top: 8px; }
 .ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
-.ab-card.pre { border-color: #fb8c00; } .ab-card.pre .tag { color: #fb8c00; }
-.ab-card.post { border-color: #8e24aa; } .ab-card.post .tag { color: #8e24aa; }
+.ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
+.ab-card.dim { opacity: 0.45; }
+.ab-card.still { animation: none; min-height: 210px; }
+.sb-card.show .tag { color: #78909c; }
 @keyframes sbflip {
     0%   { transform: rotateY(90deg) scale(0.9); }
     100% { transform: rotateY(0deg) scale(1); }
@@ -157,18 +164,47 @@ def card_html(i, value=None, who=None):
     if value is None:
         return (f'<div class="sb-card"><div class="big">❄️</div>'
                 f'<div class="tag">눈덩이 {i + 1}</div></div>')
-    tag = {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이"}.get(who, "아무도 안 고른 눈덩이")
+    tag = {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이",
+           "show": f"눈덩이 {i + 1}"}.get(who, "아무도 안 고른 눈덩이")
     return (f'<div class="sb-card flip {who}"><div class="big">{value}</div>'
             f'<div class="tag">{tag}</div></div>')
 
 
-def ability_card(a, owned):
-    cd_txt = f" · 쿨타임 {a['cd']}라운드" if a["cd"] else ""
-    own = f'<div class="own">현재 {owned}개 보유 (중첩)</div>' if owned else ""
-    return (f'<div class="ab-card {a["kind"]}"><div class="icon">{a["icon"]}</div>'
+def ability_card(a, owned=0, note=None, dim=False, still=False):
+    cls = "passive" if a["kind"] == "passive" else "act"
+    cls += (" dim" if dim else "") + (" still" if still else "")
+    extra = ""
+    if owned:
+        extra += f'<div class="own">현재 {owned}개 보유 (중첩)</div>'
+    if note:
+        extra += f'<div class="own">{note}</div>'
+    return (f'<div class="ab-card {cls}"><div class="icon">{a["icon"]}</div>'
             f'<div class="name">{a["name"]}</div>'
-            f'<div class="tag">[{KIND_LABEL[a["kind"]]}{cd_txt}]</div>'
-            f'<div class="desc">{a["desc"]}</div>{own}</div>')
+            f'<div class="tag">[{kind_tag(a)}]</div>'
+            f'<div class="desc">{a["desc"]}</div>{extra}</div>')
+
+
+def ability_use_cards(idxs, extra_disabled=False):
+    """능력 카드 + 사용 버튼을 그린다. 사용 버튼이 눌린 능력의 번호를 돌려준다."""
+    clicked = None
+    for row in range(0, len(idxs), 3):
+        cols = st.columns(3)
+        for c, idx in zip(cols, idxs[row:row + 3]):
+            a = ABILITIES[s.abilities[idx]]
+            used = idx in s.active
+            ready = s.cd[idx] == 0 and not used
+            if used:
+                note = "✅ 적용 중"
+            elif s.cd[idx]:
+                note = f"쿨타임 · 남은 {s.cd[idx]}라운드"
+            else:
+                note = "사용 가능"
+            c.markdown(ability_card(a, note=note, dim=not ready, still=True),
+                       unsafe_allow_html=True)
+            if c.button("사용", key=f"use_{idx}", use_container_width=True,
+                        disabled=(not ready) or extra_disabled):
+                clicked = idx
+    return clicked
 
 
 hp_ph = st.empty()
@@ -238,8 +274,8 @@ if s.log:
 if s.phase == "show":
     st.subheader("이번 라운드의 눈덩이")
     cols = st.columns(3)
-    for c, d in zip(cols, s.balls):
-        c.metric("⛄ 피해량", d)
+    for i, c in enumerate(cols):
+        c.markdown(card_html(i, s.balls[i], "show"), unsafe_allow_html=True)
     st.write("잘 기억해두세요! 곧 섞습니다.")
     if st.button("🔀 섞기!"):
         random.shuffle(s.balls)
@@ -254,22 +290,6 @@ elif s.phase == "pick":
         "font-weight: 700; border-radius: 14px;}</style>",
         unsafe_allow_html=True,
     )
-
-    # [눈덩이 고르기 전] 사용 능력 (보유한 개수만큼 각각 따로)
-    pre = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "pre"]
-    if pre:
-        cols = st.columns(len(pre))
-        for c, idx in zip(cols, pre):
-            a = ABILITIES[s.abilities[idx]]
-            ready = s.cd[idx] == 0
-            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[idx]})")
-            if c.button(label, key=f"use_{idx}", use_container_width=True,
-                        disabled=(not ready) or s.mode is not None,
-                        help=a["desc"]):
-                s.mode = "detect" if s.abilities[idx] == "radar" else "double"
-                s.mode_idx = idx
-                s.double_sel = []
-                st.rerun()
 
     if s.mode == "detect":
         st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
@@ -312,6 +332,17 @@ elif s.phase == "pick":
                     s.phase = "throw"
                 st.rerun()
 
+    # 눈덩이 선택 아래에 능력 카드 (보유한 개수만큼 각각 따로)
+    pre = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "pre"]
+    if pre:
+        st.markdown("**능력**")
+        clicked = ability_use_cards(pre, extra_disabled=s.mode is not None)
+        if clicked is not None:
+            s.mode = "detect" if s.abilities[clicked] == "radar" else "double"
+            s.mode_idx = clicked
+            s.double_sel = []
+            st.rerun()
+
 # ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
 elif s.phase == "throw":
     my_ds = [s.balls[i] for i in s.my_idxs]
@@ -328,26 +359,15 @@ elif s.phase == "throw":
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
-    # [눈덩이 고른 후] 사용 능력 (보유한 개수만큼 각각 따로)
+    # 눈덩이 카드 아래에 능력 카드 (보유한 개수만큼 각각 따로)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
     if post:
-        st.markdown("**능력 사용** (던지기 전에 사용하세요)")
-        for row in range(0, len(post), 3):
-            chunk = post[row:row + 3]
-            cols = st.columns(len(chunk))
-            for c, idx in zip(cols, chunk):
-                a = ABILITIES[s.abilities[idx]]
-                if idx in s.active:
-                    c.button(f"✅ {a['name']} 적용 중", key=f"use_{idx}", disabled=True,
-                             use_container_width=True)
-                    continue
-                ready = s.cd[idx] == 0
-                label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[idx]})")
-                if c.button(label, key=f"use_{idx}", disabled=not ready,
-                            use_container_width=True, help=a["desc"]):
-                    s.active.add(idx)
-                    use_ability(idx)
-                    st.rerun()
+        st.markdown("**능력**")
+        clicked = ability_use_cards(post)
+        if clicked is not None:
+            s.active.add(clicked)
+            use_ability(clicked)
+            st.rerun()
 
     # 최종 피해 / 회피 확률 계산 (같은 능력은 중첩)
     act = [s.abilities[i] for i in s.active]
