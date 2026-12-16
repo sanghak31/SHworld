@@ -11,7 +11,7 @@ DAMAGES = [1, 3, 5, 9]   # 눈덩이 피해는 1, 3, 5, 9 중 하나
 BASE_MY_HP = 20          # 내 기본 최대 HP
 
 # ---------------------------------------------------------------- 능력 목록
-# kind: passive(상시) / pre(눈덩이 고르기 전) / post(눈덩이 고른 후)
+# kind: passive(상시) / shuffle(섞기 전) / pre(고르기 전) / post(던지기 전)
 # eff(lv): 보유 단계(lv)별 효과 수치. lv 1 = 처음 얻음, lv 2 = 1번 강화 ...
 # desc: 능력 설명 ({v} = 현재 효과 수치)
 # up_name / up: 이미 가진 능력을 다시 얻을 때(강화) 보여줄 이름과 설명
@@ -116,10 +116,20 @@ def is_maxed(k):
     return lv > 0 and eff(k, lv + 1) == eff(k, lv)
 
 
+KIND_LABEL = {"passive": "상시", "shuffle": "섞기 전", "pre": "고르기 전", "post": "던지기 전"}
+USE_KIND_MAX = 3        # 사용 능력(섞기 전 / 고르기 전 / 던지기 전)은 종류별 최대 3가지까지 보유
+
+# 능력 등장 중요도 (등장 확률 = 중요도 / 후보 전체 중요도 합)
+WEIGHT_PASSIVE = 2      # 상시 능력
+WEIGHT_USE = 1          # 사용 능력
+WEIGHT_OWNED = 3        # 이미 얻은 능력 (강화)
+
+
 def kind_tag(k):
-    """상시 능력은 [상시], 사용 능력은 쿨타임 정보만 보여줌 (사용 시점은 알려주지 않음)"""
+    """[상시] 또는 [섞기 전/고르기 전/던지기 전 · 쿨타임]"""
     a = ABILITIES[k]
-    return "상시" if a["kind"] == "passive" else f"쿨타임 {cd_of(k)}라운드"
+    label = KIND_LABEL[a["kind"]]
+    return label if a["kind"] == "passive" else f"{label} · 쿨타임 {cd_of(k)}라운드"
 
 
 FINAL_LEVEL = 10   # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
@@ -187,8 +197,34 @@ def end_round():
 def clear_level():
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
-    pool = [k for k in ABILITIES if not is_maxed(k)]   # 최대로 강화된 능력은 제외
-    s.offer = random.sample(pool, min(3, len(pool)))   # 능력 3가지 중 하나 선택
+    s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
+
+
+def can_offer(k):
+    if is_maxed(k):                                    # 최대로 강화된 능력은 제외
+        return False
+    kind = ABILITIES[k]["kind"]
+    if lv_of(k) or kind == "passive":
+        return True
+    # 새 사용 능력: 같은 종류(섞기 전/고르기 전/던지기 전)를 이미 3가지 가졌으면 제외
+    return sum(ABILITIES[h]["kind"] == kind for h in s.abilities) < USE_KIND_MAX
+
+
+def weight_of(k):
+    if lv_of(k):
+        return WEIGHT_OWNED
+    return WEIGHT_PASSIVE if ABILITIES[k]["kind"] == "passive" else WEIGHT_USE
+
+
+def pick_offer(n):
+    """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음"""
+    pool = [k for k in ABILITIES if can_offer(k)]
+    out = []
+    while pool and len(out) < n:
+        k = random.choices(pool, weights=[weight_of(x) for x in pool])[0]
+        out.append(k)
+        pool.remove(k)
+    return out
 
 
 # 이전 버전 세션이면 새로 시작
@@ -210,7 +246,7 @@ with st.sidebar:
         badge = ""
         if lv > 1:
             badge = f" `강화 {lv - 1}`" if "up" in a else f" `x{lv}`"
-        tag = " `상시`" if a["kind"] == "passive" else ""
+        tag = f" `{KIND_LABEL[a['kind']]}`"
         line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k)}"
         if a["kind"] != "passive":
             line += f"  \n쿨타임 {cd_of(k)}라운드" + (
@@ -434,6 +470,20 @@ if s.phase == "show":
         s.phase = "pick"
         st.rerun()
     st.write("잘 기억해두세요! 곧 섞습니다.")
+
+    # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
+    shuf = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "shuffle"]
+    if shuf:
+        st.markdown("**능력**")
+        clicked = ability_use_cards(shuf)
+        if clicked is not None:
+            if clicked in s.active:
+                s.active.discard(clicked)
+                s.cd[clicked] = 0
+            else:
+                s.active.add(clicked)
+                use_ability(clicked)
+            st.rerun()
 
 # ---------------------------------------------------------------- 2단계: 하나 고르기
 elif s.phase == "pick":
