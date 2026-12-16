@@ -3,7 +3,7 @@ import time
 
 import streamlit as st
 
-st.set_page_config(page_title="random snowball fight", page_icon="❄️")
+st.set_page_config(page_title="랜덤 눈싸움", page_icon="❄️")
 
 DAMAGES = [1, 3, 5, 9]   # 눈덩이 피해는 1, 3, 5, 9 중 하나
 MY_MAX_HP = 20           # 내 HP
@@ -36,7 +36,7 @@ if "level" not in st.session_state:
 
 s = st.session_state
 
-st.title("❄️ random snowball fight")
+st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}")
 
 hp_ph = st.empty()
@@ -64,14 +64,18 @@ def draw_hp():
     )
 
 
+# 피해가 클수록 HP가 더 빠르게 깎임 (1칸 줄어드는 간격, 초)
+TICK = {1: 0.55, 3: 0.35, 5: 0.2, 9: 0.08}
+
+
 def drain(key, dmg):
-    """HP가 1씩 순차적으로 줄어드는 연출"""
+    """HP가 1씩 순차적으로 줄어드는 연출 (피해가 클수록 빠르게)"""
     for _ in range(dmg):
         if s[key] <= 0:
             break
         s[key] -= 1
         draw_hp()
-        time.sleep(0.3)
+        time.sleep(TICK[dmg])
 
 
 CARD_CSS = """
