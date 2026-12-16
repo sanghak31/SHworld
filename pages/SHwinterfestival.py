@@ -56,6 +56,12 @@ ABILITIES = {
         desc="사용시 눈덩이를 2개 골라 던집니다",
         up_name="양손잡이 강화",
         up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
+    "trap": dict(
+        name="가시 함정", icon="🌵", kind="pre", cd=4,
+        eff=lambda lv: 3 * lv,
+        desc="눈덩이를 하나 고르고, 그 눈덩이를 상대가 고르면 상대가 {v} 피해를 즉시 입습니다",
+        up_name="가시 함정 강화",
+        up="가시 함정의 피해량이 {a}→{b}{ro} 증가합니다"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
         eff=lambda lv: 10 * lv,
@@ -147,6 +153,8 @@ def new_round():
     s.mode_idx = None                     # 지금 쓰는 '고르기 전' 능력(보유 슬롯 번호)
     s.detected = []
     s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
+    s.trap_idx = None                     # 가시 함정을 설치한 눈덩이 번호
+    s.trap_hit = 0                        # 상대가 함정 눈덩이를 골랐을 때 줄 피해 (던지기 단계 시작 시 적용)
     s.active = set()                      # 이번 라운드에 켜 둔 '고른 후' 능력(보유 슬롯 번호)
 
 
@@ -184,7 +192,7 @@ def clear_level():
 
 
 # 이전 버전 세션이면 새로 시작
-if "level" not in s or "ab_lv" not in s or "radar_msg" not in s or "endless" not in s:
+if "level" not in s or "ab_lv" not in s or "radar_msg" not in s or "endless" not in s or "trap_idx" not in s:
     reset_game()
 
 # ---------------------------------------------------------------- 화면 상단
@@ -278,13 +286,13 @@ CARD_CSS = """
 st.markdown(CARD_CSS, unsafe_allow_html=True)
 
 
-def card_html(i, value=None, who=None):
+def card_html(i, value=None, who=None, tag=None):
     """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp' / 'rest'"""
     if value is None:
         return (f'<div class="sb-card"><div class="big">❄️</div>'
                 f'<div class="tag">눈덩이 {i + 1}</div></div>')
-    tag = {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이",
-           "show": f"눈덩이 {i + 1}"}.get(who, "아무도 안 고른 눈덩이")
+    tag = tag or {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이",
+                  "show": f"눈덩이 {i + 1}"}.get(who, "아무도 안 고른 눈덩이")
     return (f'<div class="sb-card flip {who}"><div class="big">{value}</div>'
             f'<div class="tag">{tag}</div></div>')
 
@@ -440,6 +448,10 @@ elif s.phase == "pick":
         st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
     elif s.mode == "double":
         st.info(f"🙌 던질 눈덩이를 두 개 고르세요. ({len(s.double_sel)}/2)")
+    elif s.mode == "trap":
+        st.info("🌵 가시 함정을 설치할 눈덩이를 하나 선택하세요.")
+    if s.trap_idx is not None:
+        st.caption(f"🌵 눈덩이 {s.trap_idx + 1}에 가시 함정이 설치돼 있어요. 이 눈덩이는 내가 고를 수 없어요.")
     if s.radar_msg:
         st.success(s.radar_msg)
 
@@ -447,6 +459,12 @@ elif s.phase == "pick":
         s.mode = None
         s.mode_idx = None
         s.double_sel = []
+
+    def go_throw():
+        # 상대가 함정 눈덩이를 골랐으면 던지기 단계 시작 때 피해를 줌
+        if s.trap_idx is not None and s.ai_idx == s.trap_idx:
+            s.trap_hit = eff("trap")
+        s.phase = "throw"
 
     with st.container(key="ballrow"):
         cols = st.columns(3)
@@ -456,8 +474,15 @@ elif s.phase == "pick":
                 label += f" · 피해 {s.balls[i]}"
             if i in s.double_sel:
                 label += " ✅"
-            if c.button(label, key=f"pick{i}", use_container_width=True,
-                        disabled=(i in s.double_sel) or (i in s.detected and s.mode == "detect")):
+            if i == s.trap_idx:
+                label += " 🌵"
+            if s.mode == "detect":
+                off = i in s.detected
+            elif s.mode == "trap":
+                off = False
+            else:                                 # 내 눈덩이 고르기: 함정 눈덩이는 못 고름
+                off = i in s.double_sel or i == s.trap_idx
+            if c.button(label, key=f"pick{i}", use_container_width=True, disabled=off):
                 if s.mode == "detect":
                     s.detected.append(i)
                     use_ability(s.mode_idx)
@@ -468,6 +493,10 @@ elif s.phase == "pick":
                         s.detected.append(j)
                         s.radar_msg = f"🔍 감지 레이더 강화! 눈덩이 {j + 1}의 정보도 알아냈어요."
                     cancel_mode()
+                elif s.mode == "trap":
+                    s.trap_idx = i
+                    use_ability(s.mode_idx)
+                    cancel_mode()
                 elif s.mode == "double":
                     s.double_sel.append(i)
                     if len(s.double_sel) == 2:
@@ -475,11 +504,11 @@ elif s.phase == "pick":
                         s.my_idxs = list(s.double_sel)
                         s.ai_idx = [j for j in range(3) if j not in s.my_idxs][0]
                         cancel_mode()
-                        s.phase = "throw"
+                        go_throw()
                 else:
                     s.my_idxs = [i]
                     s.ai_idx = random.choice([j for j in range(3) if j != i])
-                    s.phase = "throw"
+                    go_throw()
                 st.rerun()
 
     # 눈덩이 선택 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
@@ -494,10 +523,12 @@ elif s.phase == "pick":
                 k = s.abilities[clicked]
                 if k == "radar" and len(s.detected) == 3:
                     pass                              # 이미 전부 확인함
+                elif k == "trap" and s.trap_idx is not None:
+                    pass                              # 이미 설치함
                 else:
                     s.mode_idx = clicked
                     s.double_sel = []
-                    s.mode = "detect" if k == "radar" else "double"
+                    s.mode = {"radar": "detect", "ambi": "double", "trap": "trap"}[k]
             st.rerun()
 
 # ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
@@ -533,10 +564,24 @@ elif s.phase == "throw":
             c.markdown(card_html(i, my_formula[s.my_idxs.index(i)], "mine"),
                        unsafe_allow_html=True)
         elif i == s.ai_idx:
-            c.markdown(card_html(i, ai_formula, "opp"), unsafe_allow_html=True)
+            trapped = "상대가 고른 눈덩이 · 🌵 함정!" if i == s.trap_idx else None
+            c.markdown(card_html(i, ai_formula, "opp", trapped), unsafe_allow_html=True)
         else:
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
+
+    # 가시 함정 발동: 상대가 함정 눈덩이를 고르면 즉시 피해
+    if s.trap_hit:
+        hit, s.trap_hit = s.trap_hit, 0
+        time.sleep(0.3)
+        head_ph.subheader(f"🌵 가시 함정 발동! 상대 피해 {hit}")
+        drain("opp_hp", hit)
+        if s.opp_hp <= 0:
+            time.sleep(0.6)
+            clear_level()
+            st.rerun()
+        time.sleep(0.6)
+        head_ph.subheader("준비 완료!")
 
     # 눈덩이와 능력 사이에 던지기 버튼, 그 아래에 피해 정보
     throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
