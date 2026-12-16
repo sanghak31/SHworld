@@ -57,7 +57,7 @@ def tick(dmg):
 
 # ---------------------------------------------------------------- 상태 관리
 def new_round():
-    s.balls = random.sample(DAMAGES, 3)   # 랜덤 데미지 눈덩이 3개
+    s.balls = random.choices(DAMAGES, k=3)   # 랜덤 데미지 눈덩이 3개 (9 9 5처럼 겹칠 수 있음)
     s.phase = "show"                      # show -> pick -> throw
     s.my_idxs = []
     s.ai_idx = None
@@ -348,13 +348,30 @@ elif s.phase == "throw":
     my_ds = [s.balls[i] for i in s.my_idxs]
     ai_d = s.balls[s.ai_idx]
 
+    # 피해 계산 (같은 능력은 중첩): 식으로도 만들어 둠 (예: 9+1, 9-4)
+    act = [s.abilities[i] for i in s.active]
+    pebble = s.abilities.count("pebble")
+    rock = act.count("rock")
+    padding = act.count("padding")
+
+    my_final, my_formula = [], []
+    for n, d in enumerate(my_ds):
+        plus = [1] * pebble + ([5] * rock if n == 0 else [])
+        my_final.append(d + sum(plus))
+        my_formula.append(f"{d}" + "".join(f"+{x}" for x in plus))
+    ai_final = max(0, ai_d - 4 * padding)
+    ai_formula = f"{ai_d}" + "-4" * padding
+    keep = (0.9 ** s.abilities.count("agile")) * (0.5 ** act.count("roll"))
+    dodge_p = 1 - keep
+
     st.subheader("준비 완료!")
     cols = st.columns(3)
     for i, c in enumerate(cols):
         if i in s.my_idxs:
-            c.markdown(card_html(i, s.balls[i], "mine"), unsafe_allow_html=True)
+            c.markdown(card_html(i, my_formula[s.my_idxs.index(i)], "mine"),
+                       unsafe_allow_html=True)
         elif i == s.ai_idx:
-            c.markdown(card_html(i, s.balls[i], "opp"), unsafe_allow_html=True)
+            c.markdown(card_html(i, ai_formula, "opp"), unsafe_allow_html=True)
         else:
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
@@ -369,26 +386,17 @@ elif s.phase == "throw":
             use_ability(clicked)
             st.rerun()
 
-    # 최종 피해 / 회피 확률 계산 (같은 능력은 중첩)
-    act = [s.abilities[i] for i in s.active]
-    bonus = s.abilities.count("pebble")
-    my_final = [d + bonus for d in my_ds]
-    my_final[0] += 5 * act.count("rock")
-    ai_final = max(0, ai_d - 4 * act.count("padding"))
-    keep = (0.9 ** s.abilities.count("agile")) * (0.5 ** act.count("roll"))
-    dodge_p = 1 - keep
-
-    st.write("내 눈덩이 피해: " + " + ".join(f"**{d}**" for d in my_final))
-    st.write(f"상대 눈덩이 피해: **{ai_final}**"
+    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula))
+    st.write(f"상대 눈덩이 피해: **{ai_formula}**"
              + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
 
     if st.button("🎯 던지기!"):
         log = []
         for n, d in enumerate(my_final):
             name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
-            st.write(f"{name}! 피해 **{d}**")
+            st.write(f"{name}! 피해 **{my_formula[n]}**")
             drain("opp_hp", d)
-            log.append(f"{name} {d}")
+            log.append(f"{name} {my_formula[n]}")
             if s.opp_hp <= 0:
                 clear_level()
                 st.rerun()
@@ -398,9 +406,9 @@ elif s.phase == "throw":
             st.write("🌀 상대의 눈덩이를 피했다!")
             log.append("상대 눈덩이 회피")
         else:
-            st.write(f"상대의 눈덩이! 피해 **{ai_final}**")
+            st.write(f"상대의 눈덩이! 피해 **{ai_formula}**")
             drain("my_hp", ai_final)
-            log.append(f"상대 눈덩이 {ai_final}")
+            log.append(f"상대 눈덩이 {ai_formula}")
             if s.my_hp <= 0:
                 s.phase = "lose"
                 st.rerun()
