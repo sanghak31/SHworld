@@ -58,7 +58,7 @@ ABILITIES = {
         up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=4,
-        eff=lambda lv: 3 * lv,
+        eff=lambda lv: 5 * lv,                      # 5 → 10 → 15 ...
         desc="눈덩이를 하나 고르고, 그 눈덩이를 상대가 고르면 상대가 {v} 피해를 즉시 입습니다",
         up_name="가시 함정 강화",
         up="가시 함정의 피해량이 {a}→{b}{ro} 증가합니다"),
