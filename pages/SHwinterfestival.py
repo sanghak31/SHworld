@@ -528,29 +528,22 @@ elif s.phase == "throw":
     # 눈덩이와 능력 사이에 던지기 버튼, 그 아래에 피해 정보
     throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
     total = sum(my_final)
-    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula)
-             + (f" (총 데미지 : **{total}**)" if len(my_final) > 1 else ""))
-    st.write(f"상대 눈덩이 피해: **{ai_formula}**"
-             + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
 
     if throw:
-        for n, d in enumerate(my_final):
-            name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
-            msg = f"{name}! 피해 {my_formula[n]}"
-            if len(my_final) > 1 and n == len(my_final) - 1:
-                msg += f" (총 데미지 : {total})"
-            head_ph.subheader(msg)
-            drain("opp_hp", d)
-            if s.opp_hp <= 0:
-                clear_level()
-                st.rerun()
+        # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
+        my_mod = len(my_final) > 1 or total != sum(my_ds)
+        head_ph.subheader(f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}")
+        drain("opp_hp", total)
+        if s.opp_hp <= 0:
+            clear_level()
+            st.rerun()
 
         time.sleep(0.4)
         if random.random() < dodge_p:
             head_ph.subheader("🌀 상대방의 눈덩이 회피!")
             time.sleep(0.8)
         else:
-            head_ph.subheader(f"상대의 눈덩이! 피해 {ai_formula}")
+            head_ph.subheader(f"상대의 눈덩이! {'총 피해' if padding else '피해'} {ai_final}")
             drain("my_hp", ai_final)
             if s.my_hp <= 0:
                 s.phase = "lose"
