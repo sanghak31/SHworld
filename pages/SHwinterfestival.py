@@ -121,17 +121,13 @@ def opp_max_hp(level):
     return 10 + (level - 1) * 5
 
 
+DRAIN_TIME = 0.6   # HP 1칸을 깎는 데 걸리는 기준 시간(초)
+
+
 def tick(dmg):
-    """피해가 클수록 HP가 더 빠르게 깎임 (1칸 줄어드는 간격, 초)"""
-    if dmg <= 1:
-        return 0.55
-    if dmg <= 3:
-        return 0.35
-    if dmg <= 5:
-        return 0.2
-    if dmg <= 8:
-        return 0.12
-    return 0.08
+    """HP 1칸이 줄어드는 간격(초). 총 피해에 비례해서 빨라짐
+    (피해 1 → 0.6초 간격, 피해 6 → 0.1초, 피해 17 → 약 0.035초)"""
+    return DRAIN_TIME / max(dmg, 1)
 
 
 # ---------------------------------------------------------------- 상태 관리
@@ -539,6 +535,8 @@ elif s.phase == "throw":
         else:
             head_ph.subheader(f"상대의 눈덩이! {'총 피해' if padding else '피해'} {ai_final}")
             drain("my_hp", ai_final)
+            if ai_final == 0:          # 피해 0: HP가 안 깎여도 로그를 잠시 보여줌
+                time.sleep(0.8)
             if s.my_hp <= 0:
                 s.phase = "lose"
                 st.rerun()
