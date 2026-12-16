@@ -67,13 +67,14 @@ CARD_CSS = """
     background: #eceff1; display: flex; flex-direction: column;
     align-items: center; justify-content: center; position: relative;
 }
-.sb-card .big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; }
+.sb-card .big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: #000; }
 .sb-card .tag { font-size: 0.95rem; font-weight: 700; margin-top: 4px; }
 .sb-card.flip { animation: sbflip 0.8s ease; background: #fff; }
 .sb-card.mine { border-color: #e53935; }
 .sb-card.mine .tag { color: #e53935; }
 .sb-card.opp { border-color: #1e88e5; }
 .sb-card.opp .tag { color: #1e88e5; }
+.sb-card.rest .tag { color: #78909c; }
 @keyframes sbflip {
     0%   { transform: rotateY(90deg) scale(0.9); }
     100% { transform: rotateY(0deg) scale(1); }
@@ -88,7 +89,7 @@ def card_html(i, value=None, who=None):
     if value is None:
         return (f'<div class="sb-card"><div class="big">❄️</div>'
                 f'<div class="tag">눈덩이 {i + 1}</div></div>')
-    tag = "내가 고른 눈덩이" if who == "mine" else "상대가 고른 눈덩이"
+    tag = {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이"}.get(who, "아무도 안 고른 눈덩이")
     return (f'<div class="sb-card flip {who}"><div class="big">{value}</div>'
             f'<div class="tag">{tag}</div></div>')
 
@@ -151,7 +152,7 @@ elif s.phase == "throw":
         elif i == s.ai_idx:
             c.markdown(card_html(i, ai_d, "opp"), unsafe_allow_html=True)
         else:
-            c.markdown(card_html(i), unsafe_allow_html=True)
+            c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
     if st.button("🎯 던지기!"):
