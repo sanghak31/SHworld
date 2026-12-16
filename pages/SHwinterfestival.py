@@ -511,7 +511,9 @@ elif s.phase == "throw":
     roll_p = eff("roll") / 100 if "roll" in act else 0
     dodge_p = 1 - (1 - agile_p) * (1 - roll_p)
 
-    st.subheader("준비 완료!")
+    # 제목 자리: 던지기 전에는 "준비 완료!", 던지는 동안에는 가장 최근 로그로 바뀜
+    head_ph = st.empty()
+    head_ph.subheader("준비 완료!")
     cols = st.columns(3)
     for i, c in enumerate(cols):
         if i in s.my_idxs:
@@ -525,14 +527,19 @@ elif s.phase == "throw":
 
     # 눈덩이와 능력 사이에 던지기 버튼, 그 아래에 피해 정보
     throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
-    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula))
+    total = sum(my_final)
+    st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula)
+             + (f" (총 데미지 : **{total}**)" if len(my_final) > 1 else ""))
     st.write(f"상대 눈덩이 피해: **{ai_formula}**"
              + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
 
     if throw:
         for n, d in enumerate(my_final):
             name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
-            st.write(f"{name}! 피해 **{my_formula[n]}**")
+            msg = f"{name}! 피해 {my_formula[n]}"
+            if len(my_final) > 1 and n == len(my_final) - 1:
+                msg += f" (총 데미지 : {total})"
+            head_ph.subheader(msg)
             drain("opp_hp", d)
             if s.opp_hp <= 0:
                 clear_level()
@@ -540,9 +547,10 @@ elif s.phase == "throw":
 
         time.sleep(0.4)
         if random.random() < dodge_p:
-            st.write("🌀 상대의 눈덩이를 피했다!")
+            head_ph.subheader("🌀 상대방의 눈덩이 회피!")
+            time.sleep(0.8)
         else:
-            st.write(f"상대의 눈덩이! 피해 **{ai_formula}**")
+            head_ph.subheader(f"상대의 눈덩이! 피해 {ai_formula}")
             drain("my_hp", ai_final)
             if s.my_hp <= 0:
                 s.phase = "lose"
