@@ -79,8 +79,8 @@ def eff(k, lv=None):
 
 
 def cd_of(k):
-    """쿨타임 (양손잡이는 강화할수록 줄어듦)"""
-    return eff(k) if k == "ambi" else ABILITIES[k]["cd"]
+    """쿨타임 (양손잡이는 강화할수록 줄어듦). 아직 없는 능력은 처음 얻었을 때 기준"""
+    return eff(k, max(lv_of(k), 1)) if k == "ambi" else ABILITIES[k]["cd"]
 
 
 def desc_of(k, lv=None):
@@ -298,15 +298,11 @@ def offer_card(k):
     cls = "passive" if a["kind"] == "passive" else "act"
     owned = lv_of(k)
     if not owned:                                  # 처음 얻는 능력
-        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
-                     '<div class="own">새 능력</div>')
+        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
     if "up" in a:                                  # 강화
-        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k),
-                     f'<div class="own">보유 중인 {a["name"]}을(를) 강화합니다</div>')
+        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k))
     # 상시 능력: 같은 설명, 효과만 더해짐
-    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
-                 f'<div class="own">보유 중 · 효과가 더해져요<br>'
-                 f'(현재 {eff(k)} → 선택 시 {eff(k, owned + 1)})</div>')
+    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
 
 
 def use_card(k, state, cd_left):
@@ -314,9 +310,7 @@ def use_card(k, state, cd_left):
     a = ABILITIES[k]
     tag = {"active": "적용중 · 다시 누르면 취소", "ready": "사용 가능",
            "cool": f"남은 쿨타임 : {cd_left}"}[state]
-    lv = lv_of(k)
-    extra = f'<div class="own">강화 {lv - 1}단계</div>' if lv > 1 else ""
-    return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k), extra)
+    return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
 
 def ability_use_cards(idxs, lock_others=False):
