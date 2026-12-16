@@ -618,7 +618,6 @@ elif s.phase == "throw":
             c.markdown(card_html(i, ai_formula, "opp", trapped), unsafe_allow_html=True)
         else:
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
-    st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
     # 가시 함정 발동: 상대가 함정 눈덩이를 고르면 즉시 피해
     if s.trap_hit:
