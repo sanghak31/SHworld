@@ -137,6 +137,12 @@ ABILITIES = {
         desc="나의 눈덩이를 아무도 고르지 않은 눈덩이로 바꿉니다",
         up_name="교체 강화",
         up="교체된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
+    "bless": dict(
+        name="눈의 축복", icon="✨", kind="shuffle", cd=5,
+        eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
+        desc="모든 눈덩이들의 효과가 {v}% 증가합니다",
+        up_name="눈의 축복 강화",
+        up="눈의 축복의 강화 효과가 {a}%→{b}%로 증가합니다"),
     "merge": dict(
         name="눈덩이 결합", icon="🔗", kind="shuffle", cd=2,
         eff=lambda lv: lv - 1,                        # 결합된 눈덩이 추가 피해
@@ -634,6 +640,13 @@ if s.phase == "lose":
 
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
 if s.phase == "show":
+    # 눈의 축복: 켜 두면 섞을 때 모든 눈덩이(쿠키 포함) 수치가 (1 + 증가율) 배가 됨
+    bless_on = any(s.abilities[i] == "bless" for i in s.active)
+    mult = 1 + eff("bless") // 100 if bless_on else 1
+
+    def shown(b):
+        return {"v": b["v"] * mult, "t": b["t"]}
+
     head_ph = st.empty()
     head_ph.subheader("이번 라운드의 눈덩이")
 
@@ -648,7 +661,8 @@ if s.phase == "show":
     for i, b in enumerate(s.balls):
         with cols[i].container(key=f"ballcard_{i}"):
             cls = f"{b['t']} still" + (" sel" if i in s.sel else "")
-            st.markdown(card_html(i, ball_text(b), "show", ball_name(b, i), cls),
+            name = ("✨ " if bless_on else "") + ball_name(shown(b), i)
+            st.markdown(card_html(i, ball_text(shown(b)), "show", name, cls),
                         unsafe_allow_html=True)
             if s.mode == "ignite":
                 can = True
@@ -698,6 +712,9 @@ if s.phase == "show":
 
     if st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
                  disabled=s.mode is not None):
+        if bless_on:                                  # 축복을 눈덩이에 확정 반영
+            s.balls = [shown(b) for b in s.balls]
+            s.active = {i for i in s.active if s.abilities[i] != "bless"}
         random.shuffle(s.balls)
         s.phase = "pick"
         st.rerun()
@@ -714,7 +731,9 @@ if s.phase == "show":
                    or (s.abilities[i] == "cookiedrop" and snow_cnt < 1)}
         clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
-            if clicked == s.mode_idx:
+            if s.abilities[clicked] == "bless":
+                toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
+            elif clicked == s.mode_idx:
                 cancel_mode()
             else:
                 s.mode_idx = clicked
