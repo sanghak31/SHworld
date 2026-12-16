@@ -148,6 +148,21 @@ CARD_CSS = """
 .ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
 .ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
 .ab-card.dim { opacity: 0.45; }
+.ab-card.s-active { border-color: #43a047; } .ab-card.s-active .tag { color: #43a047; }
+.ab-card.s-ready { border-color: #1e88e5; } .ab-card.s-ready .tag { color: #1e88e5; }
+.ab-card.s-cool { border-color: #b0bec5; } .ab-card.s-cool .tag { color: #78909c; }
+/* 카드 전체가 버튼: 투명한 버튼을 카드 위에 덮어 씌움 */
+[class*="st-key-abcard_"] { position: relative; }
+[class*="st-key-abcard_"] [data-testid="stElementContainer"]:has(button) {
+    position: absolute; inset: 0; margin: 0; z-index: 2;
+}
+[class*="st-key-abcard_"] [data-testid="stButton"],
+[class*="st-key-abcard_"] button { width: 100%; height: 100%; }
+[class*="st-key-abcard_"] button { opacity: 0; cursor: pointer; }
+[class*="st-key-abcard_"] button:disabled { cursor: default; }
+[class*="st-key-abcard_"]:has(button:not(:disabled)):hover .ab-card {
+    transform: translateY(-3px); transition: transform 0.15s;
+}
 .ab-card.still { animation: none; min-height: 210px; }
 .sb-card.show .tag { color: #78909c; }
 @keyframes sbflip {
@@ -170,22 +185,23 @@ def card_html(i, value=None, who=None):
             f'<div class="tag">{tag}</div></div>')
 
 
-def ability_card(a, owned=0, note=None, dim=False, still=False):
+def ability_card(a, owned=0, state=None, cd_left=0, still=False):
+    """state: None(선택 화면) / 'active'(적용중) / 'ready'(사용 가능) / 'cool'(쿨타임 중)"""
     cls = "passive" if a["kind"] == "passive" else "act"
-    cls += (" dim" if dim else "") + (" still" if still else "")
-    extra = ""
-    if owned:
-        extra += f'<div class="own">현재 {owned}개 보유 (중첩)</div>'
-    if note:
-        extra += f'<div class="own">{note}</div>'
+    if state:
+        cls += f" s-{state}"
+    cls += " still" if still else ""
+    tag = {"active": "적용중", "ready": "사용 가능",
+           "cool": f"남은 쿨타임 : {cd_left}"}.get(state) or kind_tag(a)
+    extra = f'<div class="own">현재 {owned}개 보유 (중첩)</div>' if owned else ""
     return (f'<div class="ab-card {cls}"><div class="icon">{a["icon"]}</div>'
             f'<div class="name">{a["name"]}</div>'
-            f'<div class="tag">[{kind_tag(a)}]</div>'
+            f'<div class="tag">[{tag}]</div>'
             f'<div class="desc">{a["desc"]}</div>{extra}</div>')
 
 
 def ability_use_cards(idxs, extra_disabled=False):
-    """능력 카드 + 사용 버튼을 그린다. 사용 버튼이 눌린 능력의 번호를 돌려준다."""
+    """능력 카드를 그린다. 카드 자체를 누르면 사용. 눌린 능력의 번호를 돌려준다."""
     clicked = None
     for row in range(0, len(idxs), 3):
         cols = st.columns(3)
@@ -193,17 +209,13 @@ def ability_use_cards(idxs, extra_disabled=False):
             a = ABILITIES[s.abilities[idx]]
             used = idx in s.active
             ready = s.cd[idx] == 0 and not used
-            if used:
-                note = "✅ 적용 중"
-            elif s.cd[idx]:
-                note = f"쿨타임 · 남은 {s.cd[idx]}라운드"
-            else:
-                note = "사용 가능"
-            c.markdown(ability_card(a, note=note, dim=not ready, still=True),
-                       unsafe_allow_html=True)
-            if c.button("사용", key=f"use_{idx}", use_container_width=True,
-                        disabled=(not ready) or extra_disabled):
-                clicked = idx
+            state = "active" if used else ("ready" if ready else "cool")
+            with c.container(key=f"abcard_{idx}"):
+                st.markdown(ability_card(a, state=state, cd_left=s.cd[idx], still=True),
+                            unsafe_allow_html=True)
+                if st.button(" ", key=f"use_{idx}",
+                             disabled=(not ready) or extra_disabled):
+                    clicked = idx
     return clicked
 
 
