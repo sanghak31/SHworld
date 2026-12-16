@@ -116,9 +116,15 @@ def kind_tag(k):
     return "상시" if a["kind"] == "passive" else f"쿨타임 {cd_of(k)}라운드"
 
 
+FINAL_LEVEL = 10   # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
+OPP_HP = [8, 10, 14, 18, 24, 30, 38, 46, 56, 70]   # 레벨 1~10 상대 HP
+
+
 def opp_max_hp(level):
-    # 레벨 1은 상대 HP 10, 레벨이 오를수록 5씩 증가
-    return 10 + (level - 1) * 5
+    # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 1당 10씩 증가
+    if level <= len(OPP_HP):
+        return OPP_HP[level - 1]
+    return OPP_HP[-1] + (level - len(OPP_HP)) * 10
 
 
 DRAIN_TIME = 0.6   # HP 1칸을 깎는 데 걸리는 기준 시간(초)
@@ -156,6 +162,7 @@ def reset_game():
     s.abilities = []                      # 보유 능력 (종류별 1칸, 중복 없음)
     s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
     s.my_max = BASE_MY_HP
+    s.endless = False                     # 무한모드 진행 중인지
     start_level(1)
 
 
@@ -170,18 +177,19 @@ def end_round():
 
 
 def clear_level():
-    s.phase = "clear"
+    # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
+    s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
     pool = [k for k in ABILITIES if not is_maxed(k)]   # 최대로 강화된 능력은 제외
     s.offer = random.sample(pool, min(3, len(pool)))   # 능력 3가지 중 하나 선택
 
 
 # 이전 버전 세션이면 새로 시작
-if "level" not in s or "ab_lv" not in s or "radar_msg" not in s:
+if "level" not in s or "ab_lv" not in s or "radar_msg" not in s or "endless" not in s:
     reset_game()
 
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
-st.caption(f"레벨 {s.level}")
+st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else ""))
 
 with st.sidebar:
     st.header("내 능력")
@@ -367,6 +375,21 @@ draw_hp()
 st.divider()
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
+if s.phase == "victory":
+    st.success(f"🏆 클리어! 레벨 {FINAL_LEVEL}까지 모두 이겼어요!")
+    st.subheader("무한모드에 도전할까요?")
+    st.write(f"지금 가진 능력을 그대로 가지고 레벨 {FINAL_LEVEL + 1}부터 계속 싸워요. "
+             "상대 HP는 레벨마다 10씩 늘어나요.")
+    c1, c2 = st.columns(2)
+    if c1.button("♾️ 무한모드 도전", key="bigbtn_endless", use_container_width=True):
+        s.endless = True
+        s.phase = "clear"                 # 평소처럼 능력을 하나 고른 뒤 레벨 11 시작
+        st.rerun()
+    if c2.button("🔄 처음부터 다시", key="bigbtn_restart", use_container_width=True):
+        reset_game()
+        st.rerun()
+    st.stop()
+
 if s.phase == "clear":
     st.success(f"🎉 레벨 {s.level} 클리어!")
     st.subheader("능력을 하나 고르세요 (3가지 중 1)")
