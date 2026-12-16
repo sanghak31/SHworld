@@ -59,15 +59,16 @@ def new_round():
     s.ai_idx = None
     s.mode = None                         # None / "detect" / "double"
     s.double_sel = []
-    s.detected = None
-    s.active = set()                      # 이번 라운드에 켜 둔 '고른 후' 능력
+    s.mode_idx = None                     # 지금 쓰는 '고르기 전' 능력(보유 슬롯 번호)
+    s.detected = []
+    s.active = set()                      # 이번 라운드에 켜 둔 '고른 후' 능력(보유 슬롯 번호)
 
 
 def start_level(level):
     s.level = level
     s.my_hp = s.my_max
     s.opp_hp = opp_max_hp(level)
-    s.cd = {k: 0 for k in ABILITIES}      # 레벨이 시작되면 쿨타임 초기화
+    s.cd = [0] * len(s.abilities)         # 보유한 능력마다 따로 쿨타임 (레벨 시작 시 초기화)
     s.log = []
     new_round()
 
@@ -78,15 +79,19 @@ def reset_game():
     start_level(1)
 
 
-def use_ability(key):
+def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
-    s.cd[key] = ABILITIES[key]["cd"] + 1
+    s.cd[idx] = ABILITIES[s.abilities[idx]]["cd"] + 1
 
 
 def end_round():
-    for k in s.cd:
-        s.cd[k] = max(0, s.cd[k] - 1)
+    s.cd = [max(0, c - 1) for c in s.cd]
     new_round()
+
+
+def clear_level():
+    s.phase = "clear"
+    s.offer = random.sample(list(ABILITIES), 3)   # 능력 3가지 중 하나 선택
 
 
 if "level" not in s:
@@ -98,14 +103,15 @@ st.caption(f"레벨 {s.level}")
 
 with st.sidebar:
     st.header("내 능력")
+    st.caption("같은 능력을 여러 번 얻으면 효과가 중첩돼요.")
     if not s.abilities:
         st.write("아직 능력이 없어요.")
-    for k in s.abilities:
+    for idx, k in enumerate(s.abilities):
         a = ABILITIES[k]
         line = f"{a['icon']} **{a['name']}** `{KIND_LABEL[a['kind']]}`  \n{a['desc']}"
         if a["kind"] != "passive":
             line += f"  \n쿨타임 {a['cd']}라운드" + (
-                f" · 남은 {s.cd[k]}라운드" if s.cd[k] else " · 사용 가능")
+                f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 사용 가능")
         st.markdown(line)
 
 CARD_CSS = """
@@ -123,6 +129,20 @@ CARD_CSS = """
 .sb-card.opp { border-color: #1e88e5; }
 .sb-card.opp .tag { color: #1e88e5; }
 .sb-card.rest .tag { color: #78909c; }
+.ab-card {
+    min-height: 250px; border-radius: 14px; border: 5px solid #b0bec5;
+    background: #fff; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 12px; animation: sbflip 0.8s ease; margin-bottom: 8px;
+}
+.ab-card .icon { font-size: 2.6rem; line-height: 1.1; }
+.ab-card .name { font-size: 1.4rem; font-weight: 800; color: #000; margin-top: 6px; }
+.ab-card .tag { font-size: 0.95rem; font-weight: 700; margin: 4px 0 8px; }
+.ab-card .desc { font-size: 1rem; font-weight: 600; color: #000; }
+.ab-card .own { font-size: 0.85rem; font-weight: 700; color: #78909c; margin-top: 8px; }
+.ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
+.ab-card.pre { border-color: #fb8c00; } .ab-card.pre .tag { color: #fb8c00; }
+.ab-card.post { border-color: #8e24aa; } .ab-card.post .tag { color: #8e24aa; }
 @keyframes sbflip {
     0%   { transform: rotateY(90deg) scale(0.9); }
     100% { transform: rotateY(0deg) scale(1); }
@@ -140,6 +160,15 @@ def card_html(i, value=None, who=None):
     tag = {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이"}.get(who, "아무도 안 고른 눈덩이")
     return (f'<div class="sb-card flip {who}"><div class="big">{value}</div>'
             f'<div class="tag">{tag}</div></div>')
+
+
+def ability_card(a, owned):
+    cd_txt = f" · 쿨타임 {a['cd']}라운드" if a["cd"] else ""
+    own = f'<div class="own">현재 {owned}개 보유 (중첩)</div>' if owned else ""
+    return (f'<div class="ab-card {a["kind"]}"><div class="icon">{a["icon"]}</div>'
+            f'<div class="name">{a["name"]}</div>'
+            f'<div class="tag">[{KIND_LABEL[a["kind"]]}{cd_txt}]</div>'
+            f'<div class="desc">{a["desc"]}</div>{own}</div>')
 
 
 hp_ph = st.empty()
@@ -183,22 +212,14 @@ st.divider()
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
 if s.phase == "clear":
     st.success(f"🎉 레벨 {s.level} 클리어!")
-    left = [k for k in ABILITIES if k not in s.abilities]
-    if left:
-        st.subheader("능력을 하나 고르세요")
-        for k in left:
-            a = ABILITIES[k]
-            cd_txt = f" · 쿨타임 {a['cd']}라운드" if a["cd"] else ""
-            label = f"{a['icon']} {a['name']} [{KIND_LABEL[a['kind']]}{cd_txt}] — {a['desc']}"
-            if st.button(label, key=f"ab_{k}", use_container_width=True):
-                s.abilities.append(k)
-                if k == "stamina":
-                    s.my_max += 10
-                start_level(s.level + 1)
-                st.rerun()
-    else:
-        st.write("모든 능력을 얻었어요!")
-        if st.button("다음 레벨로 ▶"):
+    st.subheader("능력을 하나 고르세요 (3가지 중 1)")
+    cols = st.columns(3)
+    for c, k in zip(cols, s.offer):
+        c.markdown(ability_card(ABILITIES[k], s.abilities.count(k)), unsafe_allow_html=True)
+        if c.button("선택", key=f"ab_{k}", use_container_width=True):
+            s.abilities.append(k)
+            if k == "stamina":
+                s.my_max += 10
             start_level(s.level + 1)
             st.rerun()
     st.stop()
@@ -234,18 +255,19 @@ elif s.phase == "pick":
         unsafe_allow_html=True,
     )
 
-    # [눈덩이 고르기 전] 사용 능력
-    pre = [k for k in s.abilities if ABILITIES[k]["kind"] == "pre"]
+    # [눈덩이 고르기 전] 사용 능력 (보유한 개수만큼 각각 따로)
+    pre = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "pre"]
     if pre:
         cols = st.columns(len(pre))
-        for c, k in zip(cols, pre):
-            a = ABILITIES[k]
-            ready = s.cd[k] == 0
-            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[k]})")
-            if c.button(label, key=f"use_{k}", use_container_width=True,
+        for c, idx in zip(cols, pre):
+            a = ABILITIES[s.abilities[idx]]
+            ready = s.cd[idx] == 0
+            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[idx]})")
+            if c.button(label, key=f"use_{idx}", use_container_width=True,
                         disabled=(not ready) or s.mode is not None,
                         help=a["desc"]):
-                s.mode = "detect" if k == "radar" else "double"
+                s.mode = "detect" if s.abilities[idx] == "radar" else "double"
+                s.mode_idx = idx
                 s.double_sel = []
                 st.rerun()
 
@@ -256,6 +278,7 @@ elif s.phase == "pick":
     if s.mode:
         if st.button("능력 사용 취소"):
             s.mode = None
+            s.mode_idx = None
             s.double_sel = []
             st.rerun()
 
@@ -263,20 +286,22 @@ elif s.phase == "pick":
         cols = st.columns(3)
         for i, c in enumerate(cols):
             label = f"❄️ 눈덩이 {i + 1}"
-            if s.detected == i:
+            if i in s.detected:
                 label += f" · 피해 {s.balls[i]}"
             if i in s.double_sel:
                 label += " ✅"
             if c.button(label, key=f"pick{i}", use_container_width=True,
-                        disabled=(i in s.double_sel)):
+                        disabled=(i in s.double_sel) or (i in s.detected and s.mode == "detect")):
                 if s.mode == "detect":
-                    s.detected = i
-                    use_ability("radar")
+                    s.detected.append(i)
+                    use_ability(s.mode_idx)
                     s.mode = None
+                    s.mode_idx = None
                 elif s.mode == "double":
                     s.double_sel.append(i)
                     if len(s.double_sel) == 2:
-                        use_ability("ambi")
+                        use_ability(s.mode_idx)
+                        s.mode_idx = None
                         s.my_idxs = list(s.double_sel)
                         s.ai_idx = [j for j in range(3) if j not in s.my_idxs][0]
                         s.mode = None
@@ -303,36 +328,34 @@ elif s.phase == "throw":
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
-    # [눈덩이 고른 후] 사용 능력
-    post = [k for k in s.abilities if ABILITIES[k]["kind"] == "post"]
+    # [눈덩이 고른 후] 사용 능력 (보유한 개수만큼 각각 따로)
+    post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
     if post:
         st.markdown("**능력 사용** (던지기 전에 사용하세요)")
-        cols = st.columns(len(post))
-        for c, k in zip(cols, post):
-            a = ABILITIES[k]
-            if k in s.active:
-                c.button(f"✅ {a['name']} 적용 중", key=f"use_{k}", disabled=True,
-                         use_container_width=True)
-                continue
-            ready = s.cd[k] == 0
-            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[k]})")
-            if c.button(label, key=f"use_{k}", disabled=not ready,
-                        use_container_width=True, help=a["desc"]):
-                s.active.add(k)
-                use_ability(k)
-                st.rerun()
+        for row in range(0, len(post), 3):
+            chunk = post[row:row + 3]
+            cols = st.columns(len(chunk))
+            for c, idx in zip(cols, chunk):
+                a = ABILITIES[s.abilities[idx]]
+                if idx in s.active:
+                    c.button(f"✅ {a['name']} 적용 중", key=f"use_{idx}", disabled=True,
+                             use_container_width=True)
+                    continue
+                ready = s.cd[idx] == 0
+                label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[idx]})")
+                if c.button(label, key=f"use_{idx}", disabled=not ready,
+                            use_container_width=True, help=a["desc"]):
+                    s.active.add(idx)
+                    use_ability(idx)
+                    st.rerun()
 
-    # 최종 피해 / 회피 확률 계산
-    bonus = 1 if "pebble" in s.abilities else 0
+    # 최종 피해 / 회피 확률 계산 (같은 능력은 중첩)
+    act = [s.abilities[i] for i in s.active]
+    bonus = s.abilities.count("pebble")
     my_final = [d + bonus for d in my_ds]
-    if "rock" in s.active:
-        my_final[0] += 5
-    ai_final = max(0, ai_d - 4) if "padding" in s.active else ai_d
-    keep = 1.0
-    if "agile" in s.abilities:
-        keep *= 0.9
-    if "roll" in s.active:
-        keep *= 0.5
+    my_final[0] += 5 * act.count("rock")
+    ai_final = max(0, ai_d - 4 * act.count("padding"))
+    keep = (0.9 ** s.abilities.count("agile")) * (0.5 ** act.count("roll"))
     dodge_p = 1 - keep
 
     st.write("내 눈덩이 피해: " + " + ".join(f"**{d}**" for d in my_final))
@@ -347,7 +370,7 @@ elif s.phase == "throw":
             drain("opp_hp", d)
             log.append(f"{name} {d}")
             if s.opp_hp <= 0:
-                s.phase = "clear"
+                clear_level()
                 st.rerun()
 
         time.sleep(0.4)
