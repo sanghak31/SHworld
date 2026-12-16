@@ -60,6 +60,39 @@ def drain(key, dmg):
         time.sleep(0.3)
 
 
+CARD_CSS = """
+<style>
+.sb-card {
+    height: 150px; border-radius: 14px; border: 5px solid #b0bec5;
+    background: #eceff1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; position: relative;
+}
+.sb-card .big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; }
+.sb-card .tag { font-size: 0.95rem; font-weight: 700; margin-top: 4px; }
+.sb-card.flip { animation: sbflip 0.8s ease; background: #fff; }
+.sb-card.mine { border-color: #e53935; }
+.sb-card.mine .tag { color: #e53935; }
+.sb-card.opp { border-color: #1e88e5; }
+.sb-card.opp .tag { color: #1e88e5; }
+@keyframes sbflip {
+    0%   { transform: rotateY(90deg) scale(0.9); }
+    100% { transform: rotateY(0deg) scale(1); }
+}
+</style>
+"""
+st.markdown(CARD_CSS, unsafe_allow_html=True)
+
+
+def card_html(i, value=None, who=None):
+    """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp'"""
+    if value is None:
+        return (f'<div class="sb-card"><div class="big">❄️</div>'
+                f'<div class="tag">눈덩이 {i + 1}</div></div>')
+    tag = "내가 고른 눈덩이" if who == "mine" else "상대가 고른 눈덩이"
+    return (f'<div class="sb-card flip {who}"><div class="big">{value}</div>'
+            f'<div class="tag">{tag}</div></div>')
+
+
 draw_hp()
 st.divider()
 
@@ -93,6 +126,11 @@ if s.phase == "show":
 # ---------- 2단계: 하나 고르기 ----------
 elif s.phase == "pick":
     st.subheader("눈덩이를 하나 고르세요")
+    st.markdown(
+        "<style>div[data-testid='stButton'] button {height: 150px; "
+        "font-size: 1.4rem; font-weight: 700; border-radius: 14px;}</style>",
+        unsafe_allow_html=True,
+    )
     cols = st.columns(3)
     for i, c in enumerate(cols):
         if c.button(f"❄️ 눈덩이 {i + 1}", key=f"pick{i}", use_container_width=True):
@@ -106,7 +144,15 @@ elif s.phase == "throw":
     my_d = s.balls[s.my_idx]
     ai_d = s.balls[s.ai_idx]
     st.subheader("준비 완료!")
-    st.write(f"내가 고른 눈덩이: **{s.my_idx + 1}번** · 상대가 고른 눈덩이: **{s.ai_idx + 1}번**")
+    cols = st.columns(3)
+    for i, c in enumerate(cols):
+        if i == s.my_idx:
+            c.markdown(card_html(i, my_d, "mine"), unsafe_allow_html=True)
+        elif i == s.ai_idx:
+            c.markdown(card_html(i, ai_d, "opp"), unsafe_allow_html=True)
+        else:
+            c.markdown(card_html(i), unsafe_allow_html=True)
+    st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
     if st.button("🎯 던지기!"):
         st.write(f"내 눈덩이! 피해 **{my_d}**")
