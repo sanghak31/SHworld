@@ -39,15 +39,29 @@ s = st.session_state
 st.title("❄️ random snowball fight")
 st.caption(f"레벨 {s.level}")
 
-opp_ph = st.empty()
-my_ph = st.empty()
+hp_ph = st.empty()
+
+
+def hp_row(label, hp, max_hp, color, track):
+    pct = max(hp, 0) / max_hp * 100
+    return (
+        '<div style="display:flex;align-items:center;margin-bottom:10px;">'
+        f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
+        f'<div style="flex:1;position:relative;height:34px;border-radius:17px;background:{track};overflow:hidden;">'
+        f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
+        '<div style="position:absolute;inset:0;display:flex;align-items:center;'
+        'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
+        f'{max(hp, 0)} / {max_hp}</div></div></div>'
+    )
 
 
 def draw_hp():
-    opp_ph.markdown(f"### 🧊 상대 HP: **{s.opp_hp}** / {opp_max_hp(s.level)}")
-    opp_ph.progress(max(s.opp_hp, 0) / opp_max_hp(s.level))
-    my_ph.markdown(f"### 🧤 내 HP: **{s.my_hp}** / {MY_MAX_HP}")
-    my_ph.progress(max(s.my_hp, 0) / MY_MAX_HP)
+    # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
+    hp_ph.markdown(
+        hp_row("내 HP", s.my_hp, MY_MAX_HP, "#e53935", "#ffcdd2")
+        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb"),
+        unsafe_allow_html=True,
+    )
 
 
 def drain(key, dmg):
