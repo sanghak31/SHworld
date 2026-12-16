@@ -174,16 +174,23 @@ CARD_CSS = """
 .ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
 .ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
 .ab-card.dim { opacity: 0.45; }
-.ab-card.s-active { border-color: #43a047; } .ab-card.s-active .tag { color: #43a047; }
-.ab-card.s-ready { border-color: #1e88e5; } .ab-card.s-ready .tag { color: #1e88e5; }
+/* 사용 가능: 초록 / 적용중: 진한 초록 / 쿨타임: 회색 */
+.ab-card.s-ready { border-color: #43a047; } .ab-card.s-ready .tag { color: #43a047; }
+.ab-card.s-active { border-color: #1b5e20; background: #e8f5e9; }
+.ab-card.s-active .tag { color: #1b5e20; }
 .ab-card.s-cool { border-color: #b0bec5; } .ab-card.s-cool .tag { color: #78909c; }
-/* 카드 전체가 버튼: 투명한 버튼을 카드 위에 덮어 씌움 */
-[class*="st-key-abcard_"] { position: relative; }
+/* 카드 전체가 버튼: 투명한 버튼을 카드 위에 덮어 씌움
+   (Streamlit이 버튼 영역을 fit-content 폭으로 잡아서 강제로 카드 크기에 맞춤) */
+[class*="st-key-abcard_"] { position: relative; gap: 0; }
 [class*="st-key-abcard_"] [data-testid="stElementContainer"]:has(button) {
-    position: absolute; inset: 0; margin: 0; z-index: 2;
+    position: absolute !important; inset: 0 !important; margin: 0 !important;
+    width: 100% !important; height: 100% !important; max-width: none !important;
+    z-index: 2;
 }
 [class*="st-key-abcard_"] [data-testid="stButton"],
-[class*="st-key-abcard_"] button { width: 100%; height: 100%; }
+[class*="st-key-abcard_"] button {
+    width: 100% !important; height: 100% !important; min-height: 0 !important;
+}
 [class*="st-key-abcard_"] button { opacity: 0; cursor: pointer; }
 [class*="st-key-abcard_"] button:disabled { cursor: default; }
 [class*="st-key-abcard_"]:has(button:not(:disabled)):hover .ab-card {
@@ -240,7 +247,7 @@ def ability_use_cards(idxs, extra_disabled=False):
         cols = st.columns(3)
         for c, idx in zip(cols, idxs[row:row + 3]):
             k = s.abilities[idx]
-            used = idx in s.active
+            used = idx in s.active or idx == s.mode_idx   # 고르기 전 능력은 선택 중일 때 적용중
             ready = s.cd[idx] == 0 and not used
             state = "active" if used else ("ready" if ready else "cool")
             with c.container(key=f"abcard_{idx}"):
