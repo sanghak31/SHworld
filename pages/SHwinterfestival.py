@@ -5,8 +5,32 @@ import streamlit as st
 
 st.set_page_config(page_title="랜덤 눈싸움", page_icon="❄️")
 
+s = st.session_state
+
 DAMAGES = [1, 3, 5, 9]   # 눈덩이 피해는 1, 3, 5, 9 중 하나
-MY_MAX_HP = 20           # 내 HP
+BASE_MY_HP = 20          # 내 기본 최대 HP
+
+# ---------------------------------------------------------------- 능력 목록
+# kind: passive(상시) / pre(눈덩이 고르기 전) / post(눈덩이 고른 후)
+ABILITIES = {
+    "padding": dict(name="패딩", icon="🧥", kind="post", cd=4,
+                    desc="사용시 다음 눈덩이로부터 받는 피해가 4 감소합니다"),
+    "pebble": dict(name="자갈돌 첨가", icon="🪨", kind="passive", cd=0,
+                   desc="나의 눈덩이의 데미지가 1 증가합니다"),
+    "rock": dict(name="짱돌 첨가", icon="🗿", kind="post", cd=4,
+                 desc="사용시 다음 나의 눈덩이의 데미지가 5 증가합니다"),
+    "agile": dict(name="민첩 훈련", icon="🤸", kind="passive", cd=0,
+                  desc="상대방의 눈덩이를 10% 확률로 피합니다"),
+    "roll": dict(name="구르기", icon="🌀", kind="post", cd=6,
+                 desc="사용시 다음 상대방의 눈덩이를 50% 확률로 피합니다"),
+    "radar": dict(name="감지 레이터", icon="🔍", kind="pre", cd=4,
+                  desc="사용시 선택한 하나의 눈덩이의 데미지 정보를 알려줍니다"),
+    "ambi": dict(name="양손잡이", icon="🙌", kind="pre", cd=7,
+                 desc="사용시 눈덩이를 두 개 골라 던집니다"),
+    "stamina": dict(name="체력 훈련", icon="💪", kind="passive", cd=0,
+                    desc="나의 최대 체력이 10 증가합니다"),
+}
+KIND_LABEL = {"passive": "상시", "pre": "눈덩이 고르기 전", "post": "눈덩이 고른 후"}
 
 
 def opp_max_hp(level):
@@ -14,69 +38,75 @@ def opp_max_hp(level):
     return 10 + (level - 1) * 5
 
 
+def tick(dmg):
+    """피해가 클수록 HP가 더 빠르게 깎임 (1칸 줄어드는 간격, 초)"""
+    if dmg <= 1:
+        return 0.55
+    if dmg <= 3:
+        return 0.35
+    if dmg <= 5:
+        return 0.2
+    if dmg <= 8:
+        return 0.12
+    return 0.08
+
+
+# ---------------------------------------------------------------- 상태 관리
 def new_round():
-    s = st.session_state
     s.balls = random.sample(DAMAGES, 3)   # 랜덤 데미지 눈덩이 3개
     s.phase = "show"                      # show -> pick -> throw
-    s.my_idx = None
+    s.my_idxs = []
     s.ai_idx = None
+    s.mode = None                         # None / "detect" / "double"
+    s.double_sel = []
+    s.detected = None
+    s.active = set()                      # 이번 라운드에 켜 둔 '고른 후' 능력
 
 
 def start_level(level):
-    s = st.session_state
     s.level = level
-    s.my_hp = MY_MAX_HP
+    s.my_hp = s.my_max
     s.opp_hp = opp_max_hp(level)
+    s.cd = {k: 0 for k in ABILITIES}      # 레벨이 시작되면 쿨타임 초기화
     s.log = []
     new_round()
 
 
-if "level" not in st.session_state:
+def reset_game():
+    s.abilities = []                      # 죽으면 능력을 모두 잃음
+    s.my_max = BASE_MY_HP
     start_level(1)
 
-s = st.session_state
 
+def use_ability(key):
+    # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
+    s.cd[key] = ABILITIES[key]["cd"] + 1
+
+
+def end_round():
+    for k in s.cd:
+        s.cd[k] = max(0, s.cd[k] - 1)
+    new_round()
+
+
+if "level" not in s:
+    reset_game()
+
+# ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}")
 
-hp_ph = st.empty()
-
-
-def hp_row(label, hp, max_hp, color, track):
-    pct = max(hp, 0) / max_hp * 100
-    return (
-        '<div style="display:flex;align-items:center;margin-bottom:10px;">'
-        f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
-        f'<div style="flex:1;position:relative;height:34px;border-radius:17px;background:{track};overflow:hidden;">'
-        f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
-        '<div style="position:absolute;inset:0;display:flex;align-items:center;'
-        'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
-        f'{max(hp, 0)} / {max_hp}</div></div></div>'
-    )
-
-
-def draw_hp():
-    # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
-    hp_ph.markdown(
-        hp_row("내 HP", s.my_hp, MY_MAX_HP, "#e53935", "#ffcdd2")
-        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb"),
-        unsafe_allow_html=True,
-    )
-
-
-# 피해가 클수록 HP가 더 빠르게 깎임 (1칸 줄어드는 간격, 초)
-TICK = {1: 0.55, 3: 0.35, 5: 0.2, 9: 0.08}
-
-
-def drain(key, dmg):
-    """HP가 1씩 순차적으로 줄어드는 연출 (피해가 클수록 빠르게)"""
-    for _ in range(dmg):
-        if s[key] <= 0:
-            break
-        s[key] -= 1
-        draw_hp()
-        time.sleep(TICK[dmg])
-
+with st.sidebar:
+    st.header("내 능력")
+    if not s.abilities:
+        st.write("아직 능력이 없어요.")
+    for k in s.abilities:
+        a = ABILITIES[k]
+        line = f"{a['icon']} **{a['name']}** `{KIND_LABEL[a['kind']]}`  \n{a['desc']}"
+        if a["kind"] != "passive":
+            line += f"  \n쿨타임 {a['cd']}라운드" + (
+                f" · 남은 {s.cd[k]}라운드" if s.cd[k] else " · 사용 가능")
+        st.markdown(line)
 
 CARD_CSS = """
 <style>
@@ -103,7 +133,7 @@ st.markdown(CARD_CSS, unsafe_allow_html=True)
 
 
 def card_html(i, value=None, who=None):
-    """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp'"""
+    """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp' / 'rest'"""
     if value is None:
         return (f'<div class="sb-card"><div class="big">❄️</div>'
                 f'<div class="tag">눈덩이 {i + 1}</div></div>')
@@ -112,25 +142,78 @@ def card_html(i, value=None, who=None):
             f'<div class="tag">{tag}</div></div>')
 
 
+hp_ph = st.empty()
+
+
+def hp_row(label, hp, max_hp, color, track):
+    pct = max(hp, 0) / max_hp * 100
+    return (
+        '<div style="display:flex;align-items:center;margin-bottom:10px;">'
+        f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
+        f'<div style="flex:1;position:relative;height:34px;border-radius:17px;background:{track};overflow:hidden;">'
+        f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
+        '<div style="position:absolute;inset:0;display:flex;align-items:center;'
+        'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
+        f'{max(hp, 0)} / {max_hp}</div></div></div>'
+    )
+
+
+def draw_hp():
+    # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
+    hp_ph.markdown(
+        hp_row("내 HP", s.my_hp, s.my_max, "#e53935", "#ffcdd2")
+        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb"),
+        unsafe_allow_html=True,
+    )
+
+
+def drain(key, dmg):
+    """HP가 1씩 순차적으로 줄어드는 연출 (피해가 클수록 빠르게)"""
+    for _ in range(dmg):
+        if s[key] <= 0:
+            break
+        s[key] -= 1
+        draw_hp()
+        time.sleep(tick(dmg))
+
+
 draw_hp()
 st.divider()
 
-# ---------- 게임 종료 화면 ----------
-if s.phase == "win":
+# ---------------------------------------------------------------- 레벨 클리어: 능력 선택
+if s.phase == "clear":
     st.success(f"🎉 레벨 {s.level} 클리어!")
-    if st.button("다음 레벨로 ▶"):
-        start_level(s.level + 1)
-        st.rerun()
+    left = [k for k in ABILITIES if k not in s.abilities]
+    if left:
+        st.subheader("능력을 하나 고르세요")
+        for k in left:
+            a = ABILITIES[k]
+            cd_txt = f" · 쿨타임 {a['cd']}라운드" if a["cd"] else ""
+            label = f"{a['icon']} {a['name']} [{KIND_LABEL[a['kind']]}{cd_txt}] — {a['desc']}"
+            if st.button(label, key=f"ab_{k}", use_container_width=True):
+                s.abilities.append(k)
+                if k == "stamina":
+                    s.my_max += 10
+                start_level(s.level + 1)
+                st.rerun()
+    else:
+        st.write("모든 능력을 얻었어요!")
+        if st.button("다음 레벨로 ▶"):
+            start_level(s.level + 1)
+            st.rerun()
     st.stop()
 
 if s.phase == "lose":
-    st.error("💀 눈덩이에 맞아 쓰러졌어요...")
+    st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
     if st.button("레벨 1부터 다시 시작"):
-        start_level(1)
+        reset_game()
         st.rerun()
     st.stop()
 
-# ---------- 1단계: 눈덩이 3개 보여주기 ----------
+if s.log:
+    st.caption("지난 라운드: " + " / ".join(s.log))
+
+# ---------------------------------------------------------------- 1단계: 눈덩이 3개 보여주기
 if s.phase == "show":
     st.subheader("이번 라운드의 눈덩이")
     cols = st.columns(3)
@@ -142,50 +225,143 @@ if s.phase == "show":
         s.phase = "pick"
         st.rerun()
 
-# ---------- 2단계: 하나 고르기 ----------
+# ---------------------------------------------------------------- 2단계: 하나 고르기
 elif s.phase == "pick":
     st.subheader("눈덩이를 하나 고르세요")
     st.markdown(
-        "<style>div[data-testid='stButton'] button {height: 150px; "
-        "font-size: 1.4rem; font-weight: 700; border-radius: 14px;}</style>",
+        "<style>.st-key-ballrow button {height: 150px; font-size: 1.4rem; "
+        "font-weight: 700; border-radius: 14px;}</style>",
         unsafe_allow_html=True,
     )
-    cols = st.columns(3)
-    for i, c in enumerate(cols):
-        if c.button(f"❄️ 눈덩이 {i + 1}", key=f"pick{i}", use_container_width=True):
-            s.my_idx = i
-            s.ai_idx = random.choice([j for j in range(3) if j != i])
-            s.phase = "throw"
+
+    # [눈덩이 고르기 전] 사용 능력
+    pre = [k for k in s.abilities if ABILITIES[k]["kind"] == "pre"]
+    if pre:
+        cols = st.columns(len(pre))
+        for c, k in zip(cols, pre):
+            a = ABILITIES[k]
+            ready = s.cd[k] == 0
+            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[k]})")
+            if c.button(label, key=f"use_{k}", use_container_width=True,
+                        disabled=(not ready) or s.mode is not None,
+                        help=a["desc"]):
+                s.mode = "detect" if k == "radar" else "double"
+                s.double_sel = []
+                st.rerun()
+
+    if s.mode == "detect":
+        st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
+    elif s.mode == "double":
+        st.info(f"🙌 던질 눈덩이를 두 개 고르세요. ({len(s.double_sel)}/2)")
+    if s.mode:
+        if st.button("능력 사용 취소"):
+            s.mode = None
+            s.double_sel = []
             st.rerun()
 
-# ---------- 3단계: 던지기 (플레이어 먼저, 그다음 AI) ----------
+    with st.container(key="ballrow"):
+        cols = st.columns(3)
+        for i, c in enumerate(cols):
+            label = f"❄️ 눈덩이 {i + 1}"
+            if s.detected == i:
+                label += f" · 피해 {s.balls[i]}"
+            if i in s.double_sel:
+                label += " ✅"
+            if c.button(label, key=f"pick{i}", use_container_width=True,
+                        disabled=(i in s.double_sel)):
+                if s.mode == "detect":
+                    s.detected = i
+                    use_ability("radar")
+                    s.mode = None
+                elif s.mode == "double":
+                    s.double_sel.append(i)
+                    if len(s.double_sel) == 2:
+                        use_ability("ambi")
+                        s.my_idxs = list(s.double_sel)
+                        s.ai_idx = [j for j in range(3) if j not in s.my_idxs][0]
+                        s.mode = None
+                        s.phase = "throw"
+                else:
+                    s.my_idxs = [i]
+                    s.ai_idx = random.choice([j for j in range(3) if j != i])
+                    s.phase = "throw"
+                st.rerun()
+
+# ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
 elif s.phase == "throw":
-    my_d = s.balls[s.my_idx]
+    my_ds = [s.balls[i] for i in s.my_idxs]
     ai_d = s.balls[s.ai_idx]
+
     st.subheader("준비 완료!")
     cols = st.columns(3)
     for i, c in enumerate(cols):
-        if i == s.my_idx:
-            c.markdown(card_html(i, my_d, "mine"), unsafe_allow_html=True)
+        if i in s.my_idxs:
+            c.markdown(card_html(i, s.balls[i], "mine"), unsafe_allow_html=True)
         elif i == s.ai_idx:
-            c.markdown(card_html(i, ai_d, "opp"), unsafe_allow_html=True)
+            c.markdown(card_html(i, s.balls[i], "opp"), unsafe_allow_html=True)
         else:
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
+    # [눈덩이 고른 후] 사용 능력
+    post = [k for k in s.abilities if ABILITIES[k]["kind"] == "post"]
+    if post:
+        st.markdown("**능력 사용** (던지기 전에 사용하세요)")
+        cols = st.columns(len(post))
+        for c, k in zip(cols, post):
+            a = ABILITIES[k]
+            if k in s.active:
+                c.button(f"✅ {a['name']} 적용 중", key=f"use_{k}", disabled=True,
+                         use_container_width=True)
+                continue
+            ready = s.cd[k] == 0
+            label = f"{a['icon']} {a['name']}" + ("" if ready else f" (쿨타임 {s.cd[k]})")
+            if c.button(label, key=f"use_{k}", disabled=not ready,
+                        use_container_width=True, help=a["desc"]):
+                s.active.add(k)
+                use_ability(k)
+                st.rerun()
+
+    # 최종 피해 / 회피 확률 계산
+    bonus = 1 if "pebble" in s.abilities else 0
+    my_final = [d + bonus for d in my_ds]
+    if "rock" in s.active:
+        my_final[0] += 5
+    ai_final = max(0, ai_d - 4) if "padding" in s.active else ai_d
+    keep = 1.0
+    if "agile" in s.abilities:
+        keep *= 0.9
+    if "roll" in s.active:
+        keep *= 0.5
+    dodge_p = 1 - keep
+
+    st.write("내 눈덩이 피해: " + " + ".join(f"**{d}**" for d in my_final))
+    st.write(f"상대 눈덩이 피해: **{ai_final}**"
+             + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
+
     if st.button("🎯 던지기!"):
-        st.write(f"내 눈덩이! 피해 **{my_d}**")
-        drain("opp_hp", my_d)
-        if s.opp_hp <= 0:
-            s.phase = "win"
-            st.rerun()
+        log = []
+        for n, d in enumerate(my_final):
+            name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
+            st.write(f"{name}! 피해 **{d}**")
+            drain("opp_hp", d)
+            log.append(f"{name} {d}")
+            if s.opp_hp <= 0:
+                s.phase = "clear"
+                st.rerun()
 
         time.sleep(0.4)
-        st.write(f"상대의 눈덩이! 피해 **{ai_d}**")
-        drain("my_hp", ai_d)
-        if s.my_hp <= 0:
-            s.phase = "lose"
-            st.rerun()
+        if random.random() < dodge_p:
+            st.write("🌀 상대의 눈덩이를 피했다!")
+            log.append("상대 눈덩이 회피")
+        else:
+            st.write(f"상대의 눈덩이! 피해 **{ai_final}**")
+            drain("my_hp", ai_final)
+            log.append(f"상대 눈덩이 {ai_final}")
+            if s.my_hp <= 0:
+                s.phase = "lose"
+                st.rerun()
 
-        new_round()
+        end_round()
+        s.log = log
         st.rerun()
