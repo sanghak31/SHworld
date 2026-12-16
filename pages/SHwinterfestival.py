@@ -512,7 +512,8 @@ def drain(key, dmg):
 
 
 def heal(key, amount):
-    """HP가 1씩 순차적으로 차오르는 연출 (최대 HP까지)"""
+    """HP가 1씩 순차적으로 차오르는 연출 (최대 HP까지).
+    총 회복량에 비례해서 빨라짐 (피해와 같은 방식: 회복 1 → 0.6초 간격, 회복 6 → 0.1초)"""
     for _ in range(amount):
         if s[key] >= max_of(key):
             break
@@ -678,13 +679,15 @@ elif s.phase == "pick":
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n = eff("trap")
             ev.append(("opp_hp", -n, f"🌵 가시 함정 발동! 상대 피해 {n}"))
-        if eff("regen"):
-            n = eff("regen")
-            ev.append(("my_hp", n, f"🌱 재생력! 체력 {n} 회복"))
-        for i in s.my_idxs:
-            if is_cookie(s.balls[i]):
-                n = s.balls[i]["v"]
-                ev.append(("my_hp", n, f"🍪 쿠키! 체력 {n} 회복"))
+        # 내 회복(재생력 + 쿠키)은 합쳐서 한 번에: 총 회복량이 클수록 빨리 차오름
+        regen = eff("regen") if s.my_hp < s.my_max else 0   # 체력이 가득이면 재생력 생략
+        cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
+        if regen and cookie:
+            ev.append(("my_hp", regen + cookie, f"🌱 재생력 + 🍪 쿠키! 총 회복 {regen + cookie}"))
+        elif regen:
+            ev.append(("my_hp", regen, f"🌱 재생력! 체력 {regen} 회복"))
+        elif cookie:
+            ev.append(("my_hp", cookie, f"🍪 쿠키! 체력 {cookie} 회복"))
         if ai_b and is_cookie(ai_b):
             ev.append(("opp_hp", ai_b["v"], f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복"))
         s.events = ev
@@ -811,22 +814,6 @@ elif s.phase == "throw":
         else:
             cols[i].markdown(card_html(i, ball_text(b), "rest"), unsafe_allow_html=True)
 
-    # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
-    if s.events:
-        ev, s.events = s.events, []
-        for key, delta, msg in ev:
-            time.sleep(0.3)
-            head_ph.subheader(msg)
-            if delta < 0:
-                drain(key, -delta)
-            else:
-                heal(key, delta)
-            time.sleep(0.5)
-            if s.opp_hp <= 0:
-                clear_level()
-                st.rerun()
-        head_ph.subheader("준비 완료!")
-
     # 눈덩이와 능력 사이에 던지기 버튼
     throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
 
@@ -869,3 +856,20 @@ elif s.phase == "throw":
         if clicked is not None:
             toggle_post(clicked)
             st.rerun()
+
+    # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
+    # (화면을 다 그린 뒤에 처리해야 이전 화면의 눈덩이 버튼이 아래에 남아 보이지 않음)
+    if s.events:
+        ev, s.events = s.events, []
+        for key, delta, msg in ev:
+            time.sleep(0.3)
+            head_ph.subheader(msg)
+            if delta < 0:
+                drain(key, -delta)
+            else:
+                heal(key, delta)
+            time.sleep(0.5)
+            if s.opp_hp <= 0:
+                clear_level()
+                st.rerun()
+        head_ph.subheader("준비 완료!")
