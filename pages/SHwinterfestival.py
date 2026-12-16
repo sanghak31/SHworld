@@ -259,6 +259,11 @@ CARD_CSS = """
     transform: translateY(-3px); transition: transform 0.15s;
 }
 .ab-card.still { animation: none; min-height: 210px; }
+/* 섞기 / 던지기: 가로로 긴 직사각형 버튼 */
+[class*="st-key-bigbtn_"] button {
+    height: 60px; border-radius: 8px;
+}
+[class*="st-key-bigbtn_"] button p { font-size: 1.25rem; font-weight: 800; }
 .sb-card.show .tag { color: #78909c; }
 @keyframes sbflip {
     0%   { transform: rotateY(90deg) scale(0.9); }
@@ -403,7 +408,7 @@ if s.phase == "show":
     cols = st.columns(3)
     for i, c in enumerate(cols):
         c.markdown(card_html(i, s.balls[i], "show"), unsafe_allow_html=True)
-    if st.button("🔀 섞기!"):
+    if st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True):
         random.shuffle(s.balls)
         s.phase = "pick"
         st.rerun()
@@ -518,12 +523,13 @@ elif s.phase == "throw":
             c.markdown(card_html(i, s.balls[i], "rest"), unsafe_allow_html=True)
     st.markdown("🟥 빨간 테두리: 내 눈덩이 &nbsp;·&nbsp; 🟦 파란 테두리: 상대 눈덩이")
 
+    # 눈덩이와 능력 사이에 던지기 버튼, 그 아래에 피해 정보
+    throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
     st.write("내 눈덩이 피해: " + " / ".join(f"**{f}**" for f in my_formula))
     st.write(f"상대 눈덩이 피해: **{ai_formula}**"
              + (f" · 회피 확률 **{round(dodge_p * 100)}%**" if dodge_p > 0 else ""))
 
-    # 눈덩이와 능력 사이에 던지기 버튼
-    if st.button("🎯 던지기!"):
+    if throw:
         for n, d in enumerate(my_final):
             name = f"내 눈덩이 {n + 1}" if len(my_final) > 1 else "내 눈덩이"
             st.write(f"{name}! 피해 **{my_formula[n]}**")
