@@ -923,7 +923,7 @@ elif s.phase == "throw":
     ai_attack = ai_b is not None and not is_cookie(ai_b)
     if ai_attack:
         ai_final = max(0, ai_b["v"] - padding)
-        ai_text = f"{ai_b['v']}-{padding}" if padding else f"{ai_b['v']}"
+        ai_text = str(ai_final)                   # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
         if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
             ai_text = f"{ai_b['v']}+{eff('reflect')}"
     elif ai_b is not None:
