@@ -764,18 +764,9 @@ def resolve_throw():
             p.do("clear")
             return p.steps
 
-    # 던진 뒤: 재생력 → 나의 쿠키 → 상대의 눈덩이/쿠키
-    if eff("regen") and p.hp["my"] < s.my_max:          # 체력이 가득이면 재생력 생략
-        n = eff("regen")
-        p.step(f"🌱 재생력! 체력 {n} 회복", my=n)
-    cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
-    if cookie:
-        p.step(f"🍪 쿠키! 체력 {cookie} 회복", my=cookie)
-
+    # 상대의 눈덩이 (쿠키 회복은 고를 때 이미 처리됨)
     ai_b = c["ai_b"]
-    if ai_b is not None and is_cookie(ai_b):
-        p.step(f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복", opp=ai_b["v"], pause=0.6)
-    elif c["ai_attack"] and c["reflect"]:
+    if c["ai_attack"] and c["reflect"]:
         # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
         n = ai_b["v"] + eff("reflect")
         p.step(f"🪞 반사! 상대 {'총 피해' if eff('reflect') else '피해'} {n}", opp=-n)
@@ -957,14 +948,29 @@ elif s.phase == "pick":
 
     def go_throw():
         """던지기 화면 시작 때 바로 처리할 일(가시 함정)을 쌓아 둠"""
+        # 눈을 고르자마자: 가시 함정 → 재생력·내 쿠키 회복 → 상대 쿠키 회복
+        p = Plan()
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
-            p = Plan()
             n = eff("trap")
             p.step(f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5)
             if p.dead("opp"):
                 p.do("clear")
-            s.queue += p.steps
-        # 재생력·쿠키 회복은 던지기 버튼을 누른 뒤에 발동 (던지기 단계에서 처리)
+                s.queue += p.steps
+                s.phase = "throw"
+                return
+        # 내 회복(재생력 + 쿠키)은 합쳐서 한 번에 (체력이 가득이면 재생력 생략)
+        regen = eff("regen") if p.hp["my"] < s.my_max else 0
+        cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
+        if regen and cookie:
+            p.step(f"🌱 재생력 + 🍪 쿠키! 총 회복 {regen + cookie}", my=regen + cookie)
+        elif regen:
+            p.step(f"🌱 재생력! 체력 {regen} 회복", my=regen)
+        elif cookie:
+            p.step(f"🍪 쿠키! 체력 {cookie} 회복", my=cookie)
+        ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
+        if ai_b and is_cookie(ai_b):
+            p.step(f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복", opp=ai_b["v"], pause=0.6)
+        s.queue += p.steps
         s.phase = "throw"
 
     def label_of(i):
