@@ -115,7 +115,7 @@ ABILITIES = {
         desc="눈을 고른 후 체력을 {v} 회복합니다"),
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
-        eff=lambda lv: 1 * lv,
+        eff=lambda lv: 2 * lv,                        # 2 → 4 → 6 ...
         desc="사용시 지정한 눈덩이 하나를 없애고, 상대방에게 즉시 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
@@ -126,17 +126,33 @@ ABILITIES = {
         up_name="쿠키 드롭 강화",
         up="쿠키 드롭의 쿠키 회복력이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
-        name="반사", icon="🪞", kind="post", cd=12,
-        eff=lambda lv: lv - 1,                        # 반사된 눈덩이 추가 피해
+        name="반사", icon="🪞", kind="post", cd=8,
+        eff=lambda lv: 3 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +3씩
         desc="적의 눈덩이를 반사합니다",
         up_name="반사 강화",
         up="반사된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
     "swap": dict(
         name="교체", icon="🔄", kind="post", cd=4,
-        eff=lambda lv: lv - 1,                        # 교체된 눈덩이 추가 피해
+        eff=lambda lv: 3 * (lv - 1),                  # 교체된 눈덩이 추가 피해 +3씩
         desc="나의 눈덩이를 아무도 고르지 않은 눈덩이로 바꿉니다",
         up_name="교체 강화",
         up="교체된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
+    "fishbread": dict(
+        name="붕어빵", icon="🐟", kind="post", cd=4,
+        eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
+        desc="즉시 체력을 {v} 회복합니다",
+        up_name="붕어빵 강화",
+        up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
+    "precision": dict(
+        name="정밀 훈련", icon="🎯", kind="passive", cd=0,
+        eff=lambda lv: min(10 * lv, 100),             # 치명타 확률(%)
+        desc="치명타 확률이 {v}% 증가합니다"),
+    "focus": dict(
+        name="집중 사격", icon="🔭", kind="post", cd=4,
+        eff=lambda lv: min(60 + 20 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%)
+        desc="이번 눈덩이의 치명타 확률이 {v}% 증가합니다",
+        up_name="집중 사격 강화",
+        up="집중 사격의 치명타 확률 증가량이 {a}%→{b}%로 증가합니다"),
     "bless": dict(
         name="눈의 축복", icon="✨", kind="shuffle", cd=5,
         eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
@@ -214,11 +230,26 @@ KIND_LABEL = {"passive": "상시", "shuffle": "섞기 전", "pre": "고르기 �
 USE_KIND_MAX = 3        # 사용 능력(섞기 전 / 고르기 전 / 던지기 전)은 종류별 최대 3가지까지 보유
 
 # 능력 등장 중요도 (등장 확률 = 중요도 / 후보 전체 중요도 합)
-# 등장 조건을 못 채운 능력(최대 강화, 종류별 3가지 초과, 섞기 전 능력의 레벨 조건)은 0
+# 등장 조건을 못 채운 능력(최대 강화, 종류별 3가지 초과, 등장 레벨 조건)은 0
 WEIGHT_PASSIVE = 5      # 상시 능력 (가졌든 안 가졌든)
 WEIGHT_USE = 2          # 아직 고르지 않은 사용 능력
 WEIGHT_OWNED = 6        # 이미 고른 사용 능력 (강화)
-SHUFFLE_FROM_LEVEL = 4  # '섞기 전' 능력은 이 레벨 클리어 보상부터 등장 (그 전은 중요도 0)
+# 등장 레벨 조건 (이 레벨을 클리어한 보상부터 등장, 그 전은 중요도 0)
+KIND_FROM_LEVEL = {"pre": 4, "shuffle": 7}          # 고르기 전 / 섞기 전
+ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10}   # 교체, 치명타 관련
+ONLY_KIND_AT_LEVEL = {1: "passive", 2: "post"}      # 1레벨 보상은 상시만, 2레벨 보상은 던지기 전만
+CRIT_MULT = 2                                       # 치명타 피해 배율
+
+
+def unlocked(k):
+    """지금 레벨의 보상으로 나올 수 있는 능력인지"""
+    kind = ABILITIES[k]["kind"]
+    only = ONLY_KIND_AT_LEVEL.get(s.level)
+    if only and kind != only:
+        return False
+    if s.level < KIND_FROM_LEVEL.get(kind, 0):
+        return False
+    return s.level >= ABILITY_FROM_LEVEL.get(k, 0)
 
 
 def kind_tag(k):
@@ -306,7 +337,10 @@ def clear_level():
 def can_offer(k):
     if is_maxed(k):                                    # 최대로 강화된 능력은 제외
         return False
-    kind = ABILITIES[k]["kind"]
+    a = ABILITIES[k]
+    kind = a["kind"]
+    if lv_of(k) and kind != "passive" and "up" not in a:   # 강화가 없는 사용 능력(붕어빵)
+        return False
     if lv_of(k) or kind == "passive":
         return True
     # 새 사용 능력: 같은 종류(섞기 전/고르기 전/던지기 전)를 이미 3가지 가졌으면 제외
@@ -316,7 +350,7 @@ def can_offer(k):
 def weight_of(k):
     if not can_offer(k):
         return 0
-    if ABILITIES[k]["kind"] == "shuffle" and s.level < SHUFFLE_FROM_LEVEL:
+    if not unlocked(k):
         return 0
     if ABILITIES[k]["kind"] == "passive":
         return WEIGHT_PASSIVE
@@ -882,6 +916,8 @@ elif s.phase == "throw":
         my_final.append(b["v"] + plus)
         my_text[i] = f"{b['v']}+{plus}" if plus else f"{b['v']}"
     total = sum(my_final)
+    # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
+    crit_p = min(eff("precision") + (eff("focus") if "focus" in act else 0), 100) / 100
 
     ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
     ai_attack = ai_b is not None and not is_cookie(ai_b)
@@ -921,9 +957,13 @@ elif s.phase == "throw":
 
     if throw:
         if my_final:
-            # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
-            my_mod = len(my_final) > 1 or total != sum(my_base)
-            head_ph.subheader(f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}")
+            if random.random() < crit_p:                   # 치명타: 2배 피해
+                total *= CRIT_MULT
+                head_ph.subheader(f"나의 눈덩이! 치명타 {CRIT_MULT}배 피해! 총 피해 {total}")
+            else:
+                # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
+                my_mod = len(my_final) > 1 or total != sum(my_base)
+                head_ph.subheader(f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}")
             drain("opp_hp", total)
             if s.opp_hp <= 0:
                 clear_level()
@@ -968,10 +1008,17 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "roll" and ai_giant)
                    or (s.abilities[i] == "rock" and not my_final)
                    or (s.abilities[i] == "reflect" and not ai_attack)
-                   or (s.abilities[i] == "swap" and not can_swap)}
+                   or (s.abilities[i] == "swap" and not can_swap)
+                   or (s.abilities[i] == "fishbread" and s.my_hp >= s.my_max)
+                   or (s.abilities[i] == "focus" and not my_final)}
         clicked = ability_use_cards(post, blocked=blocked)
         if clicked is not None:
-            toggle_post(clicked)
+            if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
+                use_ability(clicked)
+                n = eff("fishbread")
+                s.events = [("my_hp", n, f"🐟 붕어빵! 체력 {n} 회복")]
+            else:
+                toggle_post(clicked)
             st.rerun()
 
     # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
