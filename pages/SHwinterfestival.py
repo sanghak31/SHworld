@@ -62,7 +62,7 @@ def is_cookie(b):
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 ABILITIES = {
     "padding": dict(
-        name="패딩 착용", icon="🧥", kind="post", cd=4,
+        name="패딩 착용", icon="🧥", kind="post", cd=3,
         eff=lambda lv: 4 * lv,
         desc="사용시 다음 눈덩이로부터 받는 피해가 {v} 감소합니다",
         up_name="패딩 강화",
@@ -138,7 +138,7 @@ ABILITIES = {
         up_name="교체 강화",
         up="교체된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
     "fishbread": dict(
-        name="붕어빵", icon="🐟", kind="post", cd=4,
+        name="붕어빵", icon="🐟", kind="post", cd=5,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
         desc="즉시 체력을 {v} 회복합니다",
         up_name="붕어빵 강화",
@@ -924,6 +924,8 @@ elif s.phase == "throw":
     if ai_attack:
         ai_final = max(0, ai_b["v"] - padding)
         ai_text = f"{ai_b['v']}-{padding}" if padding else f"{ai_b['v']}"
+        if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
+            ai_text = f"{ai_b['v']}+{eff('reflect')}"
     elif ai_b is not None:
         ai_final, ai_text = 0, ball_text(ai_b)
 
@@ -1010,6 +1012,9 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "reflect" and not ai_attack)
                    or (s.abilities[i] == "swap" and not can_swap)
                    or (s.abilities[i] == "fishbread" and s.my_hp >= s.my_max)
+                   # 패딩 착용과 반사는 함께 쓸 수 없음
+                   or (s.abilities[i] == "padding" and "reflect" in act)
+                   or (s.abilities[i] == "reflect" and "padding" in act)
                    or (s.abilities[i] == "focus" and not my_final)}
         clicked = ability_use_cards(post, blocked=blocked)
         if clicked is not None:
