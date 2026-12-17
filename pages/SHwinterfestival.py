@@ -270,7 +270,7 @@ def opp_max_hp(level):
     return OPP_HP[-1] + (level - len(OPP_HP)) * 10
 
 
-DRAIN_TIME = 0.6   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
+DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
 
 
 
@@ -654,7 +654,7 @@ class Plan:
 
 
 def animate():
-    """체력 변화량을 현재 HP에 1씩 반영. 변화량이 클수록 빠르게 (항상 약 0.6초에 끝남)"""
+    """체력 변화량을 현재 HP에 1씩 반영. 변화량이 클수록 빠르게 (항상 약 DRAIN_TIME초에 끝남)"""
     big = max(abs(s.my_delta), abs(s.opp_delta))
     if big == 0:
         return
