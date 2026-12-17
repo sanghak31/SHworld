@@ -270,12 +270,8 @@ def opp_max_hp(level):
     return OPP_HP[-1] + (level - len(OPP_HP)) * 10
 
 
-DRAIN_TIME = 0.6   # HP가 변하는 연출에 걸리는 기준 시간(초)
+DRAIN_TIME = 0.6   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
 
-
-def tick(n):
-    """HP 1칸이 변하는 간격(초). 총량에 비례해서 빨라짐 (항상 약 0.6초에 끝남)"""
-    return DRAIN_TIME / max(n, 1)
 
 
 # ---------------------------------------------------------------- 상태 관리
@@ -290,8 +286,6 @@ def new_round():
     s.detected = []
     s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
     s.trap_idx = None                     # 가시 함정을 설치한 눈덩이 번호
-    s.show_hit = 0                        # 점화 피해 (섞기 화면에서 바로 적용)
-    s.events = []                         # 던지기 화면 시작 시 바로 처리할 일 (함정, 회복 등)
     s.swap_from = None                    # 교체 전 내 눈덩이 번호 (교체 취소용)
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
@@ -301,6 +295,10 @@ def start_level(level):
     s.level = level
     s.my_hp = s.my_max
     s.opp_hp = opp_max_hp(level)
+    s.my_delta = 0                        # 나의 체력 변화량 (아직 HP에 반영 안 된 양, +회복 / -피해)
+    s.opp_delta = 0                       # 상대의 체력 변화량
+    s.queue = []                          # 순서대로 보여줄 로그와 체력 변화 (점화·함정·던지기 등)
+    s.head_msg = None                     # 지금 제목 자리에 보여줄 로그
     s.cd = [0] * len(s.abilities)         # 능력마다 쿨타임 (레벨 시작 시 초기화)
     new_round()
 
@@ -370,7 +368,7 @@ def pick_offer(n):
 
 
 # 이전 버전 세션이면 새로 시작
-NEED_KEYS = ["level", "ab_lv", "endless", "events", "sel", "show_hit", "swap_from", "throw_pending"]
+NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "queue", "my_delta"]
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
 
@@ -581,7 +579,7 @@ def bless_mult():
 
 def on_shuffle():
     """섞기 버튼: 섞기 화면일 때 한 번만 동작 (여러 번 눌러도 효과 없음)"""
-    if s.phase != "show" or s.mode is not None or s.show_hit:   # HP 변화 중이면 무시
+    if s.phase != "show" or s.mode is not None:
         return
     m = bless_mult()
     if m > 1:                                     # 축복을 눈덩이에 확정 반영
@@ -593,8 +591,9 @@ def on_shuffle():
 
 def on_throw():
     """던지기 버튼: 던지기 화면에서 한 번만 접수 (여러 번 눌러도 효과 없음)"""
-    if s.phase == "throw" and not s.throw_pending and not s.events:   # HP 변화 중이면 무시
+    if s.phase == "throw" and not s.throw_pending:
         s.throw_pending = True
+        s.queue += resolve_throw()                # 결과를 바로 계산해서 순서대로 쌓아 둠
 
 
 hp_ph = st.empty()
@@ -622,35 +621,179 @@ def draw_hp():
     )
 
 
-def max_of(key):
-    return s.my_max if key == "my_hp" else opp_max_hp(s.level)
+def max_of(who):
+    return s.my_max if who == "my" else opp_max_hp(s.level)
 
 
-def drain(key, dmg):
-    """HP가 1씩 순차적으로 줄어드는 연출 (피해가 클수록 빠르게)"""
-    for _ in range(dmg):
-        if s[key] <= 0:
-            break
-        s[key] -= 1
+def logical_hp(who):
+    """실제 체력 = 화면의 HP + 체력 변화량 + 아직 순서를 기다리는 변화"""
+    queued = sum(step.get(who, 0) for step in s.queue)
+    return s[f"{who}_hp"] + s[f"{who}_delta"] + queued
+
+
+class Plan:
+    """체력 변화와 로그를 순서대로 계획 (실제 체력 기준으로 0~최대 범위 안에서만 변화)"""
+
+    def __init__(self):
+        self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
+        self.steps = []
+
+    def step(self, msg, my=0, opp=0, pause=0.4):
+        ch = {}
+        for who, n in (("my", my), ("opp", opp)):
+            new = min(max(self.hp[who] + n, 0), max_of(who))
+            ch[who] = new - self.hp[who]
+            self.hp[who] = new
+        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause})
+
+    def do(self, what):                       # "end" / "clear" / "lose"
+        self.steps.append({"do": what})
+
+    def dead(self, who):
+        return self.hp[who] <= 0
+
+
+def animate():
+    """체력 변화량을 현재 HP에 1씩 반영. 변화량이 클수록 빠르게 (항상 약 0.6초에 끝남)"""
+    big = max(abs(s.my_delta), abs(s.opp_delta))
+    if big == 0:
+        return
+    interval = DRAIN_TIME / big
+    while s.my_delta or s.opp_delta:
+        for who in ("my", "opp"):
+            d = s[f"{who}_delta"]
+            if d:
+                step = 1 if d > 0 else -1
+                s[f"{who}_hp"] += step
+                s[f"{who}_delta"] -= step
         draw_hp()
-        time.sleep(tick(dmg))
+        time.sleep(interval)
 
 
-def heal(key, amount):
-    """HP가 1씩 순차적으로 차오르는 연출 (최대 HP까지).
-    총 회복량에 비례해서 빨라짐 (피해와 같은 방식: 회복 1 → 0.6초 간격, 회복 6 → 0.1초)"""
-    for _ in range(amount):
-        if s[key] >= max_of(key):
-            break
-        s[key] += 1
-        draw_hp()
-        time.sleep(tick(amount))
+def run_queue(head, default):
+    """쌓아 둔 로그·체력 변화를 순서대로 처리 (버튼을 눌러 화면이 다시 그려져도 이어서 진행)"""
+    animate()                                 # 끊겼던 변화가 있으면 마저 반영
+    while s.queue:
+        st_ = s.queue.pop(0)
+        if "do" in st_:
+            s.head_msg = None
+            if st_["do"] == "end":
+                end_round()
+            elif st_["do"] == "clear":
+                clear_level()
+            else:
+                s.phase = "lose"
+            st.rerun()
+        s.my_delta += st_["my"]
+        s.opp_delta += st_["opp"]
+        s.head_msg = st_["msg"]
+        head.subheader(st_["msg"])
+        time.sleep(0.25)
+        animate()
+        time.sleep(st_["pause"])
+    if s.head_msg:
+        s.head_msg = None
+        head.subheader(default)
 
 
-def pause_if_nothing(n):
-    """HP가 변하지 않을 때도 로그를 잠시 보여줌"""
-    if n == 0:
-        time.sleep(0.8)
+def compute_throw():
+    """던지기 화면의 피해 계산 (화면 표시와 실제 던지기에 같이 사용)"""
+    c = {}
+    act = {s.abilities[i] for i in s.active}
+    c["act"] = act
+    pebble = eff("pebble")                                     # 상시
+    rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
+    padding = eff("padding") if "padding" in act else 0
+    reflect = "reflect" in act
+    swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
+    c["padding"], c["reflect"] = padding, reflect
+
+    # 내 눈덩이 (쿠키 제외): 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
+    my_text, my_final, my_base = {}, [], []
+    first = True
+    for i in s.my_idxs:
+        b = s.balls[i]
+        if is_cookie(b):
+            my_text[i] = ball_text(b)
+            continue
+        plus = pebble + (rock if first else 0) + swap_bonus
+        first = False
+        my_base.append(b["v"])
+        my_final.append(b["v"] + plus)
+        my_text[i] = f"{b['v']}+{plus}" if plus else f"{b['v']}"
+    c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
+    c["total"] = sum(my_final)
+    # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
+    c["crit_p"] = min(eff("precision") + (eff("focus") if "focus" in act else 0), 100) / 100
+
+    ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
+    ai_attack = ai_b is not None and not is_cookie(ai_b)
+    ai_final, ai_text = 0, ""
+    if ai_attack:
+        ai_final = max(0, ai_b["v"] - padding)
+        ai_text = str(ai_final)                   # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
+        if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
+            ai_text = f"{ai_b['v']}+{eff('reflect')}"
+    elif ai_b is not None:
+        ai_text = ball_text(ai_b)
+    c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
+
+    agile_p = eff("agile") / 100
+    roll_p = eff("roll") / 100 if "roll" in act else 0
+    c["ai_giant"] = ai_attack and ai_b["t"] == "giant"
+    # 거대 눈덩이는 회피 불가
+    c["dodge_p"] = 0 if c["ai_giant"] else 1 - (1 - agile_p) * (1 - roll_p)
+    return c
+
+
+def resolve_throw():
+    """던지기 결과를 계산해서 로그·체력 변화 순서를 만듦"""
+    c = compute_throw()
+    p = Plan()
+    if c["my_final"]:
+        total = c["total"]
+        if random.random() < c["crit_p"]:                    # 치명타: 2배 피해
+            total *= CRIT_MULT
+            msg = f"나의 눈덩이! 치명타 {CRIT_MULT}배 피해! 총 피해 {total}"
+        else:
+            # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
+            my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
+            msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
+        p.step(msg, opp=-total)
+        if p.dead("opp"):
+            p.do("clear")
+            return p.steps
+
+    # 던진 뒤: 재생력 → 나의 쿠키 → 상대의 눈덩이/쿠키
+    if eff("regen") and p.hp["my"] < s.my_max:          # 체력이 가득이면 재생력 생략
+        n = eff("regen")
+        p.step(f"🌱 재생력! 체력 {n} 회복", my=n)
+    cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
+    if cookie:
+        p.step(f"🍪 쿠키! 체력 {cookie} 회복", my=cookie)
+
+    ai_b = c["ai_b"]
+    if ai_b is not None and is_cookie(ai_b):
+        p.step(f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복", opp=ai_b["v"], pause=0.6)
+    elif c["ai_attack"] and c["reflect"]:
+        # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
+        n = ai_b["v"] + eff("reflect")
+        p.step(f"🪞 반사! 상대 {'총 피해' if eff('reflect') else '피해'} {n}", opp=-n)
+        if p.dead("opp"):
+            p.do("clear")
+            return p.steps
+    elif c["ai_attack"]:
+        if random.random() < c["dodge_p"]:
+            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8)
+        else:
+            n = c["ai_final"]
+            p.step(f"상대의 눈덩이! {'총 피해' if c['padding'] else '피해'} {n}",
+                   my=-n, pause=0.8 if n == 0 else 0.4)
+            if p.dead("my"):
+                p.do("lose")
+                return p.steps
+    p.do("end")
+    return p.steps
 
 
 draw_hp()
@@ -706,8 +849,9 @@ if s.phase == "show":
     def shown(b):
         return {"v": b["v"] * mult, "t": b["t"]}
 
+    HEAD_DEFAULT = "이번 라운드의 눈덩이"
     head_ph = st.empty()
-    head_ph.subheader("이번 라운드의 눈덩이")
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
 
     if s.mode == "ignite":
         st.info("🔥 없앨 눈덩이를 하나 선택하세요.")
@@ -731,12 +875,17 @@ if s.phase == "show":
                 can = not is_cookie(b)
             else:
                 can = False
-            if st.button(" ", key=f"ballbtn_{i}", disabled=not can or bool(s.show_hit)):
+            if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
                 if s.mode == "ignite":
                     s.balls.pop(i)
                     use_ability(s.mode_idx)
-                    s.show_hit = eff("ignite")
                     cancel_mode()
+                    p = Plan()                        # 점화: 상대에게 즉시 피해
+                    n = eff("ignite")
+                    p.step(f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6)
+                    if p.dead("opp"):
+                        p.do("clear")
+                    s.queue += p.steps
                 elif s.mode == "cookiedrop":
                     s.balls[i] = {"v": eff("cookiedrop"), "t": "cookie"}
                     use_ability(s.mode_idx)
@@ -757,9 +906,8 @@ if s.phase == "show":
                         cancel_mode()
                 st.rerun()
 
-    # HP가 변하는 중(점화)에는 섞기 불가
     st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
-              disabled=s.mode is not None or bool(s.show_hit), on_click=on_shuffle)
+              disabled=s.mode is not None, on_click=on_shuffle)
     st.write("잘 기억해두세요! 곧 섞습니다.")
 
     # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
@@ -771,8 +919,7 @@ if s.phase == "show":
                    if (s.abilities[i] == "ignite" and len(s.balls) < 3)
                    or (s.abilities[i] == "merge" and snow_cnt < 2)
                    or (s.abilities[i] == "cookiedrop" and snow_cnt < 1)}
-        clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked,
-                                    frozen=bool(s.show_hit))
+        clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
             if s.abilities[clicked] == "bless":
                 toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
@@ -784,24 +931,13 @@ if s.phase == "show":
                 s.mode = s.abilities[clicked]        # "ignite" / "merge" / "cookiedrop"
             st.rerun()
 
-    # 점화: 상대에게 즉시 피해 (버튼·카드를 잠근 상태로 다 그린 뒤에 연출)
-    if s.show_hit:
-        hit = s.show_hit
-        head_ph.subheader(f"🔥 점화! 상대 피해 {hit}")
-        drain("opp_hp", hit)
-        s.show_hit = 0                            # 연출이 끝난 뒤에 해제
-        if s.opp_hp <= 0:
-            time.sleep(0.6)
-            clear_level()
-            st.rerun()
-        time.sleep(0.6)
-        st.rerun()                                # 잠가 둔 섞기 버튼·카드를 다시 풀어 줌
-
 
 # ---------------------------------------------------------------- 2단계: 고르기
 elif s.phase == "pick":
     n_balls = len(s.balls)
-    st.subheader("눈덩이를 하나 고르세요")
+    HEAD_DEFAULT = "눈덩이를 하나 고르세요"
+    head_ph = st.empty()
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
     st.markdown(
         "<style>.st-key-ballrow button {height: 150px; font-size: 1.4rem; "
         "font-weight: 700; border-radius: 14px;}</style>",
@@ -820,24 +956,15 @@ elif s.phase == "pick":
         st.success(s.radar_msg)
 
     def go_throw():
-        """던지기 화면 시작 때 바로 처리할 일을 순서대로 쌓아 둠"""
-        ev = []
-        ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
+        """던지기 화면 시작 때 바로 처리할 일(가시 함정)을 쌓아 둠"""
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
+            p = Plan()
             n = eff("trap")
-            ev.append(("opp_hp", -n, f"🌵 가시 함정 발동! 상대 피해 {n}"))
-        # 내 회복(재생력 + 쿠키)은 합쳐서 한 번에: 총 회복량이 클수록 빨리 차오름
-        regen = eff("regen") if s.my_hp < s.my_max else 0   # 체력이 가득이면 재생력 생략
-        cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
-        if regen and cookie:
-            ev.append(("my_hp", regen + cookie, f"🌱 재생력 + 🍪 쿠키! 총 회복 {regen + cookie}"))
-        elif regen:
-            ev.append(("my_hp", regen, f"🌱 재생력! 체력 {regen} 회복"))
-        elif cookie:
-            ev.append(("my_hp", cookie, f"🍪 쿠키! 체력 {cookie} 회복"))
-        if ai_b and is_cookie(ai_b):
-            ev.append(("opp_hp", ai_b["v"], f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복"))
-        s.events = ev
+            p.step(f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5)
+            if p.dead("opp"):
+                p.do("clear")
+            s.queue += p.steps
+        # 재생력·쿠키 회복은 던지기 버튼을 누른 뒤에 발동 (던지기 단계에서 처리)
         s.phase = "throw"
 
     def label_of(i):
@@ -918,50 +1045,15 @@ elif s.phase == "pick":
 
 # ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
 elif s.phase == "throw":
-    act = {s.abilities[i] for i in s.active}
-    pebble = eff("pebble")                                     # 상시
-    rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
-    padding = eff("padding") if "padding" in act else 0
-    reflect = "reflect" in act
-    swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
-
-    # 내 눈덩이 (쿠키 제외): 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
-    my_text, my_final, my_base = {}, [], []
-    first = True
-    for i in s.my_idxs:
-        b = s.balls[i]
-        if is_cookie(b):
-            my_text[i] = ball_text(b)
-            continue
-        plus = pebble + (rock if first else 0) + swap_bonus
-        first = False
-        my_base.append(b["v"])
-        my_final.append(b["v"] + plus)
-        my_text[i] = f"{b['v']}+{plus}" if plus else f"{b['v']}"
-    total = sum(my_final)
-    # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
-    crit_p = min(eff("precision") + (eff("focus") if "focus" in act else 0), 100) / 100
-
-    ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
-    ai_attack = ai_b is not None and not is_cookie(ai_b)
-    if ai_attack:
-        ai_final = max(0, ai_b["v"] - padding)
-        ai_text = str(ai_final)                   # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
-        if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
-            ai_text = f"{ai_b['v']}+{eff('reflect')}"
-    elif ai_b is not None:
-        ai_final, ai_text = 0, ball_text(ai_b)
-
-    agile_p = eff("agile") / 100
-    roll_p = eff("roll") / 100 if "roll" in act else 0
-    dodge_p = 1 - (1 - agile_p) * (1 - roll_p)
-    ai_giant = ai_attack and ai_b["t"] == "giant"
-    if ai_giant:                                  # 거대 눈덩이는 회피 불가
-        dodge_p = 0
+    c = compute_throw()
+    act, reflect = c["act"], c["reflect"]
+    my_text, my_final = c["my_text"], c["my_final"]
+    ai_text, ai_attack, ai_giant = c["ai_text"], c["ai_attack"], c["ai_giant"]
 
     # 제목 자리: 던지기 전에는 "준비 완료!", 던지는 동안에는 가장 최근 로그로 바뀜
+    HEAD_DEFAULT = "준비 완료!"
     head_ph = st.empty()
-    head_ph.subheader("준비 완료!")
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
         if i in s.my_idxs:
@@ -979,9 +1071,8 @@ elif s.phase == "throw":
 
     # 눈덩이와 능력 사이에 던지기 버튼
     # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
-    # HP가 변하는 중(함정·재생력·쿠키·붕어빵)에는 던지기 불가
     st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
-              disabled=s.throw_pending or bool(s.events), on_click=on_throw)
+              disabled=s.throw_pending, on_click=on_throw)
 
     # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
@@ -999,76 +1090,25 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "rock" and not my_final)
                    or (s.abilities[i] == "reflect" and not ai_attack)
                    or (s.abilities[i] == "swap" and not can_swap)
-                   or (s.abilities[i] == "fishbread" and s.my_hp >= s.my_max)
+                   or (s.abilities[i] == "fishbread" and logical_hp("my") >= s.my_max)
                    # 패딩 착용과 반사는 함께 쓸 수 없음
                    or (s.abilities[i] == "padding" and "reflect" in act)
                    or (s.abilities[i] == "reflect" and "padding" in act)
                    or (s.abilities[i] == "focus" and not my_final)}
-        clicked = ability_use_cards(post, blocked=blocked,
-                                    frozen=s.throw_pending or bool(s.events))
+        clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
         if clicked is not None:
             if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
                 use_ability(clicked)
                 n = eff("fishbread")
-                s.events = [("my_hp", n, f"🐟 붕어빵! 체력 {n} 회복")]
+                p = Plan()
+                p.step(f"🐟 붕어빵! 체력 {n} 회복", my=n)
+                s.queue += p.steps
             else:
                 toggle_post(clicked)
             st.rerun()
 
-    # 던지기 진행 (능력 카드를 먼저 잠근 상태로 그린 뒤에 연출)
-    if s.throw_pending:
-        if my_final:
-            if random.random() < crit_p:                   # 치명타: 2배 피해
-                total *= CRIT_MULT
-                head_ph.subheader(f"나의 눈덩이! 치명타 {CRIT_MULT}배 피해! 총 피해 {total}")
-            else:
-                # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
-                my_mod = len(my_final) > 1 or total != sum(my_base)
-                head_ph.subheader(f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}")
-            drain("opp_hp", total)
-            if s.opp_hp <= 0:
-                clear_level()
-                st.rerun()
-            time.sleep(0.4)
 
-        if ai_attack and reflect:
-            # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
-            n = ai_b["v"] + eff("reflect")
-            head_ph.subheader(f"🪞 반사! 상대 {'총 피해' if eff('reflect') else '피해'} {n}")
-            drain("opp_hp", n)
-            if s.opp_hp <= 0:
-                clear_level()
-                st.rerun()
-        elif ai_attack:
-            if random.random() < dodge_p:
-                head_ph.subheader("🌀 상대방의 눈덩이 회피!")
-                time.sleep(0.8)
-            else:
-                head_ph.subheader(f"상대의 눈덩이! {'총 피해' if padding else '피해'} {ai_final}")
-                drain("my_hp", ai_final)
-                pause_if_nothing(ai_final)
-                if s.my_hp <= 0:
-                    s.phase = "lose"
-                    st.rerun()
-
-        end_round()
-        st.rerun()
-
-    # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
-    # (화면을 다 그린 뒤에 처리해야 이전 화면의 눈덩이 버튼이 아래에 남아 보이지 않음)
-    if s.events:
-        ev = s.events
-        for key, delta, msg in ev:
-            time.sleep(0.3)
-            head_ph.subheader(msg)
-            if delta < 0:
-                drain(key, -delta)
-            else:
-                heal(key, delta)
-            time.sleep(0.5)
-            if s.opp_hp <= 0:
-                s.events = []
-                clear_level()
-                st.rerun()
-        s.events = []                             # 연출이 끝난 뒤에 해제
-        st.rerun()                                # 잠가 둔 던지기 버튼·카드를 다시 풀어 줌
+# ---------------------------------------------------------------- 체력 변화 처리
+# 화면을 다 그린 뒤, 쌓아 둔 로그와 체력 변화량을 순서대로 HP에 반영
+# (도중에 버튼을 눌러도 변화량이 저장돼 있어서 다음 화면에서 이어서 반영됨)
+run_queue(head_ph, HEAD_DEFAULT)
