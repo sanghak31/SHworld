@@ -581,7 +581,7 @@ def bless_mult():
 
 def on_shuffle():
     """섞기 버튼: 섞기 화면일 때 한 번만 동작 (여러 번 눌러도 효과 없음)"""
-    if s.phase != "show" or s.mode is not None:
+    if s.phase != "show" or s.mode is not None or s.show_hit:   # HP 변화 중이면 무시
         return
     m = bless_mult()
     if m > 1:                                     # 축복을 눈덩이에 확정 반영
@@ -593,7 +593,7 @@ def on_shuffle():
 
 def on_throw():
     """던지기 버튼: 던지기 화면에서 한 번만 접수 (여러 번 눌러도 효과 없음)"""
-    if s.phase == "throw" and not s.throw_pending:
+    if s.phase == "throw" and not s.throw_pending and not s.events:   # HP 변화 중이면 무시
         s.throw_pending = True
 
 
@@ -731,7 +731,7 @@ if s.phase == "show":
                 can = not is_cookie(b)
             else:
                 can = False
-            if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
+            if st.button(" ", key=f"ballbtn_{i}", disabled=not can or bool(s.show_hit)):
                 if s.mode == "ignite":
                     s.balls.pop(i)
                     use_ability(s.mode_idx)
@@ -757,20 +757,9 @@ if s.phase == "show":
                         cancel_mode()
                 st.rerun()
 
-    # 점화: 상대에게 즉시 피해
-    if s.show_hit:
-        hit, s.show_hit = s.show_hit, 0
-        head_ph.subheader(f"🔥 점화! 상대 피해 {hit}")
-        drain("opp_hp", hit)
-        if s.opp_hp <= 0:
-            time.sleep(0.6)
-            clear_level()
-            st.rerun()
-        time.sleep(0.6)
-        head_ph.subheader("이번 라운드의 눈덩이")
-
+    # HP가 변하는 중(점화)에는 섞기 불가
     st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
-              disabled=s.mode is not None, on_click=on_shuffle)
+              disabled=s.mode is not None or bool(s.show_hit), on_click=on_shuffle)
     st.write("잘 기억해두세요! 곧 섞습니다.")
 
     # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
@@ -782,7 +771,8 @@ if s.phase == "show":
                    if (s.abilities[i] == "ignite" and len(s.balls) < 3)
                    or (s.abilities[i] == "merge" and snow_cnt < 2)
                    or (s.abilities[i] == "cookiedrop" and snow_cnt < 1)}
-        clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
+        clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked,
+                                    frozen=bool(s.show_hit))
         if clicked is not None:
             if s.abilities[clicked] == "bless":
                 toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
@@ -793,6 +783,20 @@ if s.phase == "show":
                 s.sel = []
                 s.mode = s.abilities[clicked]        # "ignite" / "merge" / "cookiedrop"
             st.rerun()
+
+    # 점화: 상대에게 즉시 피해 (버튼·카드를 잠근 상태로 다 그린 뒤에 연출)
+    if s.show_hit:
+        hit = s.show_hit
+        head_ph.subheader(f"🔥 점화! 상대 피해 {hit}")
+        drain("opp_hp", hit)
+        s.show_hit = 0                            # 연출이 끝난 뒤에 해제
+        if s.opp_hp <= 0:
+            time.sleep(0.6)
+            clear_level()
+            st.rerun()
+        time.sleep(0.6)
+        st.rerun()                                # 잠가 둔 섞기 버튼·카드를 다시 풀어 줌
+
 
 # ---------------------------------------------------------------- 2단계: 고르기
 elif s.phase == "pick":
@@ -975,8 +979,9 @@ elif s.phase == "throw":
 
     # 눈덩이와 능력 사이에 던지기 버튼
     # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
+    # HP가 변하는 중(함정·재생력·쿠키·붕어빵)에는 던지기 불가
     st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
-              disabled=s.throw_pending, on_click=on_throw)
+              disabled=s.throw_pending or bool(s.events), on_click=on_throw)
 
     # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
@@ -999,7 +1004,8 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "padding" and "reflect" in act)
                    or (s.abilities[i] == "reflect" and "padding" in act)
                    or (s.abilities[i] == "focus" and not my_final)}
-        clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
+        clicked = ability_use_cards(post, blocked=blocked,
+                                    frozen=s.throw_pending or bool(s.events))
         if clicked is not None:
             if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
                 use_ability(clicked)
@@ -1051,7 +1057,7 @@ elif s.phase == "throw":
     # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
     # (화면을 다 그린 뒤에 처리해야 이전 화면의 눈덩이 버튼이 아래에 남아 보이지 않음)
     if s.events:
-        ev, s.events = s.events, []
+        ev = s.events
         for key, delta, msg in ev:
             time.sleep(0.3)
             head_ph.subheader(msg)
@@ -1061,6 +1067,8 @@ elif s.phase == "throw":
                 heal(key, delta)
             time.sleep(0.5)
             if s.opp_hp <= 0:
+                s.events = []
                 clear_level()
                 st.rerun()
-        head_ph.subheader("준비 완료!")
+        s.events = []                             # 연출이 끝난 뒤에 해제
+        st.rerun()                                # 잠가 둔 던지기 버튼·카드를 다시 풀어 줌
