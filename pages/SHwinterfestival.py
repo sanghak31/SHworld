@@ -293,6 +293,7 @@ def new_round():
     s.show_hit = 0                        # 점화 피해 (섞기 화면에서 바로 적용)
     s.events = []                         # 던지기 화면 시작 시 바로 처리할 일 (함정, 회복 등)
     s.swap_from = None                    # 교체 전 내 눈덩이 번호 (교체 취소용)
+    s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
 
 
@@ -369,7 +370,7 @@ def pick_offer(n):
 
 
 # 이전 버전 세션이면 새로 시작
-NEED_KEYS = ["level", "ab_lv", "endless", "events", "sel", "show_hit", "swap_from"]
+NEED_KEYS = ["level", "ab_lv", "endless", "events", "sel", "show_hit", "swap_from", "throw_pending"]
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
 
@@ -524,7 +525,7 @@ def use_card(k, state, cd_left):
     return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
 
-def ability_use_cards(idxs, lock_others=False, blocked=()):
+def ability_use_cards(idxs, lock_others=False, blocked=(), frozen=False):
     """능력 카드를 그린다. 카드 자체를 누르면 사용 / 적용중이면 취소.
     lock_others: 적용중이 아닌 카드는 누를 수 없게 함
     blocked: 지금 상황에서 쓸 수 없는 능력(보유 슬롯 번호). 눌린 능력의 번호를 돌려준다."""
@@ -543,7 +544,7 @@ def ability_use_cards(idxs, lock_others=False, blocked=()):
                 state = "off" if idx in blocked else "ready"
             with c.container(key=f"abcard_{idx}"):
                 st.markdown(use_card(k, state, s.cd[idx]), unsafe_allow_html=True)
-                clickable = used or (ready and not lock_others and idx not in blocked)
+                clickable = not frozen and (used or (ready and not lock_others and idx not in blocked))
                 if st.button(" ", key=f"use_{idx}", disabled=not clickable):
                     clicked = idx
     return clicked
@@ -570,6 +571,30 @@ def toggle_post(clicked):
         if k == "swap":                       # 아무도 안 고른 눈덩이와 바꿈
             s.swap_from = s.my_idxs[0]
             s.my_idxs = [rest_idx()]
+
+
+def bless_mult():
+    """눈의 축복을 켜 뒀으면 눈덩이 수치 배율"""
+    on = any(s.abilities[i] == "bless" for i in s.active)
+    return 1 + eff("bless") // 100 if on else 1
+
+
+def on_shuffle():
+    """섞기 버튼: 섞기 화면일 때 한 번만 동작 (여러 번 눌러도 효과 없음)"""
+    if s.phase != "show" or s.mode is not None:
+        return
+    m = bless_mult()
+    if m > 1:                                     # 축복을 눈덩이에 확정 반영
+        s.balls = [{"v": b["v"] * m, "t": b["t"]} for b in s.balls]
+        s.active = {i for i in s.active if s.abilities[i] != "bless"}
+    random.shuffle(s.balls)
+    s.phase = "pick"
+
+
+def on_throw():
+    """던지기 버튼: 던지기 화면에서 한 번만 접수 (여러 번 눌러도 효과 없음)"""
+    if s.phase == "throw" and not s.throw_pending:
+        s.throw_pending = True
 
 
 hp_ph = st.empty()
@@ -675,8 +700,8 @@ if s.phase == "lose":
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
 if s.phase == "show":
     # 눈의 축복: 켜 두면 섞을 때 모든 눈덩이(쿠키 포함) 수치가 (1 + 증가율) 배가 됨
-    bless_on = any(s.abilities[i] == "bless" for i in s.active)
-    mult = 1 + eff("bless") // 100 if bless_on else 1
+    mult = bless_mult()
+    bless_on = mult > 1
 
     def shown(b):
         return {"v": b["v"] * mult, "t": b["t"]}
@@ -744,14 +769,8 @@ if s.phase == "show":
         time.sleep(0.6)
         head_ph.subheader("이번 라운드의 눈덩이")
 
-    if st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
-                 disabled=s.mode is not None):
-        if bless_on:                                  # 축복을 눈덩이에 확정 반영
-            s.balls = [shown(b) for b in s.balls]
-            s.active = {i for i in s.active if s.abilities[i] != "bless"}
-        random.shuffle(s.balls)
-        s.phase = "pick"
-        st.rerun()
+    st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
+              disabled=s.mode is not None, on_click=on_shuffle)
     st.write("잘 기억해두세요! 곧 섞습니다.")
 
     # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
@@ -955,9 +974,43 @@ elif s.phase == "throw":
             cols[i].markdown(card_html(i, ball_text(b), "rest"), unsafe_allow_html=True)
 
     # 눈덩이와 능력 사이에 던지기 버튼
-    throw = st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True)
+    # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
+    st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
+              disabled=s.throw_pending, on_click=on_throw)
 
-    if throw:
+    # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
+    post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
+    if post:
+        st.markdown("**능력**")
+        # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있고, 둘 다 쿠키가 아닐 때만
+        r = rest_idx()
+        can_swap = (len(s.my_idxs) == 1 and r is not None
+                    and not is_cookie(s.balls[s.my_idxs[0]]) and not is_cookie(s.balls[r]))
+        # 상대가 쿠키를 골랐으면(공격 없음) 패딩 착용·구르기 불가,
+        # 내가 던질 눈덩이가 없으면(쿠키만 고름) 짱돌 첨가 불가
+        blocked = {i for i in post
+                   if (s.abilities[i] in ("padding", "roll") and not ai_attack)
+                   or (s.abilities[i] == "roll" and ai_giant)
+                   or (s.abilities[i] == "rock" and not my_final)
+                   or (s.abilities[i] == "reflect" and not ai_attack)
+                   or (s.abilities[i] == "swap" and not can_swap)
+                   or (s.abilities[i] == "fishbread" and s.my_hp >= s.my_max)
+                   # 패딩 착용과 반사는 함께 쓸 수 없음
+                   or (s.abilities[i] == "padding" and "reflect" in act)
+                   or (s.abilities[i] == "reflect" and "padding" in act)
+                   or (s.abilities[i] == "focus" and not my_final)}
+        clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
+        if clicked is not None:
+            if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
+                use_ability(clicked)
+                n = eff("fishbread")
+                s.events = [("my_hp", n, f"🐟 붕어빵! 체력 {n} 회복")]
+            else:
+                toggle_post(clicked)
+            st.rerun()
+
+    # 던지기 진행 (능력 카드를 먼저 잠근 상태로 그린 뒤에 연출)
+    if s.throw_pending:
         if my_final:
             if random.random() < crit_p:                   # 치명타: 2배 피해
                 total *= CRIT_MULT
@@ -994,37 +1047,6 @@ elif s.phase == "throw":
 
         end_round()
         st.rerun()
-
-    # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
-    post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
-    if post:
-        st.markdown("**능력**")
-        # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있고, 둘 다 쿠키가 아닐 때만
-        r = rest_idx()
-        can_swap = (len(s.my_idxs) == 1 and r is not None
-                    and not is_cookie(s.balls[s.my_idxs[0]]) and not is_cookie(s.balls[r]))
-        # 상대가 쿠키를 골랐으면(공격 없음) 패딩 착용·구르기 불가,
-        # 내가 던질 눈덩이가 없으면(쿠키만 고름) 짱돌 첨가 불가
-        blocked = {i for i in post
-                   if (s.abilities[i] in ("padding", "roll") and not ai_attack)
-                   or (s.abilities[i] == "roll" and ai_giant)
-                   or (s.abilities[i] == "rock" and not my_final)
-                   or (s.abilities[i] == "reflect" and not ai_attack)
-                   or (s.abilities[i] == "swap" and not can_swap)
-                   or (s.abilities[i] == "fishbread" and s.my_hp >= s.my_max)
-                   # 패딩 착용과 반사는 함께 쓸 수 없음
-                   or (s.abilities[i] == "padding" and "reflect" in act)
-                   or (s.abilities[i] == "reflect" and "padding" in act)
-                   or (s.abilities[i] == "focus" and not my_final)}
-        clicked = ability_use_cards(post, blocked=blocked)
-        if clicked is not None:
-            if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
-                use_ability(clicked)
-                n = eff("fishbread")
-                s.events = [("my_hp", n, f"🐟 붕어빵! 체력 {n} 회복")]
-            else:
-                toggle_post(clicked)
-            st.rerun()
 
     # 고르자마자 일어나는 일: 가시 함정, 재생력, 쿠키
     # (화면을 다 그린 뒤에 처리해야 이전 화면의 눈덩이 버튼이 아래에 남아 보이지 않음)
