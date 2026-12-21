@@ -150,8 +150,8 @@ ABILITIES = {
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
-        eff=lambda lv: min(20 * lv, 100),             # 치명타 확률(%): 20 → 40 → 60 ...
-        desc="치명타 확률이 {v}% 증가합니다"),
+        eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
+        desc="치명타 확률 {v}% 증가합니다. 100%를 넘은 확률은 치명타 피해 20% 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
@@ -816,7 +816,10 @@ def compute_throw():
     c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
     c["total"] = sum(my_final)
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
-    c["crit_p"] = min(eff("precision") + (eff("focus") if "focus" in act else 0), 100) / 100
+    # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
+    raw = eff("precision") + (eff("focus") if "focus" in act else 0)
+    c["crit_p"] = min(raw, 100) / 100
+    c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
 
     ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
     ai_attack = ai_b is not None
@@ -848,9 +851,10 @@ def resolve_throw():
     p = Plan()
     if c["my_final"]:
         total = c["total"]
-        if random.random() < c["crit_p"]:                    # 치명타: 2배 피해
-            total *= CRIT_MULT
-            msg = f"나의 눈덩이! 치명타 {CRIT_MULT}배 피해! 총 피해 {total}"
+        if random.random() < c["crit_p"]:                    # 치명타: 2배 (+ 초과 확률만큼)
+            m = c["crit_mult"]
+            total = int(total * m + 0.5)                     # 소수점은 반올림
+            msg = f"나의 눈덩이! 치명타 {m:g}배 피해! 총 피해 {total}"
         else:
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
