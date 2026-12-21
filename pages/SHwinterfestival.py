@@ -72,11 +72,11 @@ ABILITIES = {
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
-        eff=lambda lv: min(15 * lv, 100),             # 15% → 30% → 45% ...
+        eff=lambda lv: min(20 * lv, 100),             # 20% → 40% → 60% ...
         desc="상대방의 눈덩이를 {v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
-        eff=lambda lv: min(50 + 25 * (lv - 1), 100),  # 50% → 75% → 100%
+        eff=lambda lv: min(80 + 20 * (lv - 1), 100),  # 80% → 100%
         desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다",
         up_name="구르기 강화",
         up="구르기의 회피 확률이 {a}%→{b}%로 증가합니다"),
@@ -132,11 +132,11 @@ ABILITIES = {
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
-        eff=lambda lv: min(15 * lv, 100),             # 치명타 확률(%): 15 → 30 → 45 ...
+        eff=lambda lv: min(20 * lv, 100),             # 치명타 확률(%): 20 → 40 → 60 ...
         desc="치명타 확률이 {v}% 증가합니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
-        eff=lambda lv: min(60 + 20 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%)
+        eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
         desc="이번 눈덩이의 치명타 확률이 {v}% 증가합니다",
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률 증가량이 {a}%→{b}%로 증가합니다"),
