@@ -12,11 +12,8 @@ BASE_MY_HP = 20          # 내 기본 최대 HP
 # ---------------------------------------------------------------- 눈덩이 목록
 # 눈덩이 하나 = {"v": 수치, "t": 종류}
 #   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가): v = 피해
-#      "cookie"(쿠키): v = 회복량
 # 표: (종류, 수치, 중요도, 등장 시작 레벨)  등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
 BALL_TABLE = [
-    ("cookie", 5, 1, 4),
-    ("cookie", 3, 2, 4),
     ("snow", 1, 10, 1),
     ("snow", 3, 10, 1),
     ("snow", 5, 10, 1),
@@ -47,10 +44,6 @@ def draw_ball():
     elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
         v += ice_bonus(s.level) * GIANT_MULT
     return {"v": v, "t": t}
-
-
-def is_cookie(b):
-    return b["t"] == "cookie"
 
 
 # ---------------------------------------------------------------- 능력 목록
@@ -119,12 +112,6 @@ ABILITIES = {
         desc="사용시 지정한 눈덩이 하나를 없애고, 상대방에게 즉시 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
-    "cookiedrop": dict(
-        name="쿠키 드롭", icon="🍪", kind="shuffle", cd=3,
-        eff=lambda lv: 3 * lv,                        # 쿠키 회복력 3 → 6 → 9 ...
-        desc="눈덩이 하나를 회복 {v}의 쿠키로 대체합니다",
-        up_name="쿠키 드롭 강화",
-        up="쿠키 드롭의 쿠키 회복력이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
         eff=lambda lv: 5 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +5씩
@@ -361,15 +348,40 @@ def weight_of(k):
     return WEIGHT_OWNED if lv_of(k) else WEIGHT_USE
 
 
-def pick_offer(n):
+# 특별 보상: 랜덤 훈련! (능력이 아니라 선택지로만 등장, 고르면 무작위 능력 2가지를 얻음)
+RANDOM_KEY = "random"
+RANDOM_FROM_LEVEL = 10      # 이 레벨 클리어 보상부터 등장
+RANDOM_COUNT = 2            # 얻는 능력 수
+WEIGHT_RANDOM = 2           # 선택지 등장 중요도
+
+
+def pick_offer(n, allow_random=True):
     """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음"""
     pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0]
+    if allow_random and s.level >= RANDOM_FROM_LEVEL and pool:
+        pool.append(RANDOM_KEY)
     out = []
     while pool and len(out) < n:
-        k = random.choices(pool, weights=[weight_of(x) for x in pool])[0]
+        k = random.choices(pool, weights=[WEIGHT_RANDOM if x == RANDOM_KEY else weight_of(x)
+                                          for x in pool])[0]
         out.append(k)
         pool.remove(k)
     return out
+
+
+def gain(k):
+    """능력 하나 얻기 (이미 있으면 강화). 얻은 이름을 돌려줌"""
+    a = ABILITIES[k]
+    if k in s.ab_lv:
+        s.ab_lv[k] += 1
+        name = a.get("up_name", a["name"])
+    else:
+        s.abilities.append(k)
+        s.ab_lv[k] = 1
+        name = a["name"]
+    if k == "stamina":
+        s.my_max += 10
+    return f"{a['icon']} {name}"
 
 
 # 이전 버전 세션이면 새로 시작
@@ -379,11 +391,23 @@ if "best" not in s:
     s.new_record = False
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
+# 없어진 능력·눈덩이 정리 (쿠키 드롭, 쿠키)
+if any(k not in ABILITIES for k in s.abilities):
+    keep = [i for i, k in enumerate(s.abilities) if k in ABILITIES]
+    s.cd = [s.cd[i] for i in keep]
+    s.abilities = [s.abilities[i] for i in keep]
+    s.ab_lv = {k: v for k, v in s.ab_lv.items() if k in ABILITIES}
+    s.active, s.mode, s.mode_idx, s.sel = set(), None, None, []
+if any(b["t"] == "cookie" for b in s.balls):
+    s.balls = [draw_ball() if b["t"] == "cookie" else b for b in s.balls]
 
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
            + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
+if s.get("gain_msg"):
+    st.success(s.gain_msg)
+    s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
 
 with st.sidebar:
     st.header("내 능력")
@@ -420,8 +444,7 @@ CARD_CSS = """
 .sb-card.opp .tag { color: #1e88e5; }
 .sb-card.rest .tag { color: #78909c; }
 .sb-card.show .tag { color: #78909c; }
-/* 이번 라운드의 눈덩이: 쿠키는 연두색, 얼음덩이는 하늘색 테두리 */
-.sb-card.show.cookie { border-color: #9ccc65; } .sb-card.show.cookie .tag { color: #7cb342; }
+/* 이번 라운드의 눈덩이: 얼음덩이는 하늘색, 거대 눈덩이는 보라색 테두리 */
 .sb-card.show.ice { border-color: #4fc3f7; } .sb-card.show.ice .tag { color: #039be5; }
 .sb-card.show.giant { border-color: #8e24aa; } .sb-card.show.giant .tag { color: #8e24aa; }
 .sb-card.show.sel { border-color: #fb8c00; background: #fff3e0; }
@@ -440,6 +463,8 @@ CARD_CSS = """
 .ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
 .ab-card.upg { border-color: #8e24aa; background: #f3e5f5; }
 .ab-card.upg .tag { color: #8e24aa; }
+.ab-card.rnd { border-color: #fbc02d; background: #fffde7; }
+.ab-card.rnd .tag { color: #f9a825; }
 .ab-card.dim { opacity: 0.45; }
 /* 사용 가능: 초록 / 적용중: 진한 초록 / 쿨타임: 회색 */
 .ab-card.s-ready { border-color: #43a047; } .ab-card.s-ready .tag { color: #43a047; }
@@ -479,13 +504,11 @@ st.markdown(CARD_CSS, unsafe_allow_html=True)
 
 
 def ball_text(b):
-    """카드 가운데 숫자: 쿠키는 🍪 회복량"""
-    return f"🍪{b['v']}" if is_cookie(b) else str(b["v"])
+    """카드 가운데 숫자"""
+    return str(b["v"])
 
 
 def ball_name(b, i):
-    if b["t"] == "cookie":
-        return f"쿠키 ({b['v']} 회복)"
     if b["t"] == "ice":
         return "얼음덩이"
     if b["t"] == "giant":
@@ -512,6 +535,9 @@ def _card(cls, icon, name, tag, desc, extra=""):
 
 
 def offer_card(k):
+    if k == RANDOM_KEY:
+        return _card("rnd", "🎲", "랜덤 훈련!", "특별",
+                     f"무작위 능력을 {RANDOM_COUNT}가지 얻습니다")
     """레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화)을 구분"""
     a = ABILITIES[k]
     cls = "passive" if a["kind"] == "passive" else "act"
@@ -717,14 +743,11 @@ def compute_throw():
     swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
     c["padding"], c["reflect"] = padding, reflect
 
-    # 내 눈덩이 (쿠키 제외): 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
+    # 내 눈덩이: 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
     my_text, my_final, my_base = {}, [], []
     first = True
     for i in s.my_idxs:
         b = s.balls[i]
-        if is_cookie(b):
-            my_text[i] = ball_text(b)
-            continue
         plus = pebble + (rock if first else 0) + swap_bonus
         first = False
         my_base.append(b["v"])
@@ -736,15 +759,13 @@ def compute_throw():
     c["crit_p"] = min(eff("precision") + (eff("focus") if "focus" in act else 0), 100) / 100
 
     ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
-    ai_attack = ai_b is not None and not is_cookie(ai_b)
+    ai_attack = ai_b is not None
     ai_final, ai_text = 0, ""
     if ai_attack:
         ai_final = max(0, ai_b["v"] - padding)
         ai_text = str(ai_final)                   # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
         if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
             ai_text = f"{ai_b['v']}+{eff('reflect')}"
-    elif ai_b is not None:
-        ai_text = ball_text(ai_b)
     c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
 
     agile_p = eff("agile") / 100
@@ -773,7 +794,7 @@ def resolve_throw():
             p.do("clear")
             return p.steps
 
-    # 상대의 눈덩이 (쿠키 회복은 고를 때 이미 처리됨)
+    # 상대의 눈덩이
     ai_b = c["ai_b"]
     if c["ai_attack"] and c["reflect"]:
         # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
@@ -827,13 +848,16 @@ if s.phase == "clear":
     for c, k in zip(cols, s.offer):
         c.markdown(offer_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"ab_{k}", use_container_width=True):
-            if k in s.ab_lv:
-                s.ab_lv[k] += 1           # 이미 가진 능력: 강화
+            if k == RANDOM_KEY:
+                # 랜덤 훈련: 하나씩 뽑아서 얻음 (얻을 때마다 종류별 제한·강화 상태를 다시 반영)
+                got = []
+                for _ in range(RANDOM_COUNT):
+                    pick = pick_offer(1, allow_random=False)
+                    if pick:
+                        got.append(gain(pick[0]))
+                s.gain_msg = "🎲 랜덤 훈련! 얻은 능력: " + ", ".join(got) if got else None
             else:
-                s.abilities.append(k)
-                s.ab_lv[k] = 1
-            if k == "stamina":
-                s.my_max += 10
+                gain(k)                       # 이미 가진 능력이면 강화
             start_level(s.level + 1)
             st.rerun()
     st.stop()
@@ -849,7 +873,7 @@ if s.phase == "lose":
 
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
 if s.phase == "show":
-    # 눈의 축복: 켜 두면 섞을 때 모든 눈덩이(쿠키 포함) 수치가 (1 + 증가율) 배가 됨
+    # 눈의 축복: 켜 두면 섞을 때 모든 눈덩이 수치가 (1 + 증가율) 배가 됨
     mult = bless_mult()
     bless_on = mult > 1
 
@@ -864,8 +888,6 @@ if s.phase == "show":
         st.info("🔥 없앨 눈덩이를 하나 선택하세요.")
     elif s.mode == "merge":
         st.info(f"🔗 합칠 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
-    elif s.mode == "cookiedrop":
-        st.info("🍪 쿠키로 바꿀 눈덩이를 하나 선택하세요.")
 
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
@@ -877,9 +899,7 @@ if s.phase == "show":
             if s.mode == "ignite":
                 can = True
             elif s.mode == "merge":
-                can = i not in s.sel and not is_cookie(b)   # 쿠키는 결합 불가
-            elif s.mode == "cookiedrop":
-                can = not is_cookie(b)
+                can = i not in s.sel
             else:
                 can = False
             if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
@@ -893,10 +913,6 @@ if s.phase == "show":
                     if p.dead("opp"):
                         p.do("clear")
                     s.queue += p.steps
-                elif s.mode == "cookiedrop":
-                    s.balls[i] = {"v": eff("cookiedrop"), "t": "cookie"}
-                    use_ability(s.mode_idx)
-                    cancel_mode()
                 else:
                     s.sel.append(i)
                     if len(s.sel) == 2:
@@ -921,11 +937,10 @@ if s.phase == "show":
     shuf = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "shuffle"]
     if shuf:
         st.markdown("**능력**")
-        snow_cnt = sum(not is_cookie(b) for b in s.balls)
+        snow_cnt = len(s.balls)
         blocked = {i for i in shuf
                    if (s.abilities[i] == "ignite" and len(s.balls) < 3)
-                   or (s.abilities[i] == "merge" and snow_cnt < 2)
-                   or (s.abilities[i] == "cookiedrop" and snow_cnt < 1)}
+                   or (s.abilities[i] == "merge" and snow_cnt < 2)}
         clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
             if s.abilities[clicked] == "bless":
@@ -935,7 +950,7 @@ if s.phase == "show":
             else:
                 s.mode_idx = clicked
                 s.sel = []
-                s.mode = s.abilities[clicked]        # "ignite" / "merge" / "cookiedrop"
+                s.mode = s.abilities[clicked]        # "ignite" / "merge"
             st.rerun()
 
 
@@ -964,7 +979,7 @@ elif s.phase == "pick":
 
     def go_throw():
         """던지기 화면 시작 때 바로 처리할 일(가시 함정)을 쌓아 둠"""
-        # 눈을 고르자마자: 가시 함정 → 재생력·내 쿠키 회복 → 상대 쿠키 회복
+        # 눈을 고르자마자: 가시 함정 → 재생력 회복
         p = Plan()
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n = eff("trap")
@@ -974,18 +989,10 @@ elif s.phase == "pick":
                 s.queue += p.steps
                 s.phase = "throw"
                 return
-        # 내 회복(재생력 + 쿠키)은 합쳐서 한 번에 (체력이 가득이면 재생력 생략)
+        # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < s.my_max else 0
-        cookie = sum(s.balls[i]["v"] for i in s.my_idxs if is_cookie(s.balls[i]))
-        if regen and cookie:
-            p.step(f"🌱 재생력 + 🍪 쿠키! 총 회복 {regen + cookie}", my=regen + cookie)
-        elif regen:
+        if regen:
             p.step(f"🌱 재생력! 체력 {regen} 회복", my=regen)
-        elif cookie:
-            p.step(f"🍪 쿠키! 체력 {cookie} 회복", my=cookie)
-        ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
-        if ai_b and is_cookie(ai_b):
-            p.step(f"🍪 상대가 쿠키를 골랐다! 체력 {ai_b['v']} 회복", opp=ai_b["v"], pause=0.6)
         s.queue += p.steps
         s.phase = "throw"
 
@@ -993,9 +1000,7 @@ elif s.phase == "pick":
         label = f"❄️ 눈덩이 {i + 1}"
         if i in s.detected:
             b = s.balls[i]
-            if b["t"] == "cookie":
-                label += f" · 쿠키 {b['v']} 회복"
-            elif b["t"] == "ice":
+            if b["t"] == "ice":
                 label += f" · 얼음덩이 피해 {b['v']}"
             elif b["t"] == "giant":
                 label += f" · 거대 눈덩이 피해 {b['v']}"
@@ -1100,12 +1105,10 @@ elif s.phase == "throw":
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
     if post:
         st.markdown("**능력**")
-        # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있고, 둘 다 쿠키가 아닐 때만
+        # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있을 때만
         r = rest_idx()
-        can_swap = (len(s.my_idxs) == 1 and r is not None
-                    and not is_cookie(s.balls[s.my_idxs[0]]) and not is_cookie(s.balls[r]))
-        # 상대가 쿠키를 골랐으면(공격 없음) 패딩 착용·구르기 불가,
-        # 내가 던질 눈덩이가 없으면(쿠키만 고름) 짱돌 첨가 불가
+        can_swap = len(s.my_idxs) == 1 and r is not None
+        # 상대가 던질 눈덩이가 없으면 패딩 착용·구르기·반사 불가
         blocked = {i for i in post
                    if (s.abilities[i] in ("padding", "roll") and not ai_attack)
                    or (s.abilities[i] == "roll" and ai_giant)
