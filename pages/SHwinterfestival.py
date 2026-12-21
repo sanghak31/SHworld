@@ -331,6 +331,10 @@ def end_round():
 def clear_level():
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
+    # 최고기록: 무한모드에서 클리어한 가장 높은 레벨
+    s.new_record = s.endless and s.level > s.best
+    if s.new_record:
+        s.best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
 
 
@@ -370,12 +374,16 @@ def pick_offer(n):
 
 # 이전 버전 세션이면 새로 시작
 NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "queue", "my_delta"]
+if "best" not in s:
+    s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
+    s.new_record = False
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
 
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
-st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else ""))
+st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
+           + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
 
 with st.sidebar:
     st.header("내 능력")
@@ -808,7 +816,12 @@ if s.phase == "victory":
     st.stop()
 
 if s.phase == "clear":
-    st.success(f"🎉 레벨 {s.level} 클리어!")
+    if s.new_record:
+        st.balloons()
+        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!")
+        s.new_record = False                  # 한 번만 축하
+    else:
+        st.success(f"🎉 레벨 {s.level} 클리어!")
     st.subheader("능력을 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
     for c, k in zip(cols, s.offer):
@@ -827,6 +840,8 @@ if s.phase == "clear":
 
 if s.phase == "lose":
     st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
+    if s.best:
+        st.info(f"🏆 무한모드 최고기록: 레벨 {s.best} 클리어")
     if st.button("레벨 1부터 다시 시작"):
         reset_game()
         st.rerun()
