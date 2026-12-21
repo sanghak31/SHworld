@@ -12,19 +12,29 @@ BASE_MY_HP = 20          # 내 기본 최대 HP
 # ---------------------------------------------------------------- 눈덩이 목록
 # 눈덩이 하나 = {"v": 수치, "t": 종류}
 #   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가): v = 피해
-# 표: (종류, 수치, 중요도, 등장 시작 레벨)  등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
-BALL_TABLE = [
-    ("snow", 1, 5, 1),
-    ("snow", 3, 13, 1),
-    ("snow", 5, 13, 1),
-    ("snow", 9, 9, 1),
-    ("ice", 13, 5, 6),
-    ("ice", 15, 3, 6),
-    ("ice", 17, 2, 6),
-    ("giant", 26, 5, 15),   # 거대 눈덩이 = 얼음덩이 피해 x 2
-    ("giant", 30, 3, 15),
-    ("giant", 34, 2, 15),
-]
+# 종류별 피해 목록과 레벨별 중요도 일정
+#   일정: [(이 레벨부터, (각 피해의 중요도)), ...]  가장 최근에 시작된 칸을 사용
+#   첫 칸보다 낮은 레벨에서는 등장하지 않음. 등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
+BALL_GROUPS = {
+    "snow": ([1, 3, 5, 9], [
+        (1, (5, 13, 13, 9)),
+        (40, (2, 3, 3, 2)),
+        (50, (0, 0, 0, 0)),
+    ]),
+    "ice": ([13, 15, 17], [
+        (6, (5, 3, 2)),
+        (20, (10, 8, 7)),
+        (60, (8, 6, 6)),
+        (70, (7, 4, 4)),
+        (80, (5, 3, 2)),
+        (90, (3, 1, 1)),
+        (100, (0, 0, 0)),
+    ]),
+    "giant": ([26, 30, 34], [     # 거대 눈덩이 = 얼음덩이 피해 x 2
+        (15, (5, 3, 2)),
+        (30, (10, 8, 7)),
+    ]),
+}
 GIANT_MULT = 2              # 거대 눈덩이 피해 = 대응하는 얼음덩이 피해 x GIANT_MULT
 
 
@@ -37,8 +47,16 @@ def ice_bonus(level):
 
 def draw_ball():
     """현재 레벨에서 등장 가능한 것 중 중요도에 비례해 하나 뽑음"""
-    pool = [b for b in BALL_TABLE if s.level >= b[3]]
-    t, v, _, _ = random.choices(pool, weights=[b[2] for b in pool])[0]
+    pool, weights = [], []
+    for t, (values, schedule) in BALL_GROUPS.items():
+        now = [w for lv, w in schedule if s.level >= lv]
+        if not now:
+            continue                          # 아직 등장 전
+        for v, w in zip(values, now[-1]):
+            if w > 0:
+                pool.append((t, v))
+                weights.append(w)
+    t, v = random.choices(pool, weights=weights)[0]
     if t == "ice":
         v += ice_bonus(s.level)
     elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
@@ -141,7 +159,7 @@ ABILITIES = {
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률 증가량이 {a}%→{b}%로 증가합니다"),
     "bless": dict(
-        name="눈의 축복", icon="✨", kind="shuffle", cd=5,
+        name="눈의 축복", icon="✨", kind="shuffle", cd=4,
         eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
         desc="모든 눈덩이들의 효과가 {v}% 증가합니다",
         up_name="눈의 축복 강화",
@@ -256,9 +274,8 @@ def opp_max_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
     hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
-    # 레벨 20, 30, 40 ...마다 2배씩 (20~29: x2, 30~39: x4, 40~49: x8 ...)
-    if level >= 20:
-        hp *= 2 ** (level // 10 - 1)
+    # 레벨 20, 40, 60 ...마다 2배씩 (20~39: x2, 40~59: x4, 60~79: x8 ...)
+    hp *= 2 ** (level // 20)
     return hp
 
 
