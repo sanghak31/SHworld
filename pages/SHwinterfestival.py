@@ -14,9 +14,9 @@ BASE_MY_HP = 20          # 내 기본 최대 HP
 #   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가): v = 피해
 # 표: (종류, 수치, 중요도, 등장 시작 레벨)  등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
 BALL_TABLE = [
-    ("snow", 1, 9, 1),
-    ("snow", 3, 11, 1),
-    ("snow", 5, 11, 1),
+    ("snow", 1, 5, 1),
+    ("snow", 3, 13, 1),
+    ("snow", 5, 13, 1),
     ("snow", 9, 9, 1),
     ("ice", 13, 5, 6),
     ("ice", 15, 3, 6),
@@ -535,10 +535,10 @@ def _card(cls, icon, name, tag, desc, extra=""):
 
 
 def offer_card(k):
+    # 레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화) / 랜덤 훈련
     if k == RANDOM_KEY:
         return _card("rnd", "🎲", "랜덤 훈련!", "특별",
                      f"무작위 능력을 {RANDOM_COUNT}가지 얻습니다")
-    """레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화)을 구분"""
     a = ABILITIES[k]
     cls = "passive" if a["kind"] == "passive" else "act"
     owned = lv_of(k)
