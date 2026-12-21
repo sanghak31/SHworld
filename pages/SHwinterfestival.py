@@ -62,8 +62,8 @@ def is_cookie(b):
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 ABILITIES = {
     "padding": dict(
-        name="패딩 착용", icon="🧥", kind="post", cd=3,
-        eff=lambda lv: 4 * lv,
+        name="패딩 착용", icon="🧥", kind="post", cd=2,
+        eff=lambda lv: 5 * lv,                        # 5 → 10 → 15 ...
         desc="사용시 다음 눈덩이로부터 받는 피해가 {v} 감소합니다",
         up_name="패딩 강화",
         up="패딩 착용의 받는 피해 감소량이 {a}→{b}{ro} 증가합니다"),
@@ -79,17 +79,17 @@ ABILITIES = {
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
-        eff=lambda lv: min(10 * lv, 100),
+        eff=lambda lv: min(15 * lv, 100),             # 15% → 30% → 45% ...
         desc="상대방의 눈덩이를 {v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
-        eff=lambda lv: min(40 + 20 * (lv - 1), 100),
+        eff=lambda lv: min(50 + 25 * (lv - 1), 100),  # 50% → 75% → 100%
         desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다",
         up_name="구르기 강화",
         up="구르기의 회피 확률이 {a}%→{b}%로 증가합니다"),
     "radar": dict(
         name="감지 레이더", icon="🔍", kind="pre", cd=4,
-        eff=lambda lv: min(20 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%)
+        eff=lambda lv: min(50 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%): 0 → 50 → 100
         desc="사용시 선택한 눈덩이 1개의 데미지 정보를 알려줍니다",
         up_name="감지 레이더 강화",
         up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
@@ -101,7 +101,7 @@ ABILITIES = {
         up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
-        eff=lambda lv: 5 * lv,                        # 5 → 10 → 15 ...
+        eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
         desc="눈덩이를 하나 고르고, 그 눈덩이를 상대가 고르면 상대가 {v} 피해를 즉시 입습니다",
         up_name="가시 함정 강화",
         up="가시 함정의 피해량이 {a}→{b}{ro} 증가합니다"),
@@ -115,7 +115,7 @@ ABILITIES = {
         desc="눈을 고른 후 체력을 {v} 회복합니다"),
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
-        eff=lambda lv: 2 * lv,                        # 2 → 4 → 6 ...
+        eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
         desc="사용시 지정한 눈덩이 하나를 없애고, 상대방에게 즉시 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
@@ -127,7 +127,7 @@ ABILITIES = {
         up="쿠키 드롭의 쿠키 회복력이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
-        eff=lambda lv: 3 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +3씩
+        eff=lambda lv: 5 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +5씩
         desc="적의 눈덩이를 반사합니다",
         up_name="반사 강화",
         up="반사된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
@@ -145,7 +145,7 @@ ABILITIES = {
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
-        eff=lambda lv: min(10 * lv, 100),             # 치명타 확률(%)
+        eff=lambda lv: min(15 * lv, 100),             # 치명타 확률(%): 15 → 30 → 45 ...
         desc="치명타 확률이 {v}% 증가합니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
@@ -264,10 +264,11 @@ OPP_HP = [8, 10, 14, 18, 24, 30, 36, 44, 52, 60]   # 레벨 1~10 상대 HP
 
 
 def opp_max_hp(level):
-    # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 1당 10씩 증가
+    # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 n → n+1에서 n만큼 증가
+    # (10→11: +10, 11→12: +11, 12→13: +12 ...)
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
-    return OPP_HP[-1] + (level - len(OPP_HP)) * 10
+    return OPP_HP[-1] + sum(range(len(OPP_HP), level))
 
 
 DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
@@ -795,7 +796,7 @@ if s.phase == "victory":
     st.success(f"🏆 클리어! 레벨 {FINAL_LEVEL}까지 모두 이겼어요!")
     st.subheader("무한모드에 도전할까요?")
     st.write(f"지금 가진 능력을 그대로 가지고 레벨 {FINAL_LEVEL + 1}부터 계속 싸워요. "
-             "상대 HP는 레벨마다 10씩 늘어나요.")
+             "상대 HP는 레벨이 오를수록 점점 더 많이 늘어나요.")
     c1, c2 = st.columns(2)
     if c1.button("♾️ 무한모드 도전", key="bigbtn_endless", use_container_width=True):
         s.endless = True
