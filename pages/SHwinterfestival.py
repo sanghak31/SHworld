@@ -255,7 +255,11 @@ def opp_max_hp(level):
     # (10→11: +10, 11→12: +11, 12→13: +12 ...)
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
-    return OPP_HP[-1] + sum(range(len(OPP_HP), level))
+    hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
+    # 레벨 20, 30, 40 ...마다 2배씩 (20~29: x2, 30~39: x4, 40~49: x8 ...)
+    if level >= 20:
+        hp *= 2 ** (level // 10 - 1)
+    return hp
 
 
 DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
@@ -297,6 +301,7 @@ def reset_game():
     s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
     s.my_max = BASE_MY_HP
     s.endless = False                     # 무한모드 진행 중인지
+    s.balloons_done = False               # 이번 판에서 최고기록 풍선을 이미 띄웠는지
     start_level(1)
 
 
@@ -882,7 +887,9 @@ if s.phase == "victory":
 
 if s.phase == "clear":
     if s.new_record:
-        st.balloons()
+        if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
+            st.balloons()
+            s.balloons_done = True
         st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!")
         s.new_record = False                  # 한 번만 축하
     else:
