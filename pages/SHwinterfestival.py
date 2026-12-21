@@ -437,8 +437,11 @@ if any(b["t"] == "cookie" for b in s.balls):
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
-           + {0: "", 1: " · 🌨️ 눈보라 +5", 2: " · 🌨️ 눈보라 +5 ×2"}[storm_stage()]
            + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
+# 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠
+if s.phase in ("show", "pick", "throw") and storm_stage():
+    st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
+               + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else ""), icon="🌨️")
 if s.get("gain_msg"):
     st.success(s.gain_msg)
     s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
