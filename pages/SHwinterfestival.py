@@ -281,6 +281,7 @@ def new_round():
 
 def start_level(level):
     s.level = level
+    s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.my_hp = s.my_max
     s.opp_hp = opp_max_hp(level)
     s.my_delta = 0                        # 나의 체력 변화량 (아직 HP에 반영 안 된 양, +회복 / -피해)
@@ -310,9 +311,39 @@ def cancel_mode():
     s.sel = []
 
 
+# 눈보라: 한 레벨에서 승부가 길어지면 모든 눈덩이(나·상대) 피해 증가
+STORM_TURN_1 = 5            # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5
+STORM_TURN_2 = 10           # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5 그리고 2배
+STORM_PLUS = 5
+STORM_MULT = 2
+
+
+def storm_stage():
+    """0: 없음 / 1: +5 / 2: +5 그리고 2배"""
+    done = s.turn - 1                         # 이미 끝난 턴 수
+    return 2 if done >= STORM_TURN_2 else 1 if done >= STORM_TURN_1 else 0
+
+
+def storm_val(v):
+    """눈보라가 적용된 눈덩이 피해 (예: 1 → 6 → 12)"""
+    st_ = storm_stage()
+    if st_ >= 1:
+        v += STORM_PLUS
+    if st_ >= 2:
+        v *= STORM_MULT
+    return v
+
+
 def end_round():
     s.cd = [max(0, c - 1) for c in s.cd]
+    before = storm_stage()
+    s.turn += 1
     new_round()
+    after = storm_stage()
+    if after != before:                       # 눈보라 시작 / 강해짐 알림
+        msg = (f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS}" if after == 1
+               else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
+        s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
 
 
 def clear_level():
@@ -389,6 +420,8 @@ NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "
 if "best" not in s:
     s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
     s.new_record = False
+if "turn" not in s:
+    s.turn = 1                            # 하던 게임은 그대로 두고 턴 수만 새로 셈
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
 # 없어진 능력·눈덩이 정리 (쿠키 드롭, 쿠키)
@@ -404,6 +437,7 @@ if any(b["t"] == "cookie" for b in s.balls):
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
+           + {0: "", 1: " · 🌨️ 눈보라 +5", 2: " · 🌨️ 눈보라 +5 ×2"}[storm_stage()]
            + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
 if s.get("gain_msg"):
     st.success(s.gain_msg)
@@ -748,7 +782,8 @@ def compute_throw():
     first = True
     for i in s.my_idxs:
         b = s.balls[i]
-        plus = pebble + (rock if first else 0) + swap_bonus
+        # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
+        plus = storm_val(b["v"]) - b["v"] + pebble + (rock if first else 0) + swap_bonus
         first = False
         my_base.append(b["v"])
         my_final.append(b["v"] + plus)
@@ -762,10 +797,16 @@ def compute_throw():
     ai_attack = ai_b is not None
     ai_final, ai_text = 0, ""
     if ai_attack:
-        ai_final = max(0, ai_b["v"] - padding)
-        ai_text = str(ai_final)                   # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
+        sv = storm_val(ai_b["v"])                # 눈보라 적용
+        ai_final = max(0, sv - padding)
+        if padding:
+            ai_text = str(ai_final)               # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
+        elif sv != ai_b["v"]:
+            ai_text = f"{ai_b['v']}+{sv - ai_b['v']}"   # 눈보라: 3 → 3+5 → 3+13
+        else:
+            ai_text = str(ai_b["v"])
         if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
-            ai_text = f"{ai_b['v']}+{eff('reflect')}"
+            ai_text = f"{ai_b['v']}+{sv - ai_b['v'] + eff('reflect')}"
     c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
 
     agile_p = eff("agile") / 100
@@ -798,8 +839,8 @@ def resolve_throw():
     ai_b = c["ai_b"]
     if c["ai_attack"] and c["reflect"]:
         # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
-        n = ai_b["v"] + eff("reflect")
-        p.step(f"🪞 반사! 상대 {'총 피해' if eff('reflect') else '피해'} {n}", opp=-n)
+        n = storm_val(ai_b["v"]) + eff("reflect")
+        p.step(f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}", opp=-n)
         if p.dead("opp"):
             p.do("clear")
             return p.steps
@@ -808,7 +849,7 @@ def resolve_throw():
             p.step("🌀 상대방의 눈덩이 회피!", pause=0.8)
         else:
             n = c["ai_final"]
-            p.step(f"상대의 눈덩이! {'총 피해' if c['padding'] else '피해'} {n}",
+            p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
                    my=-n, pause=0.8 if n == 0 else 0.4)
             if p.dead("my"):
                 p.do("lose")
