@@ -975,7 +975,6 @@ if s.phase == "show":
 
     st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
               disabled=s.mode is not None, on_click=on_shuffle)
-    st.write("잘 기억해두세요! 곧 섞습니다.")
 
     # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
     shuf = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "shuffle"]
