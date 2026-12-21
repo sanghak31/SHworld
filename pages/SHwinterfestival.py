@@ -405,7 +405,7 @@ def weight_of(k):
 RANDOM_KEY = "random"
 RANDOM_FROM_LEVEL = 10      # 이 레벨 클리어 보상부터 등장
 RANDOM_COUNT = 2            # 얻는 능력 수
-WEIGHT_RANDOM = 2           # 선택지 등장 중요도
+WEIGHT_RANDOM = 4           # 선택지 등장 중요도
 
 
 def pick_offer(n, allow_random=True):
