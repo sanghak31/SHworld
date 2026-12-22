@@ -357,7 +357,16 @@ def reset_game():
 def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
     s.cd[idx] = cd_of(s.abilities[idx]) + 1
-    s.fx_icon = ABILITIES[s.abilities[idx]]["icon"]   # 장면 가운데에 능력 이모티콘 이펙트
+    add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
+
+
+POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
+
+
+def add_pop(icon):
+    """장면 가운데에 능력 이모티콘을 띄움 (여러 개면 겹쳐서)"""
+    s.fx_icons = [p for p in s.get("fx_icons", []) if time.time() - p[1] < POP_TIME]
+    s.fx_icons.append((icon, time.time()))
 
 
 def cancel_mode():
@@ -477,6 +486,8 @@ NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "
 if "best" not in s:
     s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
     s.new_record = False
+if "fx_icons" not in s:
+    s.fx_icons = []
 if "ambi_used" not in s:
     s.ambi_used = False
 if "turn" not in s:
@@ -959,7 +970,7 @@ SCENE_CSS = """
                       60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
 @keyframes sc-hop { 50% { transform: translateY(-34px); } }
 @keyframes sc-heal { 50% { box-shadow: 0 0 0 12px rgba(67,160,71,0.35); } }
-.sc .pop { position: absolute; left: 50%; top: 50%; font-size: 52px; line-height: 1; opacity: 0;
+.sc .pop { position: absolute; left: 50%; top: 50%; font-size: 39px; line-height: 1; opacity: 0;
            transform: translate(-50%, -50%); animation: sc-pop 1s ease-out forwards; pointer-events: none; }
 @keyframes sc-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
                     25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
@@ -984,10 +995,11 @@ def draw_scene(fx=None):
     if fx == "reflect":
         op_cls = "hit late"
     # 방금 사용한 능력이 있으면 가운데에 이모티콘이 커지며 사라지는 이펙트 (한 번만)
-    icon = s.get("fx_icon")
-    if icon:
-        s.fx_icon = None
-        balls += f'<div class="pop">{icon}</div>'
+    # 이모티콘 이펙트: 화면이 다시 그려져도 시작한 시점부터 이어서 재생 (끝난 건 지움)
+    now = time.time()
+    s.fx_icons = [p for p in s.get("fx_icons", []) if now - p[1] < POP_TIME]
+    for icon, t0 in s.fx_icons:
+        balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
         f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">'
