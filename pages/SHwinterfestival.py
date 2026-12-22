@@ -924,6 +924,65 @@ def on_throw():
 
 
 hp_ph = st.empty()
+scene_ph = st.empty()                     # HP 아래 눈싸움 장면 (나 vs 상대)
+
+SCENE_CSS = """
+<style>
+.sc { position: relative; height: 150px; margin: 4px 0 6px; border-radius: 16px; overflow: hidden;
+      background: linear-gradient(#EAF3FA, #EAF3FA 62%, #FFFFFF 62%); }
+.sc .who { position: absolute; top: 34px; width: 74px; height: 74px; border-radius: 50%;
+           display: flex; align-items: center; justify-content: center; color: #fff;
+           font-weight: 900; font-size: 1.05rem; box-shadow: 0 6px 0 rgba(18,38,63,0.12); }
+.sc .me { left: 8%; background: #E53935; animation: sc-bob 1.6s ease-in-out infinite; }
+.sc .op { right: 8%; background: #1E88E5; animation: sc-bob 1.6s ease-in-out 0.8s infinite; }
+.sc .ball { position: absolute; top: 52px; width: 26px; height: 26px; opacity: 0; }
+.sc .ball i { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fff;
+              border: 3px solid #90A4AE; box-sizing: border-box; }
+.sc .to-op { animation: sc-to-op 0.5s linear forwards; }
+.sc .to-me { animation: sc-to-me 0.5s linear forwards; }
+.sc .ball i { animation: sc-arc 0.5s ease-in-out; }
+.sc .late, .sc .late i { animation-delay: 0.5s; }
+.sc .op.hit { animation: sc-shake 0.4s 0.45s; }
+.sc .me.hit { animation: sc-shake 0.4s 0.45s; }
+.sc .me.hop { animation: sc-hop 0.5s 0.15s; }
+.sc .me.heal, .sc .op.heal { animation: sc-heal 0.8s; }
+.sc .op.zap { animation: sc-shake 0.4s; }
+.sc .op.hit.late { animation: sc-shake 0.4s 0.95s; }
+@keyframes sc-bob { 50% { transform: translateY(-6px); } }
+@keyframes sc-to-op { 0% { left: calc(8% + 70px); opacity: 1; } 96% { opacity: 1; }
+                      100% { left: calc(92% - 96px); opacity: 0; } }
+@keyframes sc-to-me { 0% { left: calc(92% - 96px); opacity: 1; } 96% { opacity: 1; }
+                      100% { left: calc(8% + 70px); opacity: 0; } }
+@keyframes sc-arc { 50% { transform: translateY(-46px); } }
+@keyframes sc-shake { 20% { transform: translateX(-9px); } 40% { transform: translateX(9px); }
+                      60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
+@keyframes sc-hop { 50% { transform: translateY(-34px); } }
+@keyframes sc-heal { 50% { box-shadow: 0 0 0 12px rgba(67,160,71,0.35); } }
+@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball { display: none; } }
+</style>
+"""
+
+
+def draw_scene(fx=None):
+    """나(빨강) vs 상대(파랑) 눈싸움 장면. fx: 이번에 보여줄 동작
+    me: 내가 던져 맞힘 / opp: 상대가 던져 맞음 / dodge: 상대 눈덩이 피함 / reflect: 반사
+    zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
+    me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal"}.get(fx, "")
+    op_cls = {"me": "hit", "reflect": "hit", "zap": "zap"}.get(fx, "")
+    balls = {
+        "me": '<div class="ball to-op"><i></i></div>',
+        "opp": '<div class="ball to-me"><i></i></div>',
+        "dodge": '<div class="ball to-me"><i></i></div>',
+        "reflect": '<div class="ball to-me"><i></i></div><div class="ball to-op late"><i></i></div>',
+    }.get(fx, "")
+    if fx == "reflect":
+        op_cls = "hit late"
+    # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
+    scene_ph.markdown(
+        f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">'
+        f'<div class="who me {me_cls}">나</div><div class="who op {op_cls}">상대</div>{balls}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def hp_row(label, hp, max_hp, color, track):
@@ -965,13 +1024,13 @@ class Plan:
         self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
         self.steps = []
 
-    def step(self, msg, my=0, opp=0, pause=0.4):
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None):
         ch = {}
         for who, n in (("my", my), ("opp", opp)):
             new = min(max(self.hp[who] + n, 0), max_of(who))
             ch[who] = new - self.hp[who]
             self.hp[who] = new
-        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause})
+        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx})
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -1022,7 +1081,12 @@ def run_queue(head, default):
         s.opp_delta += st_["opp"]
         s.head_msg = st_["msg"]
         head.subheader(st_["msg"])
-        time.sleep(0.25)
+        fx = st_.get("fx")
+        if fx:
+            draw_scene(fx)                    # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
+            time.sleep({"me": 0.5, "opp": 0.5, "dodge": 0.5, "reflect": 1.0}.get(fx, 0.25))
+        else:
+            time.sleep(0.25)
         animate()
         time.sleep(st_["pause"])
     if s.head_msg:
@@ -1108,7 +1172,7 @@ def resolve_throw():
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
             msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
-        p.step(msg, opp=-total)
+        p.step(msg, opp=-total, fx="me")
         if p.dead("opp"):
             p.do("clear")
             return p.steps
@@ -1118,17 +1182,17 @@ def resolve_throw():
     if c["ai_attack"] and c["reflect"]:
         # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
         n = storm_val(ai_b["v"]) + eff("reflect")
-        p.step(f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}", opp=-n)
+        p.step(f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}", opp=-n, fx="reflect")
         if p.dead("opp"):
             p.do("clear")
             return p.steps
     elif c["ai_attack"]:
         if random.random() < c["dodge_p"]:
-            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8)
+            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge")
         else:
             n = c["ai_final"]
             p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
-                   my=-n, pause=0.8 if n == 0 else 0.4)
+                   my=-n, pause=0.8 if n == 0 else 0.4, fx="opp")
             if p.dead("my"):
                 p.do("lose")
                 return p.steps
@@ -1137,6 +1201,8 @@ def resolve_throw():
 
 
 draw_hp()
+if s.phase in ("show", "pick", "throw"):
+    draw_scene()
 st.divider()
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
@@ -1238,7 +1304,7 @@ if s.phase == "show":
                     cancel_mode()
                     p = Plan()                        # 점화: 상대에게 즉시 피해
                     n = eff("ignite")
-                    p.step(f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6)
+                    p.step(f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6, fx="zap")
                     if p.dead("opp"):
                         p.do("clear")
                     s.queue += p.steps
@@ -1323,7 +1389,7 @@ elif s.phase == "pick":
         p = Plan()
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n = eff("trap")
-            p.step(f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5)
+            p.step(f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5, fx="zap")
             if p.dead("opp"):
                 p.do("clear")
                 s.queue += p.steps
@@ -1332,7 +1398,7 @@ elif s.phase == "pick":
         # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < s.my_max else 0
         if regen:
-            p.step(f"🌱 재생력! 체력 {regen} 회복", my=regen)
+            p.step(f"🌱 재생력! 체력 {regen} 회복", my=regen, fx="heal")
         s.queue += p.steps
         s.phase = "throw"
 
@@ -1469,7 +1535,7 @@ elif s.phase == "throw":
                 use_ability(clicked)
                 n = eff("fishbread")
                 p = Plan()
-                p.step(f"🐟 붕어빵! 체력 {n} 회복", my=n)
+                p.step(f"🐟 붕어빵! 체력 {n} 회복", my=n, fx="heal")
                 s.queue += p.steps
             else:
                 toggle_post(clicked)
