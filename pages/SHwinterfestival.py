@@ -460,6 +460,92 @@ if any(k not in ABILITIES for k in s.abilities):
 if any(b["t"] == "cookie" for b in s.balls):
     s.balls = [draw_ball() if b["t"] == "cookie" else b for b in s.balls]
 
+# ---------------------------------------------------------------- 시작 화면
+TITLE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
+.tt-hero { text-align: center; padding: 8px 0 4px; word-break: keep-all; }
+.tt-eyebrow { font-size: 1rem; font-weight: 700; letter-spacing: 0.18em; color: #1565C0; }
+.tt-title { font-family: 'Black Han Sans', sans-serif; font-size: 5.2rem; line-height: 1.1;
+            color: #12263F; margin: 4px 0; }
+.tt-tag { font-size: 1.6rem; font-weight: 800; color: #12263F; }
+.tt-balls { display: flex; justify-content: center; align-items: flex-end; gap: 22px; margin: 28px 0 34px; }
+.tt-ball { width: 150px; height: 165px; box-sizing: border-box; border-radius: 18px; border: 6px solid;
+           background: #fff; display: flex; flex-direction: column; align-items: center;
+           justify-content: center; gap: 6px; }
+.tt-ball .n { font-family: 'Black Han Sans', sans-serif; font-size: 4.2rem; line-height: 1; color: #12263F; }
+.tt-ball .l { font-size: 0.9rem; font-weight: 700; }
+.tt-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 22px 0 6px;
+            word-break: keep-all; }
+.tt-step { background: #EAF3FA; border-radius: 16px; padding: 18px 18px 20px; }
+.tt-step .num { width: 38px; height: 38px; border-radius: 50%; background: #12263F; color: #fff;
+                font-family: 'Black Han Sans', sans-serif; font-size: 1.3rem; display: flex;
+                align-items: center; justify-content: center; }
+.tt-step .h { font-size: 1.35rem; font-weight: 900; color: #12263F; margin: 10px 0 4px; }
+.tt-step .d { font-size: 0.98rem; line-height: 1.55; color: #2E4560; }
+.tt-best { text-align: center; font-size: 1.15rem; font-weight: 800; color: #12263F;
+           background: #FFF8E1; border-radius: 14px; padding: 14px; margin: 10px 0 4px; }
+[class*="st-key-bigbtn_"] button { height: 60px; border-radius: 8px; }
+[class*="st-key-bigbtn_"] button p { font-size: 1.25rem; font-weight: 800; }
+@media (max-width: 640px) {
+  .tt-title { font-size: 3.4rem; }
+  .tt-steps { grid-template-columns: minmax(0, 1fr); }
+  .tt-ball { width: 100px; height: 120px; }
+  .tt-ball .n { font-size: 3rem; }
+}
+</style>
+"""
+
+
+def title_screen():
+    """게임 시작 전 첫 화면"""
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="tt-hero">'
+        '<div class="tt-eyebrow">운과 기억력의 한 판 승부</div>'
+        '<div class="tt-title">랜덤 눈싸움</div>'
+        '<div class="tt-tag">섞고, 고르고, 던져라!</div>'
+        '<div class="tt-balls">'
+        '<div class="tt-ball" style="border-color:#E53935;transform:rotate(-4deg)">'
+        '<div class="n">9</div><div class="l" style="color:#C62828">내가 고른 눈덩이</div></div>'
+        '<div class="tt-ball" style="border-color:#90A4AE;background:#F4F8FB;height:185px">'
+        '<div class="n" style="color:#90A4AE">?</div><div class="l" style="color:#546E7A">피해는 비밀!</div></div>'
+        '<div class="tt-ball" style="border-color:#1E88E5;transform:rotate(4deg)">'
+        '<div class="n">5</div><div class="l" style="color:#1565C0">상대가 고른 눈덩이</div></div>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if s.best:
+        st.markdown(f'<div class="tt-best">🏆 무한모드 최고기록: 레벨 {s.best} 클리어</div>',
+                    unsafe_allow_html=True)
+
+    # 게임 시작: 항상 레벨 1부터 새로 시작
+    if st.button("🎮 게임 시작", key="bigbtn_start", use_container_width=True, type="primary"):
+        reset_game()
+        s.screen = "game"
+        st.rerun()
+
+    st.markdown(
+        '<div class="tt-steps">'
+        '<div class="tt-step"><div class="num">1</div><div class="h">섞기</div>'
+        '<div class="d">눈덩이 3개의 피해량을<br>잘 봐 두고 섞어요</div></div>'
+        '<div class="tt-step"><div class="num">2</div><div class="h">고르기</div>'
+        '<div class="d">섞인 눈덩이 중 하나를 골라요<br>남은 건 상대의 몫!</div></div>'
+        '<div class="tt-step"><div class="num">3</div><div class="h">던지기</div>'
+        '<div class="d">상대 HP를 먼저 0으로 만들면<br>레벨 클리어!</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption("레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 10을 클리어하면 무한모드에 도전할 수 있어요.")
+
+
+if "screen" not in s:
+    s.screen = "title"                    # 처음 접속하면 시작 화면부터
+if s.screen == "title":
+    title_screen()
+    st.stop()
+
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
@@ -473,6 +559,9 @@ if s.get("gain_msg"):
     s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
 
 with st.sidebar:
+    if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
+        s.screen = "title"                # 처음 화면으로 (다시 시작하면 레벨 1부터)
+        st.rerun()
     st.header("내 능력")
     st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
     if not s.abilities:
@@ -942,8 +1031,12 @@ if s.phase == "lose":
     st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
     if s.best:
         st.info(f"🏆 무한모드 최고기록: 레벨 {s.best} 클리어")
-    if st.button("레벨 1부터 다시 시작"):
+    c1, c2 = st.columns(2)
+    if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
+        st.rerun()
+    if c2.button("🏠 처음 화면으로", key="bigbtn_home", use_container_width=True):
+        s.screen = "title"
         st.rerun()
     st.stop()
 
