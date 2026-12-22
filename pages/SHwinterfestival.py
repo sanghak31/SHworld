@@ -578,27 +578,28 @@ DEX_CSS = """
 .dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
 .dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
 .dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; }
-.dx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px;
+/* 게임 화면과 같은 크기: 본문 폭에서 한 줄에 3장, 카드 모양도 게임 카드(ab-card)와 같게 */
+.dx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
            word-break: keep-all; }
-.dx-card { border-radius: 14px; border: 4px solid #b0bec5; background: #fff; padding: 16px 14px;
-           text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.dx-card.passive { border-color: #43a047; } .dx-card.passive .tag { color: #2E7D32; }
-.dx-card.act { border-color: #fb8c00; } .dx-card.act .tag { color: #C25E00; }
-.dx-card.rnd { border-color: #fbc02d; background: #fffde7; } .dx-card.rnd .tag { color: #8D6E00; }
-.dx-card .icon { font-size: 2.2rem; line-height: 1.1; }
-.dx-card .name { font-size: 1.25rem; font-weight: 900; color: #12263F; }
-.dx-card .tag { font-size: 0.85rem; font-weight: 700; }
-.dx-card .desc { font-size: 0.95rem; font-weight: 600; color: #12263F; line-height: 1.5; }
-.dx-card .up { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; border-radius: 10px;
-               background: #F3E5F5; color: #4A148C; font-size: 0.85rem; font-weight: 600; line-height: 1.5; }
-.dx-card .up b { display: block; font-size: 0.8rem; color: #6A1B9A; }
-.dx-card.upg { border-color: #8e24aa; background: #f3e5f5; } .dx-card.upg .tag { color: #6A1B9A; }
-.dx-card.ready { border-color: #43a047; } .dx-card.ready .tag { color: #2E7D32; }
-.dx-pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(470px, 1fr)); gap: 18px; }
-.dx-pair { background: #F4F8FB; border-radius: 16px; padding: 12px; }
-.dx-pair .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.dx-pair .lbl { font-size: 0.85rem; font-weight: 800; color: #546E7A; text-align: center; margin-bottom: 6px; }
-@media (max-width: 640px) { .dx-pairs { grid-template-columns: minmax(0, 1fr); } }
+.dx-card { min-height: 250px; box-sizing: border-box; border-radius: 14px; border: 5px solid #b0bec5;
+           background: #fff; padding: 12px; text-align: center; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; }
+.dx-card.still { min-height: 210px; }
+.dx-card.passive { border-color: #43a047; } .dx-card.passive .tag { color: #43a047; }
+.dx-card.act { border-color: #fb8c00; } .dx-card.act .tag { color: #fb8c00; }
+.dx-card.rnd { border-color: #fbc02d; background: #fffde7; } .dx-card.rnd .tag { color: #f9a825; }
+.dx-card.upg { border-color: #8e24aa; background: #f3e5f5; } .dx-card.upg .tag { color: #8e24aa; }
+.dx-card.ready { border-color: #43a047; } .dx-card.ready .tag { color: #43a047; }
+.dx-card .icon { font-size: 2.6rem; line-height: 1.1; }
+.dx-card .name { font-size: 1.4rem; font-weight: 800; color: #000; margin-top: 6px; }
+.dx-card .tag { font-size: 0.95rem; font-weight: 700; margin: 4px 0 8px; }
+.dx-card .desc { font-size: 1rem; font-weight: 600; color: #000; }
+.dx-card .up { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 6px 8px; border-radius: 10px;
+               background: #E8F5E9; color: #1B5E20; font-size: 0.85rem; font-weight: 600; line-height: 1.45; }
+.dx-card .up b { display: block; }
+.dx-lbl { font-size: 0.85rem; font-weight: 800; color: #546E7A; text-align: center; margin-bottom: 6px; }
+.dx-cast { margin-bottom: 18px; }
+@media (max-width: 640px) { .dx-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
 """
 
@@ -629,13 +630,14 @@ def dex_up_card(k):
 
 
 def dex_cast_pair(k):
-    """시전 모습: 게임 중 능력 카드를 강화 전 / 1단계 강화 후로 나란히"""
+    """시전 모습: 게임 중 능력 카드 강화 전 → 강화 카드 → 1단계 강화 후 (한 줄에 3장)"""
     a = ABILITIES[k]
-    card = lambda lv: _dx("ready", a["icon"], a["name"], "클릭으로 사용 가능", desc_of(k, lv))
-    return ('<div class="dx-pair"><div class="row">'
-            f'<div><div class="lbl">강화 전</div>{card(1)}</div>'
-            f'<div><div class="lbl">1단계 강화 후</div>{card(2)}</div>'
-            '</div></div>')
+    card = lambda lv: _dx("ready still", a["icon"], a["name"], "클릭으로 사용 가능", desc_of(k, lv))
+    return ('<div class="dx-grid dx-cast">'
+            f'<div><div class="dx-lbl">강화 전</div>{card(1)}</div>'
+            f'<div><div class="dx-lbl">강화 카드</div>{dex_up_card(k)}</div>'
+            f'<div><div class="dx-lbl">1단계 강화 후</div>{card(2)}</div>'
+            '</div>')
 
 
 def dex_screen():
@@ -658,7 +660,7 @@ def dex_screen():
         f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
-        f'<div class="dx-pairs">{"".join(dex_cast_pair(k) for k in use)}</div>',
+        f'{"".join(dex_cast_pair(k) for k in use)}',
         unsafe_allow_html=True,
     )
 
