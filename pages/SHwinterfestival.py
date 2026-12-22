@@ -938,13 +938,15 @@ SCENE_CSS = """
 <style>
 .sc { position: relative; height: 150px; margin: 4px 0 6px; border-radius: 16px; overflow: hidden;
       background: linear-gradient(#EAF3FA, #EAF3FA 62%, #FFFFFF 62%); }
+.sc.s1 { background: linear-gradient(#C9DCEC, #C9DCEC 62%, #EEF4F9 62%); }
+.sc.s2 { background: linear-gradient(#9FB8CF, #9FB8CF 62%, #DCE6EF 62%); }
 .sc .flake { position: absolute; top: -10px; border-radius: 50%; background: #fff; z-index: 0;
              box-shadow: 0 0 0 1px rgba(144,164,174,0.35); animation-timing-function: linear;
              animation-iteration-count: infinite; }
 .sc .f0 { animation-name: sc-fall0; } .sc .f1 { animation-name: sc-fall1; } .sc .f2 { animation-name: sc-fall2; }
 @keyframes sc-fall0 { to { transform: translate(8px, 170px); } }
-@keyframes sc-fall1 { to { transform: translate(70px, 170px); } }
-@keyframes sc-fall2 { to { transform: translate(170px, 170px); } }
+@keyframes sc-fall1 { to { transform: translate(220px, 170px); } }
+@keyframes sc-fall2 { to { transform: translate(520px, 170px); } }
 .sc .who, .sc .ball, .sc .pop { z-index: 1; }
 .sc .who { position: absolute; top: 34px; width: 74px; height: 74px; border-radius: 50%;
            display: flex; align-items: center; justify-content: center; color: #fff;
@@ -1006,19 +1008,22 @@ def draw_scene(fx=None):
         balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
     # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
     stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
-    count, speed = {0: (14, 1.0), 1: (30, 0.75), 2: (55, 0.5)}[stage]
+    # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
+    count, speed, start, sizes = {0: (14, 1.0, 0, (3, 4, 4, 5, 6)),
+                                  1: (60, 0.45, -40, (3, 4, 5, 5, 6)),
+                                  2: (120, 0.25, -80, (4, 5, 5, 6, 7))}[stage]
     rng = random.Random(7)                    # 같은 자리에 같은 눈 (화면이 다시 그려져도 이어서 내림)
     flakes = ""
     for _ in range(count):
-        size = rng.choice((3, 4, 4, 5, 6))
+        size = rng.choice(sizes)
         dur = rng.uniform(4.0, 7.0) * speed
         delay = -((now + rng.uniform(0, 10)) % dur)    # 지금 시각 기준으로 이어서 재생
-        left = rng.uniform(-25 if stage else 0, 100)
+        left = rng.uniform(start, 100)          # 바람이 셀수록 왼쪽 밖에서부터 날아 들어옴
         flakes += (f'<i class="flake f{stage}" style="left:{left:.1f}%;width:{size}px;height:{size}px;'
                    f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
-        f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">{flakes}'
+        f'{SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
         f'<div class="who me {me_cls}">나</div><div class="who op {op_cls}">상대</div>{balls}</div>',
         unsafe_allow_html=True,
     )
