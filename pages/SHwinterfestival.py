@@ -1134,8 +1134,19 @@ def animate():
                 step = min(abs(d), chunk[who]) * (1 if d > 0 else -1)
                 s[f"{who}_hp"] += step
                 s[f"{who}_delta"] -= step
+                if s[f"{who}_hp"] <= 0:           # HP가 0이 된 순간 바로 사망 모션
+                    start_death("me" if who == "my" else "op")
         draw_hp()
         time.sleep(interval)
+
+
+def start_death(who):
+    """사망 모션 시작 (이미 재생 중이면 다시 시작하지 않음)"""
+    d = s.get("death")
+    if d and d[0] == who and time.time() - d[1] < DEATH_TIME:
+        return
+    s.death = (who, time.time())
+    draw_scene()
 
 
 def run_queue(head, default):
@@ -1148,10 +1159,10 @@ def run_queue(head, default):
             if st_["do"] == "end":
                 end_round()
             elif st_["do"] == "clear":
-                s.death = ("op", time.time())     # 사망 모션: 상대 위에 해골
+                start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
                 clear_level()
             else:
-                s.death = ("me", time.time())     # 사망 모션: 내 위에 해골
+                start_death("me")                 # 사망 모션: 내 위에 해골
                 s.phase = "lose"
             st.rerun()
         s.my_delta += st_["my"]
