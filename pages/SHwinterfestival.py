@@ -980,7 +980,7 @@ def draw_scene(fx=None):
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
         f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">'
-        f'<div class="who me {me_cls}">나</div><div class="who op {op_cls}">상대</div>{balls}</div>',
+        f'<div class="who me {me_cls}"></div><div class="who op {op_cls}"></div>{balls}</div>',
         unsafe_allow_html=True,
     )
 
