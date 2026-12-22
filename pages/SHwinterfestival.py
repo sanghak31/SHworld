@@ -699,10 +699,6 @@ if s.screen in ("title", "dex"):
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
            + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
-# 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠
-if s.phase in ("show", "pick", "throw") and storm_stage():
-    st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
-               + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else ""), icon="🌨️")
 if s.get("gain_msg"):
     st.success(s.gain_msg)
     s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
@@ -1227,6 +1223,11 @@ draw_hp()
 if s.phase in ("show", "pick", "throw"):
     draw_scene()
 st.divider()
+
+# 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
+if s.phase in ("show", "pick", "throw") and storm_stage():
+    st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
+               + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else ""), icon="🌨️")
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
 if s.phase == "victory":
