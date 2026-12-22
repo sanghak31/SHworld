@@ -75,13 +75,13 @@ ABILITIES = {
     "padding": dict(
         name="패딩 착용", icon="🧥", kind="post", cd=2,
         eff=lambda lv: 5 * lv,                        # 5 → 10 → 15 ...
-        desc="사용시 다음 눈덩이로부터 받는 피해가 {v} 감소합니다",
+        desc="사용시 다음 눈덩이로부터\n받는 피해가 {v} 감소합니다",
         up_name="패딩 강화",
         up="패딩 착용의 받는 피해 감소량이 {a}→{b}{ro} 증가합니다"),
     "pebble": dict(
         name="자갈돌 첨가", icon="🪨", kind="passive", cd=0,
         eff=lambda lv: 1 * lv,
-        desc="나의 눈덩이의 데미지가 {v} 증가합니다"),
+        desc="나의 눈덩이의\n데미지가 {v} 증가합니다"),
     "rock": dict(
         name="짱돌 첨가", icon="🗿", kind="post", cd=4,
         eff=lambda lv: 5 * lv,
@@ -91,7 +91,7 @@ ABILITIES = {
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
         eff=lambda lv: min(20 * lv, 100),             # 20% → 40% → 60% ...
-        desc="상대방의 눈덩이를 {v}% 확률로 피합니다"),
+        desc="상대방의 눈덩이를\n{v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
         eff=lambda lv: min(80 + 20 * (lv - 1), 100),  # 80% → 100%
@@ -101,7 +101,7 @@ ABILITIES = {
     "radar": dict(
         name="감지 레이더", icon="🔍", kind="pre", cd=4,
         eff=lambda lv: min(50 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%): 0 → 50 → 100
-        desc="사용시 선택한 눈덩이 1개의 데미지 정보를 알려줍니다",
+        desc="사용시 선택한 눈덩이 1개의\n데미지 정보를 알려줍니다",
         up_name="감지 레이더 강화",
         up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
     "ambi": dict(
@@ -113,17 +113,17 @@ ABILITIES = {
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="눈덩이를 하나 고르고, 그 눈덩이를 상대가 고르면 상대가 {v} 피해를 즉시 입습니다",
+        desc="눈덩이를 하나 고르고,\n그 눈덩이를 상대가 고르면\n상대가 {v} 피해를 입습니다",
         up_name="가시 함정 강화",
-        up="가시 함정의 피해량이 {a}→{b}{ro} 증가합니다"),
+        up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
         eff=lambda lv: 10 * lv,
-        desc="나의 최대 체력이 {v} 증가합니다"),
+        desc="나의 최대 체력이\n{v} 증가합니다"),
     "regen": dict(
         name="재생력", icon="🌱", kind="passive", cd=0,
         eff=lambda lv: 1 * lv,
-        desc="눈을 고른 후 체력을 {v} 회복합니다"),
+        desc="눈을 고른 후\n체력을 {v} 회복합니다"),
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
@@ -167,7 +167,7 @@ ABILITIES = {
     "merge": dict(
         name="눈덩이 결합", icon="🔗", kind="shuffle", cd=2,
         eff=lambda lv: 50 * (lv - 1),                 # 결합된 눈덩이 피해 증가율(%): 0 → 50 → 100 ...
-        desc="사용시 두 눈덩이를 하나의 눈덩이로 합치고 새 눈덩이를 뽑습니다",
+        desc="사용시 두 눈덩이를\n하나의 눈덩이로 합치고\n새 눈덩이를 뽑습니다",
         up_name="눈덩이 결합 강화",
         up="결합된 눈덩이의 피해 증가량이 +{a}%→+{b}%로 증가합니다"),
 }
@@ -409,9 +409,11 @@ RANDOM_COUNT = 2            # 얻는 능력 수
 WEIGHT_RANDOM = 4           # 선택지 등장 중요도
 
 
-def pick_offer(n, allow_random=True):
-    """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음"""
-    pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0]
+def pick_offer(n, allow_random=True, owned_use_only=False):
+    """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음
+    owned_use_only: 사용 능력은 이미 가진 것(강화)만 (랜덤 훈련용, 상시 능력은 그대로 가능)"""
+    pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0
+            and not (owned_use_only and ABILITIES[k]["kind"] != "passive" and not lv_of(k))]
     if allow_random and s.level >= RANDOM_FROM_LEVEL and pool:
         pool.append(RANDOM_KEY)
     out = []
@@ -481,7 +483,7 @@ with st.sidebar:
         if lv > 1:
             badge = f" `강화 {lv - 1}`" if "up" in a else f" `x{lv}`"
         tag = f" `{KIND_LABEL[a['kind']]}`"
-        line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k)}"
+        line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k).replace(chr(10), ' ')}"
         if a["kind"] != "passive":
             line += f"  \n쿨타임 {cd_of(k)}라운드" + (
                 f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 사용 가능")
@@ -591,7 +593,7 @@ def _card(cls, icon, name, tag, desc, extra=""):
     return (f'<div class="ab-card {cls}"><div class="icon">{icon}</div>'
             f'<div class="name">{name}</div>'
             f'<div class="tag">[{tag}]</div>'
-            f'<div class="desc">{desc}</div>{extra}</div>')
+            f'<div class="desc">{desc.replace(chr(10), "<br>")}</div>{extra}</div>')
 
 
 def offer_card(k):
@@ -925,7 +927,7 @@ if s.phase == "clear":
                 # 랜덤 훈련: 하나씩 뽑아서 얻음 (얻을 때마다 종류별 제한·강화 상태를 다시 반영)
                 got = []
                 for _ in range(RANDOM_COUNT):
-                    pick = pick_offer(1, allow_random=False)
+                    pick = pick_offer(1, allow_random=False, owned_use_only=True)
                     if pick:
                         got.append(gain(pick[0]))
                 s.gain_msg = "🎲 랜덤 훈련! 얻은 능력: " + ", ".join(got) if got else None
