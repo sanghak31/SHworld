@@ -953,6 +953,11 @@ SCENE_CSS = """
            font-weight: 900; font-size: 1.05rem; box-shadow: 0 6px 0 rgba(18,38,63,0.12); }
 .sc .me { left: 8%; background: #E53935; animation: sc-bob 1.6s ease-in-out infinite; }
 .sc .op { right: 8%; background: #1E88E5; animation: sc-bob 1.6s ease-in-out 0.8s infinite; }
+/* 빙결: 상대가 네모난 하늘색 얼음 안에 갇힘, 위아래로 흔들리는 동작 멈춤 (맞으면 얼음째 흔들림) */
+.sc .op.frozen { animation: none; }
+.sc .op .ice { position: absolute; inset: -12px; border-radius: 10px; border: 3px solid #4FC3F7;
+               background: rgba(179, 229, 252, 0.55);
+               box-shadow: inset 6px 6px 0 rgba(255, 255, 255, 0.55), 0 4px 0 rgba(18, 38, 63, 0.10); }
 .sc .ball { position: absolute; top: 52px; width: 26px; height: 26px; opacity: 0; }
 .sc .ball i { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fff;
               border: 3px solid #90A4AE; box-sizing: border-box; }
@@ -996,6 +1001,9 @@ def draw_scene(fx=None, ball="snow"):
     zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
     me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal"}.get(fx, "")
     op_cls = {"me": "hit", "reflect": "hit", "zap": "zap"}.get(fx, "")
+    frozen = any(s.abilities[i] == "freeze" for i in s.active)   # 빙결이 켜져 있는 동안
+    if frozen:
+        op_cls += " frozen"
     # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
     b = ball or "snow"
     balls = {
@@ -1012,6 +1020,7 @@ def draw_scene(fx=None, ball="snow"):
     s.fx_icons = [p for p in s.get("fx_icons", []) if now - p[1] < POP_TIME]
     for icon, t0 in s.fx_icons:
         balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
+    ice = '<span class="ice"></span>' if frozen else ""
     # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
     stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
     # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
@@ -1030,7 +1039,8 @@ def draw_scene(fx=None, ball="snow"):
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
         f'{SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
-        f'<div class="who me {me_cls}">나</div><div class="who op {op_cls}">상대</div>{balls}</div>',
+        f'<div class="who me {me_cls}">나</div>'
+        f'<div class="who op {op_cls}">상대{ice}</div>{balls}</div>',
         unsafe_allow_html=True,
     )
 
