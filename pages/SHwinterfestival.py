@@ -725,7 +725,7 @@ def offer_card(k):
     # 레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화) / 랜덤 훈련
     if k == RANDOM_KEY:
         return _card("rnd", "🎲", "랜덤 훈련!", "특별",
-                     f"무작위 능력을 {RANDOM_COUNT}가지 얻습니다")
+                     f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다")
     a = ABILITIES[k]
     cls = "passive" if a["kind"] == "passive" else "act"
     owned = lv_of(k)
