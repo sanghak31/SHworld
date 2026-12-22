@@ -1232,7 +1232,7 @@ elif s.phase == "pick":
             b = s.balls[i]
             kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
                     "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
-            label = f"{kind}  \n피해 {b['v']}"
+            label = f"❄️ {kind}  \n피해 {b['v']}"
         if i in s.sel:
             label += " ✅"
         if i == s.trap_idx:
