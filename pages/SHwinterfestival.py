@@ -592,21 +592,50 @@ DEX_CSS = """
 .dx-card .up { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; border-radius: 10px;
                background: #F3E5F5; color: #4A148C; font-size: 0.85rem; font-weight: 600; line-height: 1.5; }
 .dx-card .up b { display: block; font-size: 0.8rem; color: #6A1B9A; }
+.dx-card.upg { border-color: #8e24aa; background: #f3e5f5; } .dx-card.upg .tag { color: #6A1B9A; }
+.dx-card.ready { border-color: #43a047; } .dx-card.ready .tag { color: #2E7D32; }
+.dx-pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(470px, 1fr)); gap: 18px; }
+.dx-pair { background: #F4F8FB; border-radius: 16px; padding: 12px; }
+.dx-pair .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dx-pair .lbl { font-size: 0.85rem; font-weight: 800; color: #546E7A; text-align: center; margin-bottom: 6px; }
+@media (max-width: 640px) { .dx-pairs { grid-template-columns: minmax(0, 1fr); } }
 </style>
 """
 
 
+def _br(t):
+    return t.replace("\n", "<br>")
+
+
+def _dx(cls, icon, name, tag, desc, extra=""):
+    return (f'<div class="dx-card {cls}"><div class="icon">{icon}</div>'
+            f'<div class="name">{name}</div><div class="tag">[{tag}]</div>'
+            f'<div class="desc">{_br(desc)}</div>{extra}</div>')
+
+
 def dex_card(k):
+    """처음 얻을 때 카드 (상시 능력은 '다시 얻으면' 안내 포함)"""
     a = ABILITIES[k]
-    cls = "passive" if a["kind"] == "passive" else "act"
-    br = lambda t: t.replace("\n", "<br>")
-    if "up" in a:
-        up = f'<div class="up"><b>{a["up_name"]}</b>{br(up_desc_of(k, 1))}</div>'
-    else:
-        up = '<div class="up"><b>다시 얻으면</b>효과가 더해져요</div>'
-    return (f'<div class="dx-card {cls}"><div class="icon">{a["icon"]}</div>'
-            f'<div class="name">{a["name"]}</div><div class="tag">[{kind_tag(k)}]</div>'
-            f'<div class="desc">{br(desc_of(k, 1))}</div>{up}</div>')
+    if a["kind"] == "passive":
+        return _dx("passive", a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
+                   '<div class="up"><b>다시 얻으면</b>효과가 더해져요</div>')
+    return _dx("act", a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+
+
+def dex_up_card(k):
+    """강화 카드 (이미 가진 능력을 다시 얻을 때 나오는 보라색 카드)"""
+    a = ABILITIES[k]
+    return _dx("upg", a["icon"], a["up_name"], "강화", up_desc_of(k, 1))
+
+
+def dex_cast_pair(k):
+    """시전 모습: 게임 중 능력 카드를 강화 전 / 1단계 강화 후로 나란히"""
+    a = ABILITIES[k]
+    card = lambda lv: _dx("ready", a["icon"], a["name"], "클릭으로 사용 가능", desc_of(k, lv))
+    return ('<div class="dx-pair"><div class="row">'
+            f'<div><div class="lbl">강화 전</div>{card(1)}</div>'
+            f'<div><div class="lbl">1단계 강화 후</div>{card(2)}</div>'
+            '</div></div>')
 
 
 def dex_screen():
@@ -624,7 +653,12 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
         f'<div class="dx-sec">사용 능력 ({len(use)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in use)}</div>'
-        f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>',
+        f'<div class="dx-sec">사용 능력 강화</div>'
+        f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
+        f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
+        f'<div class="dx-sec">시전 모습</div>'
+        f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
+        f'<div class="dx-pairs">{"".join(dex_cast_pair(k) for k in use)}</div>',
         unsafe_allow_html=True,
     )
 
