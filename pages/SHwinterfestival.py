@@ -1,5 +1,8 @@
+import json
+import os
 import random
 import time
+from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
@@ -351,6 +354,10 @@ def reset_game():
     s.my_max = BASE_MY_HP
     s.endless = False                     # 무한모드 진행 중인지
     s.balloons_done = False               # 이번 판에서 최고기록 풍선을 이미 띄웠는지
+    s.over_reason = "lose"                # 게임이 끝난 이유: lose(쓰러짐) / quit(포기)
+    s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
+    s.my_record = None                    # 방금 등록한 기록
+    s.confirm_quit = False
     start_level(1)
 
 
@@ -487,6 +494,8 @@ NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "
 if "best" not in s:
     s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
     s.new_record = False
+if "rec_step" not in s:
+    s.rec_step, s.over_reason, s.my_record, s.confirm_quit = "ask", "lose", None, False
 if "fx_icons" not in s:
     s.fx_icons = []
 if "ambi_used" not in s:
@@ -504,6 +513,122 @@ if any(k not in ABILITIES for k in s.abilities):
     s.active, s.mode, s.mode_idx, s.sel = set(), None, None, []
 if any(b["t"] == "cookie" for b in s.balls):
     s.balls = [draw_ball() if b["t"] == "cookie" else b for b in s.balls]
+
+# ---------------------------------------------------------------- 리더보드 (기록 저장)
+# 저장 위치 2가지 (자동 선택)
+#   1) 구글 스프레드시트: .streamlit/secrets.toml 에 [gcp_service_account] 와 [leaderboard] sheet_id 가 있으면 사용
+#      (requirements.txt 에 gspread 추가 필요). 앱을 다시 배포해도 기록이 유지됨
+#   2) 그 외: 앱 폴더의 leaderboard.json 파일 (설정 없이 바로 동작, 대신 서버가 재시작·재배포되면 지워질 수 있음)
+BOARD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leaderboard.json")
+BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜"]
+NAME_MAX = 20
+KST = timezone(timedelta(hours=9))
+
+
+def _sheet():
+    """구글 시트 설정이 있으면 워크시트를, 없으면 None"""
+    try:
+        if "gcp_service_account" not in st.secrets or "leaderboard" not in st.secrets:
+            return None
+    except Exception:                     # secrets.toml 자체가 없을 때
+        return None
+    import gspread                        # 구글 시트를 쓸 때만 필요
+    gc = gspread.service_account_from_dict(
+        dict(st.secrets["gcp_service_account"]),
+        scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    ws = gc.open_by_key(st.secrets["leaderboard"]["sheet_id"]).sheet1
+    if not ws.row_values(1):              # 빈 시트면 머리글 줄부터
+        ws.append_row(BOARD_HEADER)
+    return ws
+
+
+def _sheet_configured():
+    try:
+        return "gcp_service_account" in st.secrets and "leaderboard" in st.secrets
+    except Exception:
+        return False
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_board():
+    """기록 목록: [{"닉네임", "클리어 레벨", "무한모드", "날짜"}, ...]"""
+    ws = _sheet()
+    if ws is not None:
+        rows = ws.get_all_records()
+    else:
+        try:
+            with open(BOARD_FILE, encoding="utf-8") as f:
+                rows = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            rows = []
+    out = []
+    for r in rows:
+        try:
+            out.append({"닉네임": str(r["닉네임"]), "클리어 레벨": int(r["클리어 레벨"]),
+                        "무한모드": str(r.get("무한모드", "")), "날짜": str(r.get("날짜", ""))})
+        except (KeyError, ValueError, TypeError):
+            continue                      # 형식이 틀린 줄은 건너뜀
+    return out
+
+
+def clean_name(name):
+    """닉네임 정리: 앞뒤 공백·줄바꿈 제거, 20자 제한, 시트 수식으로 읽히지 않게"""
+    name = " ".join(name.split())[:NAME_MAX]
+    if name[:1] in ("=", "+", "-", "@"):
+        name = "'" + name[:NAME_MAX - 1]
+    return name
+
+
+def save_record(name, level, endless):
+    entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
+             "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M")}
+    ws = _sheet()
+    if ws is not None:
+        ws.append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+    else:
+        rows = load_board()
+        rows.append(entry)
+        with open(BOARD_FILE, "w", encoding="utf-8") as f:
+            json.dump(rows, f, ensure_ascii=False, indent=1)
+    load_board.clear()                    # 다음에 읽을 때 새 기록 포함
+    return entry
+
+
+def ranked(rows):
+    """클리어 레벨 높은 순, 같으면 먼저 등록한 순"""
+    return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
+
+
+def show_board(mine=None, top=20):
+    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌)"""
+    try:
+        rows = ranked(load_board())
+    except Exception as e:
+        st.error(f"기록을 불러오지 못했어요: {e}")
+        return
+    if not rows:
+        st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
+        return
+    if mine is not None:
+        rank = next((i + 1 for i, r in enumerate(rows)
+                     if r["닉네임"] == mine["닉네임"] and r["날짜"] == mine["날짜"]
+                     and r["클리어 레벨"] == mine["클리어 레벨"]), None)
+        if rank:
+            st.success(f"🏅 {mine['닉네임']} 님은 전체 {len(rows)}명 중 {rank}위예요!")
+    medal = {1: "🥇", 2: "🥈", 3: "🥉"}
+    table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
+              "클리어 레벨": r["클리어 레벨"], "무한모드": r["무한모드"], "날짜": r["날짜"]}
+             for i, r in enumerate(rows[:top], start=1)]
+    st.dataframe(table, hide_index=True, use_container_width=True)
+
+
+def board_screen():
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
+                unsafe_allow_html=True)
+    st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
+    show_board()
+
 
 # ---------------------------------------------------------------- 시작 화면
 TITLE_CSS = """
@@ -680,8 +805,8 @@ def dex_screen():
 
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
-if s.screen in ("title", "dex"):
-    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 능력 도감
+if s.screen in ("title", "dex", "board"):
+    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 능력 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
                      disabled=s.screen == "title"):
             s.screen = "title"
@@ -690,10 +815,16 @@ if s.screen in ("title", "dex"):
                      disabled=s.screen == "dex"):
             s.screen = "dex"
             st.rerun()
+        if st.button("🏆 리더보드", key="side_board", use_container_width=True,
+                     disabled=s.screen == "board"):
+            s.screen = "board"
+            st.rerun()
     if s.screen == "title":
         title_screen()
-    else:
+    elif s.screen == "dex":
         dex_screen()
+    else:
+        board_screen()
     st.stop()
 
 # ---------------------------------------------------------------- 화면 상단
@@ -708,6 +839,23 @@ with st.sidebar:
     if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
         s.screen = "title"                # 처음 화면으로 (다시 시작하면 레벨 1부터)
         st.rerun()
+    if s.phase != "lose":                 # 포기: 한 번 더 물어본 뒤 기록 등록 화면으로
+        if not s.get("confirm_quit"):
+            if st.button("🏳️ 포기", key="quit", use_container_width=True):
+                s.confirm_quit = True
+                st.rerun()
+        else:
+            st.warning("정말 포기할까요?")
+            q1, q2 = st.columns(2)
+            if q1.button("포기", key="quit_yes", use_container_width=True, type="primary"):
+                s.confirm_quit = False
+                s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+                s.over_reason = "quit"
+                s.phase = "lose"
+                st.rerun()
+            if q2.button("계속", key="quit_no", use_container_width=True):
+                s.confirm_quit = False
+                st.rerun()
     st.header("내 능력")
     st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
     if not s.abilities:
@@ -1163,6 +1311,7 @@ def run_queue(head, default):
                 clear_level()
             else:
                 start_death("me")                 # 사망 모션: 내 위에 해골
+                s.over_reason = "lose"
                 s.phase = "lose"
             st.rerun()
         s.my_delta += st_["my"]
@@ -1344,9 +1493,53 @@ if s.phase == "clear":
     st.stop()
 
 if s.phase == "lose":
-    st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
+    cleared = s.level - 1                 # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어
+    if s.get("over_reason") == "quit":
+        st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
+    else:
+        st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
     if s.best:
         st.info(f"🏆 무한모드 최고기록: 레벨 {s.best} 클리어")
+
+    step = s.get("rec_step", "ask")
+    if step == "ask":
+        # 무한모드 도전 화면처럼: 기록을 등록할지 물어봄
+        st.subheader("기록을 등록하시겠습니까?")
+        st.write(f"이번 기록: **레벨 {cleared} 클리어**" + (" · ♾️ 무한모드" if s.endless else ""))
+        c1, c2 = st.columns(2)
+        if c1.button("📝 기록 등록", key="bigbtn_rec_yes", use_container_width=True, type="primary"):
+            s.rec_step = "name"
+            st.rerun()
+        if c2.button("등록 안 함", key="bigbtn_rec_no", use_container_width=True):
+            s.rec_step = "skip"
+            st.rerun()
+        st.stop()
+
+    if step == "name":
+        st.subheader("닉네임을 입력하세요")
+        with st.form("rec_form"):
+            name = st.text_input(f"닉네임 (최대 {NAME_MAX}자)", max_chars=NAME_MAX,
+                                 placeholder="리더보드에 보일 이름")
+            ok = st.form_submit_button("등록", type="primary", use_container_width=True)
+        if ok:
+            name = clean_name(name)
+            if not name:
+                st.error("닉네임을 입력해 주세요.")
+            else:
+                try:
+                    s.my_record = save_record(name, cleared, s.endless)
+                    s.rec_step = "done"
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"기록을 저장하지 못했어요: {e}")
+        if st.button("취소", key="rec_cancel"):
+            s.rec_step = "ask"
+            st.rerun()
+        st.stop()
+
+    # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
+    st.subheader("🏆 리더보드")
+    show_board(mine=s.my_record if step == "done" else None)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
