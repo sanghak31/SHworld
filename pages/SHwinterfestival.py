@@ -133,7 +133,7 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        desc="사용시 지정한 눈덩이 하나를 없애고, 상대방에게 즉시 피해를 {v} 줍니다",
+        desc="사용시 지정한 눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
@@ -145,7 +145,7 @@ ABILITIES = {
     "swap": dict(
         name="교체", icon="🔄", kind="post", cd=4,
         eff=lambda lv: 3 * (lv - 1),                  # 교체된 눈덩이 추가 피해 +3씩
-        desc="나의 눈덩이를 아무도 고르지 않은 눈덩이로 바꿉니다",
+        desc="사용시 나의 눈덩이를\n아무도 고르지 않은\n눈덩이로 바꿉니다",
         up_name="교체 강화",
         up="교체된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
     "fishbread": dict(
@@ -161,15 +161,15 @@ ABILITIES = {
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
-        desc="이번 눈덩이의 치명타 확률이 {v}% 증가합니다",
+        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가합니다",
         up_name="집중 사격 강화",
-        up="집중 사격의 치명타 확률 증가량이 {a}%→{b}%로 증가합니다"),
+        up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "bless": dict(
         name="눈의 축복", icon="✨", kind="shuffle", cd=4,
         eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
-        desc="모든 눈덩이들의 효과가 {v}% 증가합니다",
+        desc="사용시 모든 눈덩이들의\n효과가 {v}% 증가합니다",
         up_name="눈의 축복 강화",
-        up="눈의 축복의 강화 효과가 {a}%→{b}%로 증가합니다"),
+        up="눈의 축복의 강화 효과가\n{a}%→{b}%로 증가합니다"),
     "freeze": dict(
         name="빙결", icon="🧊", kind="pre", cd=5,
         eff=lambda lv: 50 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 50 → 100
@@ -258,7 +258,8 @@ def is_maxed(k):
     return lv > 0 and eff(k, lv + 1) == eff(k, lv)
 
 
-KIND_LABEL = {"passive": "상시", "shuffle": "섞기 전", "pre": "고르기 전", "post": "던지기 전"}
+# 화면 표시용: 상시 능력은 [상시], 나머지(섞기 전·고르기 전·던지기 전)는 모두 [사용 능력]
+KIND_LABEL = {"passive": "상시", "shuffle": "사용 능력", "pre": "사용 능력", "post": "사용 능력"}
 USE_KIND_MAX = 3        # 사용 능력(섞기 전 / 고르기 전 / 던지기 전)은 종류별 최대 3가지까지 보유
 
 # 능력 등장 중요도 (등장 확률 = 중요도 / 후보 전체 중요도 합)
