@@ -166,10 +166,10 @@ ABILITIES = {
         up="눈의 축복의 강화 효과가 {a}%→{b}%로 증가합니다"),
     "merge": dict(
         name="눈덩이 결합", icon="🔗", kind="shuffle", cd=2,
-        eff=lambda lv: lv - 1,                        # 결합된 눈덩이 추가 피해
+        eff=lambda lv: 50 * (lv - 1),                 # 결합된 눈덩이 피해 증가율(%): 0 → 50 → 100 ...
         desc="사용시 두 눈덩이를 하나의 눈덩이로 합치고 새 눈덩이를 뽑습니다",
         up_name="눈덩이 결합 강화",
-        up="결합된 눈덩이의 추가 피해가 +{a}→+{b}{ro} 증가합니다"),
+        up="결합된 눈덩이의 피해 증가량이 +{a}%→+{b}%로 증가합니다"),
 }
 
 
@@ -208,7 +208,8 @@ def desc_of(k, lv=None):
         return a["desc"] + (f" ({p}% 확률로 다른 하나의 눈덩이 정보도 알려줍니다)" if p else "")
     if k in BONUS_LABEL:
         p = eff(k, lv)
-        return a["desc"] + (f" ({BONUS_LABEL[k]} +{p})" if p else "")
+        unit = "%" if k == "merge" else ""
+        return a["desc"] + (f" ({BONUS_LABEL[k]} +{p}{unit})" if p else "")
     if k == "ambi":
         return a["desc"]
     return a["desc"].format(v=eff(k, lv))
@@ -221,7 +222,7 @@ def up_desc_of(k):
     if k == "radar" and a_ == 0:
         return f"감지 레이더 사용시 {b_}% 확률로 다른 하나의 눈덩이의 정보도 알려줍니다"
     if k in BONUS_LABEL and a_ == 0:
-        return f"{BONUS_LABEL[k]} +{b_}"
+        return f"{BONUS_LABEL[k]} +{b_}{'%' if k == 'merge' else ''}"
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
 
 
@@ -990,7 +991,9 @@ if s.phase == "show":
                     if len(s.sel) == 2:
                         a_, b_ = (s.balls[j] for j in s.sel)
                         kinds = (a_["t"], b_["t"])
-                        merged = {"v": a_["v"] + b_["v"] + eff("merge"),
+                        # 두 눈덩이 피해의 합 x (1 + 증가율), 소수점은 반올림
+                        total_v = (a_["v"] + b_["v"]) * (100 + eff("merge")) / 100
+                        merged = {"v": int(total_v + 0.5),
                                   "t": "giant" if "giant" in kinds
                                   else "ice" if "ice" in kinds else "snow"}
                         first = min(s.sel)
