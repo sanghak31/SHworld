@@ -361,6 +361,7 @@ def use_ability(idx):
 
 
 POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
+DEATH_TIME = 1.4        # 사망 모션(해골) 길이(초)
 
 
 def add_pop(icon):
@@ -985,12 +986,19 @@ SCENE_CSS = """
                       60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
 @keyframes sc-hop { 50% { transform: translateY(-34px); } }
 @keyframes sc-heal { 50% { box-shadow: 0 0 0 12px rgba(67,160,71,0.35); } }
+.sc .skull { position: absolute; top: 42px; font-size: 38px; line-height: 1; opacity: 0; z-index: 3;
+             transform: translateX(-50%); animation: sc-skull 1.4s ease-out forwards; pointer-events: none;
+             }
+.sc .skull.sk-me { left: calc(8% + 37px); } .sc .skull.sk-op { left: calc(92% - 37px); }
+@keyframes sc-skull { 0% { opacity: 1; transform: translateX(-50%) scale(0.6); }
+                      25% { opacity: 1; transform: translateX(-50%) translateY(-6px) scale(1.1); }
+                      100% { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(2.4); } }
 .sc .pop { position: absolute; left: 50%; top: 50%; font-size: 39px; line-height: 1; opacity: 0;
            transform: translate(-50%, -50%); animation: sc-pop 1s ease-out forwards; pointer-events: none; }
 @keyframes sc-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
                     25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
                     100% { opacity: 0; transform: translate(-50%, -50%) scale(2.6); } }
-@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop, .sc .flake { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop, .sc .flake, .sc .skull { display: none; } }
 </style>
 """
 
@@ -1001,7 +1009,8 @@ def draw_scene(fx=None, ball="snow"):
     zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
     me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal"}.get(fx, "")
     op_cls = {"me": "hit", "reflect": "hit", "zap": "zap"}.get(fx, "")
-    frozen = any(s.abilities[i] == "freeze" for i in s.active)   # 빙결이 켜져 있는 동안
+    frozen = (s.phase in ("show", "pick", "throw")
+              and any(s.abilities[i] == "freeze" for i in s.active))   # 빙결이 켜져 있는 동안
     if frozen:
         op_cls += " frozen"
     # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
@@ -1021,6 +1030,11 @@ def draw_scene(fx=None, ball="snow"):
     for icon, t0 in s.fx_icons:
         balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
     ice = '<span class="ice"></span>' if frozen else ""
+    # 사망 모션: 죽은 쪽 위에 해골이 떠서 커지며 사라짐 (화면이 다시 그려져도 이어서 재생)
+    death = s.get("death")
+    if death and now - death[1] < DEATH_TIME:
+        balls += (f'<div class="skull sk-{death[0]}" style="animation-delay: -{now - death[1]:.2f}s">'
+                  '💀</div>')
     # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
     stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
     # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
@@ -1134,8 +1148,10 @@ def run_queue(head, default):
             if st_["do"] == "end":
                 end_round()
             elif st_["do"] == "clear":
+                s.death = ("op", time.time())     # 사망 모션: 상대 위에 해골
                 clear_level()
             else:
+                s.death = ("me", time.time())     # 사망 모션: 내 위에 해골
                 s.phase = "lose"
             st.rerun()
         s.my_delta += st_["my"]
@@ -1264,8 +1280,7 @@ def resolve_throw():
 
 
 draw_hp()
-if s.phase in ("show", "pick", "throw"):
-    draw_scene()
+draw_scene()                              # 게임을 시작한 뒤에는 능력 선택·무한모드·패배 화면에서도 계속
 st.divider()
 
 # 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
