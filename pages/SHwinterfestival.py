@@ -465,10 +465,10 @@ TITLE_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
 .tt-hero { text-align: center; padding: 8px 0 4px; word-break: keep-all; }
-.tt-eyebrow { font-size: 1rem; font-weight: 700; letter-spacing: 0.18em; color: #1565C0; }
+.tt-eyebrow { font-size: 1rem; font-weight: 700; letter-spacing: 0.18em; color: #12263F; }
 .tt-title { font-family: 'Black Han Sans', sans-serif; font-size: 5.2rem; line-height: 1.1;
             color: #12263F; margin: 4px 0; }
-.tt-tag { font-size: 1.6rem; font-weight: 800; color: #12263F; }
+.tt-tag { font-size: 1.6rem; font-weight: 800; color: #1565C0; }
 .tt-balls { display: flex; justify-content: center; align-items: flex-end; gap: 22px; margin: 28px 0 34px; }
 .tt-ball { width: 150px; height: 165px; box-sizing: border-box; border-radius: 18px; border: 6px solid;
            background: #fff; display: flex; flex-direction: column; align-items: center;
