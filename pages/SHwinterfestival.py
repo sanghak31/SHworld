@@ -357,6 +357,7 @@ def reset_game():
 def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
     s.cd[idx] = cd_of(s.abilities[idx]) + 1
+    s.fx_icon = ABILITIES[s.abilities[idx]]["icon"]   # 장면 가운데에 능력 이모티콘 이펙트
 
 
 def cancel_mode():
@@ -958,7 +959,12 @@ SCENE_CSS = """
                       60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
 @keyframes sc-hop { 50% { transform: translateY(-34px); } }
 @keyframes sc-heal { 50% { box-shadow: 0 0 0 12px rgba(67,160,71,0.35); } }
-@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball { display: none; } }
+.sc .pop { position: absolute; left: 50%; top: 50%; font-size: 52px; line-height: 1; opacity: 0;
+           transform: translate(-50%, -50%); animation: sc-pop 1s ease-out forwards; pointer-events: none; }
+@keyframes sc-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
+                    25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+                    100% { opacity: 0; transform: translate(-50%, -50%) scale(2.6); } }
+@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop { display: none; } }
 </style>
 """
 
@@ -977,6 +983,11 @@ def draw_scene(fx=None):
     }.get(fx, "")
     if fx == "reflect":
         op_cls = "hit late"
+    # 방금 사용한 능력이 있으면 가운데에 이모티콘이 커지며 사라지는 이펙트 (한 번만)
+    icon = s.get("fx_icon")
+    if icon:
+        s.fx_icon = None
+        balls += f'<div class="pop">{icon}</div>'
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
         f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">'
