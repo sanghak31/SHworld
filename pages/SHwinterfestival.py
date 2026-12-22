@@ -119,7 +119,7 @@ ABILITIES = {
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="눈덩이를 하나 고르고,\n그 눈덩이를 상대가 고르면\n상대가 {v} 피해를 입습니다",
+        desc="사용시 눈덩이를 고르고\n그 눈덩이를 상대가 고르면\n상대가 {v} 피해를 입습니다",
         up_name="가시 함정 강화",
         up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
     "stamina": dict(
@@ -179,7 +179,7 @@ ABILITIES = {
     "frost": dict(
         name="동결", icon="💠", kind="shuffle", cd=4,
         eff=lambda lv: 150 * lv,                      # 선택한 눈덩이 피해 증가율(%): 150 → 300 → 450
-        desc="선택한 눈덩이의 피해를\n{v}% 증가시킵니다",
+        desc="사용시 선택한 눈덩이 하나의\n피해를 {v}% 증가시킵니다",
         up_name="동결 강화",
         up="동결의 피해 증가량이\n{a}%→{b}%로 증가합니다"),
     "merge": dict(
