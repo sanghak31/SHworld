@@ -959,6 +959,10 @@ SCENE_CSS = """
 .sc .to-op { animation: sc-to-op 0.5s linear forwards; }
 .sc .to-me { animation: sc-to-me 0.5s linear forwards; }
 .sc .ball i { animation: sc-arc 0.5s ease-in-out; }
+/* 던지는 눈덩이 모양: 얼음은 하늘색, 거대는 큰 원 (작은 원 = 지금 눈덩이 크기 26px) */
+.sc .ball.ice i, .sc .ball.giant_ice i { background: #B3E5FC; border-color: #4FC3F7; }
+.sc .ball.giant, .sc .ball.giant_ice { top: 43px; width: 44px; height: 44px; }
+.sc .ball.giant i, .sc .ball.giant_ice i { width: 44px; height: 44px; border-width: 4px; }
 .sc .late, .sc .late i { animation-delay: 0.5s; }
 .sc .op.hit { animation: sc-shake 0.4s 0.45s; }
 .sc .me.hit { animation: sc-shake 0.4s 0.45s; }
@@ -986,17 +990,19 @@ SCENE_CSS = """
 """
 
 
-def draw_scene(fx=None):
+def draw_scene(fx=None, ball="snow"):
     """나(빨강) vs 상대(파랑) 눈싸움 장면. fx: 이번에 보여줄 동작
     me: 내가 던져 맞힘 / opp: 상대가 던져 맞음 / dodge: 상대 눈덩이 피함 / reflect: 반사
     zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
     me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal"}.get(fx, "")
     op_cls = {"me": "hit", "reflect": "hit", "zap": "zap"}.get(fx, "")
+    # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
+    b = ball or "snow"
     balls = {
-        "me": '<div class="ball to-op"><i></i></div>',
-        "opp": '<div class="ball to-me"><i></i></div>',
-        "dodge": '<div class="ball to-me"><i></i></div>',
-        "reflect": '<div class="ball to-me"><i></i></div><div class="ball to-op late"><i></i></div>',
+        "me": f'<div class="ball {b} to-op"><i></i></div>',
+        "opp": f'<div class="ball {b} to-me"><i></i></div>',
+        "dodge": f'<div class="ball {b} to-me"><i></i></div>',
+        "reflect": f'<div class="ball {b} to-me"><i></i></div><div class="ball {b} to-op late"><i></i></div>',
     }.get(fx, "")
     if fx == "reflect":
         op_cls = "hit late"
@@ -1068,13 +1074,14 @@ class Plan:
         self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
         self.steps = []
 
-    def step(self, msg, my=0, opp=0, pause=0.4, fx=None):
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow"):
         ch = {}
         for who, n in (("my", my), ("opp", opp)):
             new = min(max(self.hp[who] + n, 0), max_of(who))
             ch[who] = new - self.hp[who]
             self.hp[who] = new
-        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx})
+        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
+                           "ball": ball})
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -1127,7 +1134,7 @@ def run_queue(head, default):
         head.subheader(st_["msg"])
         fx = st_.get("fx")
         if fx:
-            draw_scene(fx)                    # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
+            draw_scene(fx, st_.get("ball"))   # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
             time.sleep({"me": 0.5, "opp": 0.5, "dodge": 0.5, "reflect": 1.0}.get(fx, 0.25))
         else:
             time.sleep(0.25)
@@ -1216,7 +1223,9 @@ def resolve_throw():
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
             msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
-        p.step(msg, opp=-total, fx="me")
+        order = ["snow", "ice", "giant", "giant_ice"]      # 2개 던지면 더 큰 쪽 모양으로
+        my_t = max((s.balls[i]["t"] for i in s.my_idxs), key=order.index)
+        p.step(msg, opp=-total, fx="me", ball=my_t)
         if p.dead("opp"):
             p.do("clear")
             return p.steps
@@ -1226,17 +1235,17 @@ def resolve_throw():
     if c["ai_attack"] and c["reflect"]:
         # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
         n = storm_val(ai_b["v"]) + eff("reflect")
-        p.step(f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}", opp=-n, fx="reflect")
+        p.step(f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}", opp=-n, fx="reflect", ball=ai_b["t"])
         if p.dead("opp"):
             p.do("clear")
             return p.steps
     elif c["ai_attack"]:
         if random.random() < c["dodge_p"]:
-            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge")
+            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
         else:
             n = c["ai_final"]
             p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
-                   my=-n, pause=0.8 if n == 0 else 0.4, fx="opp")
+                   my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"])
             if p.dead("my"):
                 p.do("lose")
                 return p.steps
