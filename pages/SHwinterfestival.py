@@ -107,7 +107,7 @@ ABILITIES = {
     "ambi": dict(
         name="양손잡이", icon="🙌", kind="pre", cd=7,
         eff=lambda lv: max(7 - (lv - 1), 1),          # 쿨타임
-        desc="사용시 눈덩이를 2개 골라 던집니다",
+        desc="사용시 눈덩이를\n2개 골라 던집니다",
         up_name="양손잡이 강화",
         up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
     "trap": dict(
@@ -145,7 +145,7 @@ ABILITIES = {
     "fishbread": dict(
         name="붕어빵", icon="🐟", kind="post", cd=5,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="즉시 체력을 {v} 회복합니다",
+        desc="사용시 즉시 체력을 {v} 회복합니다",
         up_name="붕어빵 강화",
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "precision": dict(
