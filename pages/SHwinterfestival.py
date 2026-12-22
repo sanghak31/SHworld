@@ -230,7 +230,8 @@ def desc_of(k, lv=None):
     if k in BONUS_LABEL:
         p = eff(k, lv)
         unit = "%" if k == "merge" else ""
-        label = "눈덩이의 피해" if k == "merge" else BONUS_LABEL[k]   # 결합 설명은 짧게
+        # 설명 끝의 추가 피해 표시는 짧게 (강화 카드 문구는 BONUS_LABEL 그대로)
+        label = {"merge": "눈덩이의 피해", "reflect": "눈덩이의 피해량"}.get(k, BONUS_LABEL[k])
         return a["desc"] + (f"\n({label} +{p}{unit})" if p else "")
     if k == "ambi":
         p = eff(k, lv)
@@ -1216,9 +1217,6 @@ elif s.phase == "pick":
                 s.queue += p.steps
                 s.phase = "throw"
                 return
-        if any(s.abilities[j] == "freeze" for j in s.active):
-            p.step("🧊 빙결! 상대는 이번 턴에 눈덩이를 고르지 못해요"
-                   + (f" (받는 피해 +{eff('freeze')}%)" if eff("freeze") else ""), pause=0.8)
         # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < s.my_max else 0
         if regen:
