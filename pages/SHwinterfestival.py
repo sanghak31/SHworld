@@ -157,7 +157,7 @@ ABILITIES = {
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
-        desc="치명타 확률 {v}% 증가합니다\n100%를 넘은 확률은\n치명타 피해 증가로 전환됩니다"),
+        desc="치명타 확률 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
