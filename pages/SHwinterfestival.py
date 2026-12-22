@@ -157,7 +157,7 @@ ABILITIES = {
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
-        desc="치명타 확률 {v}% 증가합니다. 100%를 넘은 확률은 치명타 피해 20% 증가로 전환됩니다"),
+        desc="치명타 확률 {v}% 증가합니다\n100%를 넘은 확률은\n치명타 피해 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
@@ -187,7 +187,7 @@ ABILITIES = {
         eff=lambda lv: 50 * (lv - 1),                 # 결합된 눈덩이 피해 증가율(%): 0 → 50 → 100 ...
         desc="사용시 두 눈덩이를\n하나의 눈덩이로 합치고\n새 눈덩이를 뽑습니다",
         up_name="눈덩이 결합 강화",
-        up="결합된 눈덩이의 피해 증가량이 +{a}%→+{b}%로 증가합니다"),
+        up="결합된 눈덩이의\n피해 증가량이 +{a}%→+{b}%로\n증가합니다"),
 }
 
 
@@ -230,7 +230,7 @@ def desc_of(k, lv=None):
     if k in BONUS_LABEL:
         p = eff(k, lv)
         unit = "%" if k == "merge" else ""
-        return a["desc"] + (f" ({BONUS_LABEL[k]} +{p}{unit})" if p else "")
+        return a["desc"] + (f"\n({BONUS_LABEL[k]} +{p}{unit})" if p else "")
     if k == "ambi":
         p = eff(k, lv)
         return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
@@ -1187,7 +1187,8 @@ elif s.phase == "pick":
     head_ph.subheader(s.head_msg or HEAD_DEFAULT)
     st.markdown(
         "<style>.st-key-ballrow button {height: 150px; font-size: 1.4rem; "
-        "font-weight: 700; border-radius: 14px;}</style>",
+        "font-weight: 700; border-radius: 14px;} "
+        ".st-key-ballrow button p {font-size: 1.4rem; font-weight: 700; line-height: 1.5;}</style>",
         unsafe_allow_html=True,
     )
 
@@ -1227,15 +1228,11 @@ elif s.phase == "pick":
     def label_of(i):
         label = f"❄️ 눈덩이 {i + 1}"
         if i in s.detected:
+            # 감지 레이더로 조사한 눈덩이: 종류와 피해를 두 줄로
             b = s.balls[i]
-            if b["t"] == "ice":
-                label += f" · 얼음덩이 피해 {b['v']}"
-            elif b["t"] == "giant":
-                label += f" · 거대 눈덩이 피해 {b['v']}"
-            elif b["t"] == "giant_ice":
-                label += f" · 거대 얼음덩이 피해 {b['v']}"
-            else:
-                label += f" · 피해 {b['v']}"
+            kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
+                    "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
+            label = f"{kind}  \n피해 {b['v']}"
         if i in s.sel:
             label += " ✅"
         if i == s.trap_idx:
