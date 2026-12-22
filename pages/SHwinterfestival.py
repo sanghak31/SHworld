@@ -11,7 +11,8 @@ BASE_MY_HP = 20          # 내 기본 최대 HP
 
 # ---------------------------------------------------------------- 눈덩이 목록
 # 눈덩이 하나 = {"v": 수치, "t": 종류}
-#   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가): v = 피해
+#   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가)
+#      / "giant_ice"(거대 얼음덩이, 회피 불가): v = 피해
 # 종류별 피해 목록과 레벨별 중요도 일정
 #   일정: [(이 레벨부터, (각 피해의 중요도)), ...]  가장 최근에 시작된 칸을 사용
 #   첫 칸보다 낮은 레벨에서는 등장하지 않음. 등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
@@ -33,6 +34,9 @@ BALL_GROUPS = {
     "giant": ([26, 30, 34], [     # 거대 눈덩이 = 얼음덩이 피해 x 2
         (15, (5, 3, 2)),
         (30, (10, 8, 7)),
+    ]),
+    "giant_ice": ([52, 60, 68], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 2
+        (50, (5, 3, 2)),
     ]),
 }
 GIANT_MULT = 2              # 거대 눈덩이 피해 = 대응하는 얼음덩이 피해 x GIANT_MULT
@@ -61,6 +65,8 @@ def draw_ball():
         v += ice_bonus(s.level)
     elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
         v += ice_bonus(s.level) * GIANT_MULT
+    elif t == "giant_ice":                   # 거대 눈덩이의 2배
+        v += ice_bonus(s.level) * GIANT_MULT * 2
     return {"v": v, "t": t}
 
 
@@ -85,7 +91,7 @@ ABILITIES = {
     "rock": dict(
         name="짱돌 첨가", icon="🗿", kind="post", cd=4,
         eff=lambda lv: 5 * lv,
-        desc="사용시 다음 나의 눈덩이의 데미지가 {v} 증가합니다",
+        desc="사용시 다음 나의 눈덩이의\n데미지가 {v} 증가합니다",
         up_name="짱돌 강화",
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
@@ -133,7 +139,7 @@ ABILITIES = {
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
         eff=lambda lv: 5 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +5씩
-        desc="적의 눈덩이를 반사합니다",
+        desc="사용시 적의 눈덩이를\n반사합니다",
         up_name="반사 강화",
         up="반사된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
     "swap": dict(
@@ -145,7 +151,7 @@ ABILITIES = {
     "fishbread": dict(
         name="붕어빵", icon="🐟", kind="post", cd=5,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="사용시 즉시 체력을 {v} 회복합니다",
+        desc="사용시 체력을 {v} 회복합니다",
         up_name="붕어빵 강화",
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "precision": dict(
@@ -217,7 +223,7 @@ def desc_of(k, lv=None):
     a = ABILITIES[k]
     if k == "radar":
         p = eff(k, lv)
-        return a["desc"] + (f" ({p}% 확률로 다른 하나의 눈덩이 정보도 알려줍니다)" if p else "")
+        return a["desc"] + (f"\n({p}% 확률로 다른 하나의\n눈덩이 정보도 알려줍니다)" if p else "")
     if k == "freeze":
         p = eff(k, lv)
         return a["desc"] + (f"\n(상대가 받는 피해 +{p}%)" if p else "")
@@ -236,7 +242,7 @@ def up_desc_of(k):
     lv = lv_of(k)
     a_, b_ = eff(k, lv), eff(k, lv + 1)
     if k == "radar" and a_ == 0:
-        return f"감지 레이더 사용시 {b_}% 확률로 다른 하나의 눈덩이의 정보도 알려줍니다"
+        return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나\n눈덩이의 정보도 알려줍니다"
     if k == "ambi" and a_ == 0:
         return f"양손잡이 능력 사용 후\n눈덩이의 피해량 +{b_}% 증가"
     if k == "freeze" and a_ == 0:
@@ -599,7 +605,7 @@ with st.sidebar:
         line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k).replace(chr(10), ' ')}"
         if a["kind"] != "passive":
             line += f"  \n쿨타임 {cd_of(k)}라운드" + (
-                f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 사용 가능")
+                f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능")
         st.markdown(line)
 
 CARD_CSS = """
@@ -622,6 +628,7 @@ CARD_CSS = """
 /* 이번 라운드의 눈덩이: 얼음덩이는 하늘색, 거대 눈덩이는 보라색 테두리 */
 .sb-card.show.ice { border-color: #4fc3f7; } .sb-card.show.ice .tag { color: #039be5; }
 .sb-card.show.giant { border-color: #8e24aa; } .sb-card.show.giant .tag { color: #8e24aa; }
+.sb-card.show.giant_ice { border-color: #0D47A1; } .sb-card.show.giant_ice .tag { color: #0D47A1; }
 .sb-card.show.sel { border-color: #fb8c00; background: #fff3e0; }
 .ab-card {
     min-height: 250px; border-radius: 14px; border: 5px solid #b0bec5;
@@ -688,6 +695,8 @@ def ball_name(b, i):
         return "얼음덩이"
     if b["t"] == "giant":
         return "거대 눈덩이"
+    if b["t"] == "giant_ice":
+        return "거대 얼음덩이"
     return f"눈덩이 {i + 1}"
 
 
@@ -728,7 +737,7 @@ def offer_card(k):
 def use_card(k, state, cd_left):
     """state: 'active'(적용중) / 'ready'(사용 가능) / 'cool'(쿨타임 중) / 'off'(사용 불가)"""
     a = ABILITIES[k]
-    tag = {"active": "적용중 · 다시 누르면 취소", "ready": "사용 가능",
+    tag = {"active": "적용중 · 다시 누르면 취소", "ready": "클릭으로 사용 가능",
            "cool": f"남은 쿨타임 : {cd_left}", "off": "사용 불가"}[state]
     return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
@@ -960,7 +969,7 @@ def compute_throw():
 
     agile_p = eff("agile") / 100
     roll_p = eff("roll") / 100 if "roll" in act else 0
-    c["ai_giant"] = ai_attack and ai_b["t"] == "giant"
+    c["ai_giant"] = ai_attack and ai_b["t"] in ("giant", "giant_ice")   # 회피 불가
     # 거대 눈덩이는 회피 불가
     c["dodge_p"] = 0 if c["ai_giant"] else 1 - (1 - agile_p) * (1 - roll_p)
     return c
@@ -1120,8 +1129,10 @@ if s.phase == "show":
                     s.queue += p.steps
                 elif s.mode == "frost":
                     # 동결: 고른 눈덩이 피해 x (1 + 증가율), 소수점은 반올림
+                    # 눈덩이·얼음덩이 → 얼음덩이, 거대 눈덩이·거대 얼음덩이 → 거대 얼음덩이
                     b = s.balls[i]
-                    s.balls[i] = {"v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": b["t"]}
+                    t = "giant_ice" if b["t"] in ("giant", "giant_ice") else "ice"
+                    s.balls[i] = {"v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t}
                     use_ability(s.mode_idx)
                     cancel_mode()
                 else:
@@ -1132,7 +1143,8 @@ if s.phase == "show":
                         # 두 눈덩이 피해의 합 x (1 + 증가율), 소수점은 반올림
                         total_v = (a_["v"] + b_["v"]) * (100 + eff("merge")) / 100
                         merged = {"v": int(total_v + 0.5),
-                                  "t": "giant" if "giant" in kinds
+                                  "t": "giant_ice" if "giant_ice" in kinds
+                                  else "giant" if "giant" in kinds
                                   else "ice" if "ice" in kinds else "snow"}
                         first = min(s.sel)
                         rest = [x for j, x in enumerate(s.balls) if j not in s.sel]
@@ -1219,6 +1231,8 @@ elif s.phase == "pick":
                 label += f" · 얼음덩이 피해 {b['v']}"
             elif b["t"] == "giant":
                 label += f" · 거대 눈덩이 피해 {b['v']}"
+            elif b["t"] == "giant_ice":
+                label += f" · 거대 얼음덩이 피해 {b['v']}"
             else:
                 label += f" · 피해 {b['v']}"
         if i in s.sel:
