@@ -106,10 +106,10 @@ ABILITIES = {
         up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
     "ambi": dict(
         name="양손잡이", icon="🙌", kind="pre", cd=7,
-        eff=lambda lv: max(7 - (lv - 1), 1),          # 쿨타임
+        eff=lambda lv: 20 * (lv - 1),                 # 사용한 턴 내 눈덩이 피해 증가율(%): 0 → 20 → 40
         desc="사용시 눈덩이를\n2개 골라 던집니다",
         up_name="양손잡이 강화",
-        up="양손잡이의 쿨타임이 {a}→{b}{ro} 감소합니다"),
+        up="양손잡이의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
@@ -164,6 +164,18 @@ ABILITIES = {
         desc="모든 눈덩이들의 효과가 {v}% 증가합니다",
         up_name="눈의 축복 강화",
         up="눈의 축복의 강화 효과가 {a}%→{b}%로 증가합니다"),
+    "freeze": dict(
+        name="빙결", icon="🧊", kind="pre", cd=5,
+        eff=lambda lv: 50 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 50 → 100
+        desc="사용시 상대방이 이번 턴에\n눈덩이를 고르지 않습니다",
+        up_name="빙결 강화",
+        up="빙결의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
+    "frost": dict(
+        name="동결", icon="💠", kind="shuffle", cd=4,
+        eff=lambda lv: 150 * lv,                      # 선택한 눈덩이 피해 증가율(%): 150 → 300 → 450
+        desc="선택한 눈덩이의 피해를\n{v}% 증가시킵니다",
+        up_name="동결 강화",
+        up="동결의 피해 증가량이\n{a}%→{b}%로 증가합니다"),
     "merge": dict(
         name="눈덩이 결합", icon="🔗", kind="shuffle", cd=2,
         eff=lambda lv: 50 * (lv - 1),                 # 결합된 눈덩이 피해 증가율(%): 0 → 50 → 100 ...
@@ -195,8 +207,8 @@ def eff(k, lv=None):
 
 
 def cd_of(k):
-    """쿨타임 (양손잡이는 강화할수록 줄어듦). 아직 없는 능력은 처음 얻었을 때 기준"""
-    return eff(k, max(lv_of(k), 1)) if k == "ambi" else ABILITIES[k]["cd"]
+    """쿨타임"""
+    return ABILITIES[k]["cd"]
 
 
 def desc_of(k, lv=None):
@@ -206,12 +218,16 @@ def desc_of(k, lv=None):
     if k == "radar":
         p = eff(k, lv)
         return a["desc"] + (f" ({p}% 확률로 다른 하나의 눈덩이 정보도 알려줍니다)" if p else "")
+    if k == "freeze":
+        p = eff(k, lv)
+        return a["desc"] + (f"\n(상대가 받는 피해 +{p}%)" if p else "")
     if k in BONUS_LABEL:
         p = eff(k, lv)
         unit = "%" if k == "merge" else ""
         return a["desc"] + (f" ({BONUS_LABEL[k]} +{p}{unit})" if p else "")
     if k == "ambi":
-        return a["desc"]
+        p = eff(k, lv)
+        return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
     return a["desc"].format(v=eff(k, lv))
 
 
@@ -221,6 +237,10 @@ def up_desc_of(k):
     a_, b_ = eff(k, lv), eff(k, lv + 1)
     if k == "radar" and a_ == 0:
         return f"감지 레이더 사용시 {b_}% 확률로 다른 하나의 눈덩이의 정보도 알려줍니다"
+    if k == "ambi" and a_ == 0:
+        return f"양손잡이 능력 사용 후\n눈덩이의 피해량 +{b_}% 증가"
+    if k == "freeze" and a_ == 0:
+        return f"빙결 사용시 상대방이\n이번 턴에 받는 피해 +{b_}% 증가"
     if k in BONUS_LABEL and a_ == 0:
         return f"{BONUS_LABEL[k]} +{b_}{'%' if k == 'merge' else ''}"
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
@@ -298,6 +318,7 @@ def new_round():
     s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
     s.trap_idx = None                     # 가시 함정을 설치한 눈덩이 번호
     s.swap_from = None                    # 교체 전 내 눈덩이 번호 (교체 취소용)
+    s.ambi_used = False                   # 이번 턴에 양손잡이를 썼는지
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
 
@@ -446,6 +467,8 @@ NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "
 if "best" not in s:
     s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
     s.new_record = False
+if "ambi_used" not in s:
+    s.ambi_used = False
 if "turn" not in s:
     s.turn = 1                            # 하던 게임은 그대로 두고 턴 수만 새로 셈
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
@@ -902,6 +925,9 @@ def compute_throw():
         b = s.balls[i]
         # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
         plus = storm_val(b["v"]) - b["v"] + pebble + (rock if first else 0) + swap_bonus
+        # 양손잡이 강화: 사용한 턴 눈덩이 피해 증가 (지금 피해 기준으로 + 에 더해서 표시)
+        if s.ambi_used and eff("ambi"):
+            plus = int((b["v"] + plus) * (100 + eff("ambi")) / 100 + 0.5) - b["v"]
         first = False
         my_base.append(b["v"])
         my_final.append(b["v"] + plus)
@@ -913,6 +939,8 @@ def compute_throw():
     raw = eff("precision") + (eff("focus") if "focus" in act else 0)
     c["crit_p"] = min(raw, 100) / 100
     c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
+    # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
+    c["freeze_mult"] = (100 + eff("freeze")) / 100 if "freeze" in act else 1
 
     ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
     ai_attack = ai_b is not None
@@ -944,10 +972,14 @@ def resolve_throw():
     p = Plan()
     if c["my_final"]:
         total = c["total"]
-        if random.random() < c["crit_p"]:                    # 치명타: 2배 (+ 초과 확률만큼)
-            m = c["crit_mult"]
-            total = int(total * m + 0.5)                     # 소수점은 반올림
-            msg = f"나의 눈덩이! 치명타 {m:g}배 피해! 총 피해 {total}"
+        crit = random.random() < c["crit_p"]                 # 치명타: 2배 (+ 초과 확률만큼)
+        fz = c["freeze_mult"] > 1                            # 빙결 강화: 받는 피해 증가
+        if crit or fz:
+            # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
+            m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
+            total = int(total * m + 0.5)
+            label = "빙결 & 치명타!" if crit and fz else "빙결!" if fz else "치명타!"
+            msg = f"나의 눈덩이! {label} {m:g}배 피해! 총 피해 {total}"
         else:
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
@@ -1057,6 +1089,8 @@ if s.phase == "show":
         st.info("🔥 없앨 눈덩이를 하나 선택하세요.")
     elif s.mode == "merge":
         st.info(f"🔗 합칠 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
+    elif s.mode == "frost":
+        st.info(f"💠 피해를 {eff('frost')}% 늘릴 눈덩이를 하나 선택하세요.")
 
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
@@ -1069,6 +1103,8 @@ if s.phase == "show":
                 can = True
             elif s.mode == "merge":
                 can = i not in s.sel
+            elif s.mode == "frost":
+                can = True
             else:
                 can = False
             if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
@@ -1082,6 +1118,12 @@ if s.phase == "show":
                     if p.dead("opp"):
                         p.do("clear")
                     s.queue += p.steps
+                elif s.mode == "frost":
+                    # 동결: 고른 눈덩이 피해 x (1 + 증가율), 소수점은 반올림
+                    b = s.balls[i]
+                    s.balls[i] = {"v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": b["t"]}
+                    use_ability(s.mode_idx)
+                    cancel_mode()
                 else:
                     s.sel.append(i)
                     if len(s.sel) == 2:
@@ -1120,7 +1162,7 @@ if s.phase == "show":
             else:
                 s.mode_idx = clicked
                 s.sel = []
-                s.mode = s.abilities[clicked]        # "ignite" / "merge"
+                s.mode = s.abilities[clicked]        # "ignite" / "merge" / "frost"
             st.rerun()
 
 
@@ -1159,6 +1201,9 @@ elif s.phase == "pick":
                 s.queue += p.steps
                 s.phase = "throw"
                 return
+        if any(s.abilities[j] == "freeze" for j in s.active):
+            p.step("🧊 빙결! 상대는 이번 턴에 눈덩이를 고르지 못해요"
+                   + (f" (받는 피해 +{eff('freeze')}%)" if eff("freeze") else ""), pause=0.8)
         # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < s.my_max else 0
         if regen:
@@ -1212,11 +1257,13 @@ elif s.phase == "pick":
                         if len(s.sel) < 2:
                             st.rerun()
                         use_ability(s.mode_idx)
+                        s.ambi_used = True            # 양손잡이 강화 피해 증가용
                         s.my_idxs = list(s.sel)
                     else:
                         s.my_idxs = [i]
                     rest = [j for j in range(n_balls) if j not in s.my_idxs]
-                    s.ai_idx = random.choice(rest) if rest else None
+                    frozen = any(s.abilities[j] == "freeze" for j in s.active)
+                    s.ai_idx = random.choice(rest) if rest and not frozen else None   # 빙결: 상대는 안 고름
                     cancel_mode()
                     go_throw()
                 st.rerun()
@@ -1228,10 +1275,13 @@ elif s.phase == "pick":
         blocked = {i for i in pre
                    if (s.abilities[i] == "radar" and len(s.detected) == n_balls)
                    or (s.abilities[i] == "trap" and s.trap_idx is not None)
+                   or (s.abilities[i] == "trap" and any(s.abilities[j] == "freeze" for j in s.active))
                    or (s.abilities[i] == "ambi" and n_balls < 3)}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
-            if clicked == s.mode_idx:                 # 취소
+            if s.abilities[clicked] == "freeze":
+                toggle_post(clicked)                  # 빙결: 바로 켜기/끄기 (끄면 쿨타임 되돌림)
+            elif clicked == s.mode_idx:               # 취소
                 cancel_mode()
             else:
                 k = s.abilities[clicked]
