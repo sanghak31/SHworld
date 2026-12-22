@@ -275,8 +275,9 @@ def opp_max_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
     hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
-    # 레벨 20, 40, 60 ...마다 2배씩 (20~39: x2, 40~59: x4, 60~79: x8 ...)
-    hp *= 2 ** (level // 20)
+    # 레벨 20, 30, 40 ...마다 2배씩 (20~29: x2, 30~39: x4, 40~49: x8 ...)
+    if level >= 20:
+        hp *= 2 ** (level // 10 - 1)
     return hp
 
 
