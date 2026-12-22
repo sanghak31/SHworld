@@ -875,17 +875,24 @@ class Plan:
         return self.hp[who] <= 0
 
 
+BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 번에 반영 (큰 피해를 빨리)
+BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
+
+
 def animate():
-    """체력 변화량을 현재 HP에 1씩 반영. 변화량이 클수록 빠르게 (항상 약 DRAIN_TIME초에 끝남)"""
+    """체력 변화량을 현재 HP에 반영. 변화량이 클수록 빠르게.
+    100 미만: 1씩 (약 DRAIN_TIME초), 100 이상: 여러 칸씩 BIG_DRAIN_FRAMES번에 (화면을 덜 그려서 더 빠름)"""
     big = max(abs(s.my_delta), abs(s.opp_delta))
     if big == 0:
         return
-    interval = DRAIN_TIME / big
+    frames = big if big < BIG_DRAIN else BIG_DRAIN_FRAMES
+    chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
+    interval = DRAIN_TIME / frames
     while s.my_delta or s.opp_delta:
         for who in ("my", "opp"):
             d = s[f"{who}_delta"]
             if d:
-                step = 1 if d > 0 else -1
+                step = min(abs(d), chunk[who]) * (1 if d > 0 else -1)
                 s[f"{who}_hp"] += step
                 s[f"{who}_delta"] -= step
         draw_hp()
