@@ -239,9 +239,9 @@ def desc_of(k, lv=None):
     return a["desc"].format(v=eff(k, lv))
 
 
-def up_desc_of(k):
-    """이미 가진 능력을 다시 얻을 때(강화) 설명"""
-    lv = lv_of(k)
+def up_desc_of(k, lv=None):
+    """이미 가진 능력을 다시 얻을 때(강화) 설명. lv: 지금 단계 (없으면 보유 단계)"""
+    lv = lv_of(k) if lv is None else lv
     a_, b_ = eff(k, lv), eff(k, lv + 1)
     if k == "radar" and a_ == 0:
         return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나\n눈덩이의 정보도 알려줍니다"
@@ -572,10 +572,79 @@ def title_screen():
     st.caption("레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 10을 클리어하면 무한모드에 도전할 수 있어요.")
 
 
+# ---------------------------------------------------------------- 능력 도감
+DEX_CSS = """
+<style>
+.dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
+.dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
+.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; }
+.dx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px;
+           word-break: keep-all; }
+.dx-card { border-radius: 14px; border: 4px solid #b0bec5; background: #fff; padding: 16px 14px;
+           text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dx-card.passive { border-color: #43a047; } .dx-card.passive .tag { color: #2E7D32; }
+.dx-card.act { border-color: #fb8c00; } .dx-card.act .tag { color: #C25E00; }
+.dx-card.rnd { border-color: #fbc02d; background: #fffde7; } .dx-card.rnd .tag { color: #8D6E00; }
+.dx-card .icon { font-size: 2.2rem; line-height: 1.1; }
+.dx-card .name { font-size: 1.25rem; font-weight: 900; color: #12263F; }
+.dx-card .tag { font-size: 0.85rem; font-weight: 700; }
+.dx-card .desc { font-size: 0.95rem; font-weight: 600; color: #12263F; line-height: 1.5; }
+.dx-card .up { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; border-radius: 10px;
+               background: #F3E5F5; color: #4A148C; font-size: 0.85rem; font-weight: 600; line-height: 1.5; }
+.dx-card .up b { display: block; font-size: 0.8rem; color: #6A1B9A; }
+</style>
+"""
+
+
+def dex_card(k):
+    a = ABILITIES[k]
+    cls = "passive" if a["kind"] == "passive" else "act"
+    br = lambda t: t.replace("\n", "<br>")
+    if "up" in a:
+        up = f'<div class="up"><b>{a["up_name"]}</b>{br(up_desc_of(k, 1))}</div>'
+    else:
+        up = '<div class="up"><b>다시 얻으면</b>효과가 더해져요</div>'
+    return (f'<div class="dx-card {cls}"><div class="icon">{a["icon"]}</div>'
+            f'<div class="name">{a["name"]}</div><div class="tag">[{kind_tag(k)}]</div>'
+            f'<div class="desc">{br(desc_of(k, 1))}</div>{up}</div>')
+
+
+def dex_screen():
+    """모든 능력의 설명을 보여주는 도감"""
+    st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="dx-head">📖 능력 도감</div>'
+                '<div class="dx-sub">레벨을 클리어하면 이 중에서 능력을 하나 고를 수 있어요</div>',
+                unsafe_allow_html=True)
+    passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
+    use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
+    rnd = ('<div class="dx-card rnd"><div class="icon">🎲</div><div class="name">랜덤 훈련!</div>'
+           f'<div class="tag">[특별]</div><div class="desc">무작위 능력을<br>{RANDOM_COUNT}가지 얻습니다</div></div>')
+    st.markdown(
+        f'<div class="dx-sec">상시 능력 ({len(passive)})</div>'
+        f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
+        f'<div class="dx-sec">사용 능력 ({len(use)})</div>'
+        f'<div class="dx-grid">{"".join(dex_card(k) for k in use)}</div>'
+        f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>',
+        unsafe_allow_html=True,
+    )
+
+
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
-if s.screen == "title":
-    title_screen()
+if s.screen in ("title", "dex"):
+    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 능력 도감
+        if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
+                     disabled=s.screen == "title"):
+            s.screen = "title"
+            st.rerun()
+        if st.button("📖 능력 도감", key="side_dex", use_container_width=True,
+                     disabled=s.screen == "dex"):
+            s.screen = "dex"
+            st.rerun()
+    if s.screen == "title":
+        title_screen()
+    else:
+        dex_screen()
     st.stop()
 
 # ---------------------------------------------------------------- 화면 상단
