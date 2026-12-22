@@ -161,7 +161,7 @@ ABILITIES = {
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
-        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가합니다",
+        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가",
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "bless": dict(
@@ -230,7 +230,8 @@ def desc_of(k, lv=None):
     if k in BONUS_LABEL:
         p = eff(k, lv)
         unit = "%" if k == "merge" else ""
-        return a["desc"] + (f"\n({BONUS_LABEL[k]} +{p}{unit})" if p else "")
+        label = "눈덩이의 피해" if k == "merge" else BONUS_LABEL[k]   # 결합 설명은 짧게
+        return a["desc"] + (f"\n({label} +{p}{unit})" if p else "")
     if k == "ambi":
         p = eff(k, lv)
         return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
@@ -246,7 +247,7 @@ def up_desc_of(k):
     if k == "ambi" and a_ == 0:
         return f"양손잡이 능력 사용 후\n눈덩이의 피해량 +{b_}% 증가"
     if k == "freeze" and a_ == 0:
-        return f"빙결 사용시 상대방이\n이번 턴에 받는 피해 +{b_}% 증가"
+        return f"빙결 사용시 상대방이\n받는 피해 +{b_}% 증가"
     if k in BONUS_LABEL and a_ == 0:
         return f"{BONUS_LABEL[k]} +{b_}{'%' if k == 'merge' else ''}"
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
