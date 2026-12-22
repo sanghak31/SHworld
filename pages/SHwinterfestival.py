@@ -938,6 +938,14 @@ SCENE_CSS = """
 <style>
 .sc { position: relative; height: 150px; margin: 4px 0 6px; border-radius: 16px; overflow: hidden;
       background: linear-gradient(#EAF3FA, #EAF3FA 62%, #FFFFFF 62%); }
+.sc .flake { position: absolute; top: -10px; border-radius: 50%; background: #fff; z-index: 0;
+             box-shadow: 0 0 0 1px rgba(144,164,174,0.35); animation-timing-function: linear;
+             animation-iteration-count: infinite; }
+.sc .f0 { animation-name: sc-fall0; } .sc .f1 { animation-name: sc-fall1; } .sc .f2 { animation-name: sc-fall2; }
+@keyframes sc-fall0 { to { transform: translate(8px, 170px); } }
+@keyframes sc-fall1 { to { transform: translate(70px, 170px); } }
+@keyframes sc-fall2 { to { transform: translate(170px, 170px); } }
+.sc .who, .sc .ball, .sc .pop { z-index: 1; }
 .sc .who { position: absolute; top: 34px; width: 74px; height: 74px; border-radius: 50%;
            display: flex; align-items: center; justify-content: center; color: #fff;
            font-weight: 900; font-size: 1.05rem; box-shadow: 0 6px 0 rgba(18,38,63,0.12); }
@@ -971,7 +979,7 @@ SCENE_CSS = """
 @keyframes sc-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
                     25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
                     100% { opacity: 0; transform: translate(-50%, -50%) scale(2.6); } }
-@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop, .sc .flake { display: none; } }
 </style>
 """
 
@@ -996,9 +1004,21 @@ def draw_scene(fx=None):
     s.fx_icons = [p for p in s.get("fx_icons", []) if now - p[1] < POP_TIME]
     for icon, t0 in s.fx_icons:
         balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
+    # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
+    stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
+    count, speed = {0: (14, 1.0), 1: (30, 0.75), 2: (55, 0.5)}[stage]
+    rng = random.Random(7)                    # 같은 자리에 같은 눈 (화면이 다시 그려져도 이어서 내림)
+    flakes = ""
+    for _ in range(count):
+        size = rng.choice((3, 4, 4, 5, 6))
+        dur = rng.uniform(4.0, 7.0) * speed
+        delay = -((now + rng.uniform(0, 10)) % dur)    # 지금 시각 기준으로 이어서 재생
+        left = rng.uniform(-25 if stage else 0, 100)
+        flakes += (f'<i class="flake f{stage}" style="left:{left:.1f}%;width:{size}px;height:{size}px;'
+                   f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
-        f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">'
+        f'{SCENE_CSS}<div class="sc" data-n="{time.time()}">{flakes}'
         f'<div class="who me {me_cls}">나</div><div class="who op {op_cls}">상대</div>{balls}</div>',
         unsafe_allow_html=True,
     )
