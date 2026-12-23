@@ -716,7 +716,8 @@ SIDE_BOARD_CSS = """
 .lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 15rem; z-index: 50;
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
-    backdrop-filter: blur(4px); font-size: 0.9rem; }
+    backdrop-filter: blur(4px); font-size: 0.9rem;
+    max-height: calc(100vh - 7rem); overflow-y: auto; }
 .lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
 .lb-side table { width: 100%; border-collapse: collapse; }
 .lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
@@ -732,8 +733,8 @@ SIDE_BOARD_CSS = """
 """
 
 
-def side_board(top=10):
-    """게임 화면 오른쪽 빈 공간에 고정되는 작은 리더보드 (10위까지)"""
+def side_board(top=50):
+    """게임 화면 오른쪽 빈 공간에 고정되는 작은 리더보드 (50위까지, 길면 패널 안에서 스크롤)"""
     from html import escape
     try:
         rows = load_board(wait=False)         # 기다리지 않음: 게임이 멈추지 않게
@@ -753,7 +754,7 @@ def side_board(top=10):
         inner = f"<table>{body}</table>"
     else:
         inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
-    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드 TOP {top}</h4>{inner}</div>',
+    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드</h4>{inner}</div>',
                 unsafe_allow_html=True)
 
 
