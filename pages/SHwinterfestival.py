@@ -651,6 +651,48 @@ def show_board(mine=None, top=20):
     st.dataframe(table, hide_index=True, use_container_width=True)
 
 
+SIDE_BOARD_CSS = """
+<style>
+.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 15rem; z-index: 50;
+    padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
+    background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
+    backdrop-filter: blur(4px); font-size: 0.9rem; }
+.lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
+.lb-side table { width: 100%; border-collapse: collapse; }
+.lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
+.lb-side td { padding: 0.28rem 0.2rem; border-top: 1px solid rgba(128, 128, 128, 0.18) !important;
+    white-space: nowrap; }
+.lb-side td.r { width: 2.1rem; text-align: center; }
+.lb-side td.n { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; }
+.lb-side td.l { text-align: right; font-weight: 600; }
+.lb-side .empty { opacity: 0.7; font-size: 0.85rem; }
+/* 오른쪽 빈 공간이 충분한 넓은 화면에서만 보여줌 (게임 화면을 가리지 않게) */
+@media (max-width: 1499px) { .lb-side { display: none; } }
+</style>
+"""
+
+
+def side_board(top=10):
+    """게임 화면 오른쪽 빈 공간에 고정되는 작은 리더보드 (10위까지)"""
+    from html import escape
+    try:
+        rows = ranked(load_board())[:top]
+    except Exception:
+        return                                # 불러오지 못하면 조용히 생략 (게임 진행이 우선)
+    medal = {1: "🥇", 2: "🥈", 3: "🥉"}
+    if rows:
+        body = "".join(
+            f'<tr><td class="r">{medal.get(i, i)}</td>'
+            f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
+            f'<td class="l">Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+            for i, r in enumerate(rows, start=1))
+        inner = f"<table>{body}</table>"
+    else:
+        inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
+    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드 TOP {top}</h4>{inner}</div>',
+                unsafe_allow_html=True)
+
+
 def board_screen():
     st.markdown(TITLE_CSS, unsafe_allow_html=True)
     st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
@@ -863,6 +905,7 @@ st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else ""
 if s.get("gain_msg"):
     st.success(s.gain_msg)
     s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
+side_board()                                  # 오른쪽 빈 공간 리더보드
 
 with st.sidebar:
     if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
