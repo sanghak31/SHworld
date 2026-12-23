@@ -360,6 +360,7 @@ def reset_game():
     s.my_record = None                    # 방금 등록한 기록
     s.confirm_quit = False
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
+    s.giant_tip = None                    # 거대 눈덩이 첫 등장 안내를 보여준 턴 (레벨, 턴)
     start_level(1)
 
 
@@ -1593,6 +1594,13 @@ st.divider()
 if s.phase in ("show", "pick", "throw") and storm_stage():
     st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
                + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else ""), icon="🌨️")
+
+# 거대 눈덩이가 이번 판에서 처음 나온 턴에만: 피할 수 없다는 안내 (눈보라 알림과 같은 자리)
+if s.phase in ("show", "pick", "throw") and any(b["t"] in ("giant", "giant_ice") for b in s.balls):
+    if s.get("giant_tip") is None:
+        s.giant_tip = (s.level, s.turn)
+    if s.giant_tip == (s.level, s.turn):
+        st.warning("거대 눈덩이 등장! 거대 눈덩이는 피할 수 없어요", icon="⚠️")
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
 if s.phase == "victory":
