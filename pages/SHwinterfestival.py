@@ -358,6 +358,7 @@ def reset_game():
     s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
     s.my_record = None                    # 방금 등록한 기록
     s.confirm_quit = False
+    s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
     start_level(1)
 
 
@@ -496,6 +497,7 @@ if "best" not in s:
     s.new_record = False
 if "rec_step" not in s:
     s.rec_step, s.over_reason, s.my_record, s.confirm_quit = "ask", "lose", None, False
+    s.quit_cleared = None
 if "fx_icons" not in s:
     s.fx_icons = []
 if "ambi_used" not in s:
@@ -1486,8 +1488,11 @@ if s.phase == "victory":
         s.endless = True
         s.phase = "clear"                 # 평소처럼 능력을 하나 고른 뒤 레벨 11 시작
         st.rerun()
-    if c2.button("🔄 처음부터 다시", key="bigbtn_restart", use_container_width=True):
-        reset_game()
+    if c2.button("🏳️ 포기하기", key="bigbtn_restart", use_container_width=True):
+        s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+        s.over_reason = "quit"
+        s.quit_cleared = FINAL_LEVEL      # 레벨 10까지 모두 깬 상태에서 포기
+        s.phase = "lose"                  # 기록 등록 화면으로
         st.rerun()
     st.stop()
 
@@ -1520,7 +1525,8 @@ if s.phase == "clear":
     st.stop()
 
 if s.phase == "lose":
-    cleared = s.level - 1                 # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어
+    # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어 (무한모드 질문에서 포기했으면 레벨 10)
+    cleared = s.get("quit_cleared") or s.level - 1
     if s.get("over_reason") == "quit":
         st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
     else:
