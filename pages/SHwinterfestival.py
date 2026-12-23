@@ -583,6 +583,9 @@ def board_error(e):
     """구글 시트 오류를 원인과 해결 방법이 보이는 문장으로"""
     name = type(e).__name__
     detail = str(e).strip()
+    cause = e.__cause__ or e.__context__   # gspread는 403을 내용 없는 PermissionError로 감싸요
+    if cause is not None and str(cause).strip():
+        detail = (detail + " " + str(cause).strip()).strip()
     if name == "SpreadsheetNotFound":
         hint = ("시트를 찾지 못했어요. Secrets의 sheet_id가 시트 주소의 /d/ 와 /edit 사이 글자와 "
                 "똑같은지, 그 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요.")
@@ -592,7 +595,7 @@ def board_error(e):
     elif "not supported for this document" in detail:
         hint = ("이 파일은 엑셀(.xlsx) 파일이라 쓸 수 없어요. 구글 드라이브에서 '새로 만들기 → "
                 "Google 스프레드시트'로 만든 시트를 써 주세요.")
-    elif "PERMISSION_DENIED" in detail or "403" in detail:
+    elif name == "PermissionError" or "PERMISSION_DENIED" in detail or "403" in detail:
         hint = "권한이 없어요. 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요."
     elif name == "ModuleNotFoundError":
         hint = "gspread가 설치되지 않았어요. requirements.txt에 gspread>=6 줄이 있는지 확인해 주세요."
