@@ -298,7 +298,7 @@ def kind_tag(k):
     return label if a["kind"] == "passive" else f"{label} · 쿨타임 {cd_of(k)}라운드"
 
 
-FINAL_LEVEL = 10   # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
+FINAL_LEVEL = 5    # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
 OPP_HP = [8, 10, 14, 18, 24, 30, 36, 44, 52, 60]   # 레벨 1~10 상대 HP
 
 
@@ -843,7 +843,7 @@ def title_screen():
         '</div>',
         unsafe_allow_html=True,
     )
-    st.caption("레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 10을 클리어하면 무한모드에 도전할 수 있어요.")
+    st.caption(f"레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 {FINAL_LEVEL}를 클리어하면 무한모드에 도전할 수 있어요.")
 
 
 # ---------------------------------------------------------------- 능력 도감
@@ -1608,7 +1608,7 @@ if s.phase == "victory":
     if c2.button("🏳️ 포기하기", key="bigbtn_restart", use_container_width=True):
         s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
         s.over_reason = "quit"
-        s.quit_cleared = FINAL_LEVEL      # 레벨 10까지 모두 깬 상태에서 포기
+        s.quit_cleared = FINAL_LEVEL      # 마지막 레벨까지 모두 깬 상태에서 포기
         s.phase = "lose"                  # 기록 등록 화면으로
         st.rerun()
     st.stop()
@@ -1642,7 +1642,7 @@ if s.phase == "clear":
     st.stop()
 
 if s.phase == "lose":
-    # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어 (무한모드 질문에서 포기했으면 레벨 10)
+    # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어 (무한모드 질문에서 포기했으면 마지막 레벨)
     cleared = s.get("quit_cleared") or s.level - 1
     if s.get("over_reason") == "quit":
         st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
