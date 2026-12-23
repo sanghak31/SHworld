@@ -579,6 +579,30 @@ def clean_name(name):
     return name
 
 
+def board_error(e):
+    """구글 시트 오류를 원인과 해결 방법이 보이는 문장으로"""
+    name = type(e).__name__
+    detail = str(e).strip()
+    if name == "SpreadsheetNotFound":
+        hint = ("시트를 찾지 못했어요. Secrets의 sheet_id가 시트 주소의 /d/ 와 /edit 사이 글자와 "
+                "똑같은지, 그 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요.")
+    elif "has not been used" in detail or "SERVICE_DISABLED" in detail or "it is disabled" in detail:
+        hint = ("Google Sheets API가 꺼져 있어요. Google Cloud 콘솔에서 이 프로젝트의 "
+                "'Google Sheets API'를 '사용'으로 켠 뒤 몇 분 기다렸다가 다시 시도해 주세요.")
+    elif "not supported for this document" in detail:
+        hint = ("이 파일은 엑셀(.xlsx) 파일이라 쓸 수 없어요. 구글 드라이브에서 '새로 만들기 → "
+                "Google 스프레드시트'로 만든 시트를 써 주세요.")
+    elif "PERMISSION_DENIED" in detail or "403" in detail:
+        hint = "권한이 없어요. 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요."
+    elif name == "ModuleNotFoundError":
+        hint = "gspread가 설치되지 않았어요. requirements.txt에 gspread>=6 줄이 있는지 확인해 주세요."
+    elif "private key" in detail.lower() or "PEM" in detail or "deserialize" in detail:
+        hint = "Secrets의 private_key 값이 잘못 붙여 넣어졌어요. 줄바꿈(\\n)까지 그대로 들어갔는지 확인해 주세요."
+    else:
+        hint = "아래 오류 내용을 알려 주세요."
+    return f"{hint}\n\n오류 내용: {name}" + (f" — {detail[:400]}" if detail else "")
+
+
 def save_record(name, level, endless):
     entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
              "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M")}
@@ -604,7 +628,7 @@ def show_board(mine=None, top=20):
     try:
         rows = ranked(load_board())
     except Exception as e:
-        st.error(f"기록을 불러오지 못했어요: {e}")
+        st.error("기록을 불러오지 못했어요. " + board_error(e))
         return
     if not rows:
         st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
@@ -1531,7 +1555,7 @@ if s.phase == "lose":
                     s.rec_step = "done"
                     st.rerun()
                 except Exception as e:
-                    st.error(f"기록을 저장하지 못했어요: {e}")
+                    st.error("기록을 저장하지 못했어요. " + board_error(e))
         if st.button("취소", key="rec_cancel"):
             s.rec_step = "ask"
             st.rerun()
