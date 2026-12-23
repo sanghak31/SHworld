@@ -989,6 +989,8 @@ with st.sidebar:
                 s.confirm_quit = False
                 s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
                 s.over_reason = "quit"
+                if s.phase in ("clear", "victory"):   # 방금 깬 레벨까지 클리어로 인정
+                    s.quit_cleared = s.level
                 s.phase = "lose"
                 st.rerun()
             if q2.button("계속", key="quit_no", use_container_width=True):
@@ -1646,6 +1648,15 @@ if s.phase == "clear":
             else:
                 gain(k)                       # 이미 가진 능력이면 강화
             start_level(s.level + 1)
+            st.rerun()
+    if s.endless:                             # 무한모드: 능력을 고르지 않고 여기서 끝낼 수 있음
+        st.write("")
+        if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
+            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+            s.over_reason = "quit"
+            s.quit_cleared = s.level          # 방금 깬 레벨까지 클리어
+            s.confirm_quit = False
+            s.phase = "lose"                  # 기록 등록 화면으로
             st.rerun()
     st.stop()
 
