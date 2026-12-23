@@ -819,7 +819,7 @@ def title_screen():
     )
 
     if s.best:
-        st.markdown(f'<div class="tt-best">🏆 무한모드 최고기록: 레벨 {s.best} 클리어</div>',
+        st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
                     unsafe_allow_html=True)
 
     # 게임 시작: 항상 레벨 1부터 새로 시작
@@ -1645,7 +1645,7 @@ if s.phase == "lose":
     else:
         st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
     if s.best:
-        st.info(f"🏆 무한모드 최고기록: 레벨 {s.best} 클리어")
+        st.info("🏆 최고기록 갱신에 도전해보세요!")
 
     step = s.get("rec_step", "ask")
     if step == "ask":
