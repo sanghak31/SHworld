@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -527,36 +528,44 @@ NAME_MAX = 20
 KST = timezone(timedelta(hours=9))
 
 
-def _sheet():
-    """구글 시트 설정이 있으면 워크시트를, 없으면 None"""
+BOARD_TTL = 30                            # 기록을 다시 불러오는 간격(초)
+
+
+def _sheet_conf():
+    """구글 시트 설정 (키 정보, 시트 ID). 설정이 없으면 None"""
     try:
         if "gcp_service_account" not in st.secrets or "leaderboard" not in st.secrets:
             return None
+        return dict(st.secrets["gcp_service_account"]), st.secrets["leaderboard"]["sheet_id"]
     except Exception:                     # secrets.toml 자체가 없을 때
         return None
-    import gspread                        # 구글 시트를 쓸 때만 필요
-    gc = gspread.service_account_from_dict(
-        dict(st.secrets["gcp_service_account"]),
-        scopes=["https://www.googleapis.com/auth/spreadsheets"])
-    ws = gc.open_by_key(st.secrets["leaderboard"]["sheet_id"]).sheet1
-    if not ws.row_values(1):              # 빈 시트면 머리글 줄부터
-        ws.append_row(BOARD_HEADER)
-    return ws
 
 
-def _sheet_configured():
-    try:
-        return "gcp_service_account" in st.secrets and "leaderboard" in st.secrets
-    except Exception:
-        return False
+@st.cache_resource(show_spinner=False)
+def _store():
+    """서버 전체가 함께 쓰는 리더보드 보관함 (시트 연결은 한 번만 하고, 기록은 여기 저장해 둠)"""
+    return {"ws": None, "rows": None, "t": 0.0, "tried": 0.0, "busy": False, "err": None,
+            "lock": threading.Lock()}
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def load_board():
-    """기록 목록: [{"닉네임", "클리어 레벨", "무한모드", "날짜"}, ...]"""
-    ws = _sheet()
-    if ws is not None:
-        rows = ws.get_all_records()
+def _sheet(conf):
+    """구글 시트 워크시트 (처음 한 번만 로그인·연결하고 그 뒤로는 재사용)"""
+    box = _store()
+    if box["ws"] is None:
+        import gspread                    # 구글 시트를 쓸 때만 필요
+        gc = gspread.service_account_from_dict(
+            conf[0], scopes=["https://www.googleapis.com/auth/spreadsheets"])
+        ws = gc.open_by_key(conf[1]).sheet1
+        if not ws.row_values(1):          # 빈 시트면 머리글 줄부터
+            ws.append_row(BOARD_HEADER)
+        box["ws"] = ws
+    return box["ws"]
+
+
+def _fetch_rows(conf):
+    """시트(또는 파일)에서 기록을 읽어 정리. st 함수를 쓰지 않아서 백그라운드에서도 실행 가능"""
+    if conf is not None:
+        rows = _sheet(conf).get_all_records()
     else:
         try:
             with open(BOARD_FILE, encoding="utf-8") as f:
@@ -571,6 +580,45 @@ def load_board():
         except (KeyError, ValueError, TypeError):
             continue                      # 형식이 틀린 줄은 건너뜀
     return out
+
+
+def _refresh(conf):
+    box = _store()
+    box["tried"] = time.time()
+    try:
+        rows = _fetch_rows(conf)
+        with box["lock"]:
+            box["rows"], box["t"], box["err"] = rows, time.time(), None
+    except Exception as e:
+        box["err"] = e
+        box["ws"] = None                  # 연결이 끊겼을 수 있으니 다음에 다시 연결
+        if box["rows"] is None:
+            raise
+    finally:
+        box["busy"] = False
+
+
+def load_board(wait=True):
+    """기록 목록: [{"닉네임", "클리어 레벨", "무한모드", "날짜"}, ...]
+    wait=False: 게임 화면용. 가지고 있는 기록을 바로 돌려주고, 오래됐으면 뒤에서 몰래 새로 불러옴
+    (구글 시트를 기다리느라 게임이 멈추지 않게). 아직 하나도 없으면 None"""
+    box = _store()
+    fresh = box["rows"] is not None and time.time() - box["t"] < BOARD_TTL
+    if fresh:
+        return list(box["rows"])
+    if not wait and box["err"] is not None and time.time() - box["tried"] < BOARD_TTL:
+        return list(box["rows"]) if box["rows"] is not None else None   # 실패 직후엔 잠시 쉼
+    conf = _sheet_conf()
+    if wait:
+        if box["busy"] and box["rows"] is not None:
+            return list(box["rows"])      # 이미 뒤에서 불러오는 중이면 기다리지 않음
+        box["busy"] = True
+        _refresh(conf)
+        return list(box["rows"] or [])
+    if not box["busy"]:
+        box["busy"] = True
+        threading.Thread(target=_refresh, args=(conf,), daemon=True).start()
+    return list(box["rows"]) if box["rows"] is not None else None
 
 
 def clean_name(name):
@@ -611,15 +659,25 @@ def board_error(e):
 def save_record(name, level, endless):
     entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
              "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M")}
-    ws = _sheet()
-    if ws is not None:
-        ws.append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+    conf = _sheet_conf()
+    box = _store()
+    if conf is not None:
+        try:
+            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+        except Exception:
+            box["ws"] = None              # 연결이 오래돼 끊겼으면 한 번 다시 연결해서 시도
+            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
     else:
-        rows = load_board()
+        rows = _fetch_rows(None)
         rows.append(entry)
         with open(BOARD_FILE, "w", encoding="utf-8") as f:
             json.dump(rows, f, ensure_ascii=False, indent=1)
-    load_board.clear()                    # 다음에 읽을 때 새 기록 포함
+    # 다시 불러오지 않고 가지고 있는 목록에 바로 추가 (리더보드에 곧바로 보이게)
+    with box["lock"]:
+        if box["rows"] is not None:
+            box["rows"] = box["rows"] + [entry]
+        else:
+            box["t"] = 0.0
     return entry
 
 
@@ -676,11 +734,14 @@ def side_board(top=10):
     """게임 화면 오른쪽 빈 공간에 고정되는 작은 리더보드 (10위까지)"""
     from html import escape
     try:
-        rows = ranked(load_board())[:top]
+        rows = load_board(wait=False)         # 기다리지 않음: 게임이 멈추지 않게
     except Exception:
         return                                # 불러오지 못하면 조용히 생략 (게임 진행이 우선)
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
-    if rows:
+    if rows is None:
+        inner = '<div class="empty">기록을 불러오는 중…</div>'
+    elif rows:
+        rows = ranked(rows)[:top]
         body = "".join(
             f'<tr><td class="r">{medal.get(i, i)}</td>'
             f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
@@ -1196,6 +1257,10 @@ SCENE_CSS = """
 .sc .me.heal, .sc .op.heal { animation: sc-heal 0.8s; }
 .sc .op.zap { animation: sc-shake 0.4s; }
 .sc .op.hit.late { animation: sc-shake 0.4s 0.95s; }
+/* 양손잡이: 눈덩이 2개가 차례로 날아가고, 상대는 두 번 맞음 */
+.sc .ball.second { margin-top: 14px; }
+.sc .second, .sc .second i { animation-delay: 0.25s; }
+.sc .op.hit2 { animation: sc-shake 0.3s 0.45s, sc-shake 0.3s 0.75s; }
 @keyframes sc-bob { 50% { transform: translateY(-6px); } }
 @keyframes sc-to-op { 0% { left: calc(8% + 70px); opacity: 1; } 96% { opacity: 1; }
                       100% { left: calc(92% - 96px); opacity: 0; } }
@@ -1228,14 +1293,17 @@ def draw_scene(fx=None, ball="snow"):
     me: 내가 던져 맞힘 / opp: 상대가 던져 맞음 / dodge: 상대 눈덩이 피함 / reflect: 반사
     zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
     me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal"}.get(fx, "")
-    op_cls = {"me": "hit", "reflect": "hit", "zap": "zap"}.get(fx, "")
+    op_cls = {"me": "hit", "me2": "hit2", "reflect": "hit", "zap": "zap"}.get(fx, "")
     frozen = (s.phase in ("show", "pick", "throw")
               and any(s.abilities[i] == "freeze" for i in s.active))   # 빙결이 켜져 있는 동안
     if frozen:
         op_cls += " frozen"
     # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
     b = ball or "snow"
+    b1, _, b2 = b.partition("|")              # 양손잡이: "snow|ice"처럼 두 개
     balls = {
+        "me2": (f'<div class="ball {b1} to-op"><i></i></div>'
+                f'<div class="ball {b2 or b1} to-op second"><i></i></div>'),
         "me": f'<div class="ball {b} to-op"><i></i></div>',
         "opp": f'<div class="ball {b} to-me"><i></i></div>',
         "dodge": f'<div class="ball {b} to-me"><i></i></div>',
@@ -1393,7 +1461,7 @@ def run_queue(head, default):
         fx = st_.get("fx")
         if fx:
             draw_scene(fx, st_.get("ball"))   # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
-            time.sleep({"me": 0.5, "opp": 0.5, "dodge": 0.5, "reflect": 1.0}.get(fx, 0.25))
+            time.sleep({"me": 0.5, "me2": 0.75, "opp": 0.5, "dodge": 0.5, "reflect": 1.0}.get(fx, 0.25))
         else:
             time.sleep(0.25)
         animate()
@@ -1481,9 +1549,11 @@ def resolve_throw():
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
             msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
-        order = ["snow", "ice", "giant", "giant_ice"]      # 2개 던지면 더 큰 쪽 모양으로
-        my_t = max((s.balls[i]["t"] for i in s.my_idxs), key=order.index)
-        p.step(msg, opp=-total, fx="me", ball=my_t)
+        my_ts = [s.balls[i]["t"] for i in s.my_idxs]
+        if len(my_ts) > 1:                                 # 양손잡이: 눈덩이 2개를 차례로 던짐
+            p.step(msg, opp=-total, fx="me2", ball="|".join(my_ts[:2]))
+        else:
+            p.step(msg, opp=-total, fx="me", ball=my_ts[0])
         if p.dead("opp"):
             p.do("clear")
             return p.steps
