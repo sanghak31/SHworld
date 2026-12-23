@@ -704,7 +704,9 @@ def show_board(mine=None, top=20):
             st.success(f"🏅 {mine['닉네임']} 님은 전체 {len(rows)}명 중 {rank}위예요!")
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
     table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
-              "클리어 레벨": r["클리어 레벨"], "무한모드": r["무한모드"], "날짜": r["날짜"]}
+              "클리어 레벨": r["클리어 레벨"],
+              "클리어 여부": "✅ 클리어" if r["클리어 레벨"] >= FINAL_LEVEL else "-",
+              "무한모드": r["무한모드"], "날짜": r["날짜"]}
              for i, r in enumerate(rows[:top], start=1)]
     st.dataframe(table, hide_index=True, use_container_width=True)
 
@@ -745,7 +747,8 @@ def side_board(top=10):
         body = "".join(
             f'<tr><td class="r">{medal.get(i, i)}</td>'
             f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
-            f'<td class="l">Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+            f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
+            f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
             for i, r in enumerate(rows, start=1))
         inner = f"<table>{body}</table>"
     else:
