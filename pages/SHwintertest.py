@@ -1025,9 +1025,8 @@ GOLD_CSS = """
 
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
-    note = "" if s.endless else '<div class="note">무한모드부터 사용할 수 있어요</div>'
     st.markdown(GOLD_CSS + f'<div class="gold-side"><h4>💰 나의 골드</h4>'
-                f'<div class="amt">{s.gold:,}</div>{note}</div>'
+                f'<div class="amt">{s.gold:,}</div></div>'
                 f'<div class="gold-inline">💰 나의 골드: {s.gold:,}</div>', unsafe_allow_html=True)
 
 
