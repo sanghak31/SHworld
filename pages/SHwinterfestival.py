@@ -100,7 +100,7 @@ ABILITIES = {
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
-        eff=lambda lv: min(20 * lv, 100),             # 20% → 40% → 60% ...
+        eff=lambda lv: 20 * lv,                       # 20% → 40% → ... (100% 위는 반응속도 저하를 메우는 몫)
         desc="상대방의 눈덩이를\n{v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
@@ -227,6 +227,7 @@ def cd_of(k):
 
 def desc_of(k, lv=None):
     """현재 보유 단계 기준 설명"""
+    current = lv is None                  # 지금 내 능력 설명(사이드바·게임 카드)인지
     lv = max(lv_of(k) if lv is None else lv, 1)
     a = ABILITIES[k]
     if k == "radar":
@@ -244,6 +245,11 @@ def desc_of(k, lv=None):
     if k == "ambi":
         p = eff(k, lv)
         return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
+    if k == "agile":                      # 보유 단계 설명은 반응속도 저하를 뺀 실제 확률 (0~100%)
+        v = eff(k, lv)
+        if current:
+            v -= SLOW_P * ccount("slow")
+        return a["desc"].format(v=min(max(v, 0), 100))
     return a["desc"].format(v=eff(k, lv))
 
 
@@ -263,9 +269,16 @@ def up_desc_of(k, lv=None, step=1):
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
 
 
+def agile_dodge():
+    """민첩 훈련으로 피하는 확률(%) (100%까지)"""
+    return min(eff("agile"), 100)
+
+
 def is_maxed(k):
     """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등)"""
     lv = lv_of(k)
+    if k == "agile":                      # 반응속도 저하로 깎인 만큼은 다시 채울 수 있음
+        return lv > 0 and eff(k, lv) - SLOW_P * ccount("slow") >= 100
     return lv > 0 and eff(k, lv + 1) == eff(k, lv)
 
 
@@ -325,7 +338,23 @@ def opp_max_hp(level):
 
 
 # ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
-CURSE_EVERY = 10            # 이 레벨의 배수를 클리어할 때마다 저주 선택
+CURSE_FIRST = 10            # 첫 저주: 레벨 10 클리어
+# 저주가 한 번 나올 때마다 다음 저주까지의 간격이 1씩 줄어듦 (10 → 9 → 8 ... → 1, 그 뒤로는 매 레벨)
+# 저주 레벨: 10, 19, 27, 34, 40, 45, 49, 52, 54, 55, 56, 57 ...
+
+
+def is_curse_level(level):
+    """이 레벨을 클리어하면 저주를 고르는지"""
+    return next_curse_level(level) == level
+
+
+def next_curse_level(level):
+    """이 레벨 이상에서 처음으로 저주를 고르는 레벨"""
+    lv, gap = CURSE_FIRST, CURSE_FIRST - 1
+    while lv < level:
+        lv += max(gap, 1)
+        gap -= 1
+    return lv
 CURSES = {
     "miss":    {"name": "적중률 감소", "icon": "🥴", "stack": True,
                 "desc": "20%확률로\n적을 맞추지 못합니다"},
@@ -357,6 +386,12 @@ CURSES = {
                 "desc": "적을 처치시\n최대 체력을 2 잃습니다"},
     "blood":   {"name": "피의 돈", "icon": "🩸", "stack": True,
                 "desc": "골드 사용시\n최대 체력을 3 잃습니다"},
+    "guilt":   {"name": "죄책감", "icon": "😔", "stack": True,
+                "desc": "체력을 잃지 않고 승리시\n최대체력을 2 잃습니다"},
+    "tense":   {"name": "긴장", "icon": "😬", "stack": True,
+                "desc": "치명타 확률이\n60% 감소합니다"},
+    "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
+                "desc": "회피 확률이\n60% 감소합니다"},
 }
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
@@ -373,11 +408,15 @@ HOLES_RATE = 0.01           # 구멍 뚫린 주머니: 턴 시작마다 골드 1
 PRICEY_UP = 0.5             # 바가지: 가격 +50%
 GRUDGE_MAX = 2              # 원한: 적 처치마다 최대 체력 -2
 BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -3
+GUILT_MAX = 2               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
+TENSE_P = 60                # 긴장: 치명타 확률 -60%p
+SLOW_P = 60                 # 반응속도 저하: 회피 확률 -60%p
 
 
 def lose_max_hp(n):
-    """최대 체력 감소 (최소 1, 넘친 체력은 잘라냄). 실제로 줄어든 양을 돌려줌"""
-    n = min(n, s.my_max - 1)
+    """최대 체력 감소 (0까지, 넘친 체력은 잘라냄). 실제로 줄어든 양을 돌려줌
+    0이 되면 다음 라운드(레벨)나 턴이 시작될 때 쓰러짐"""
+    n = min(n, s.my_max)
     if n <= 0:
         return 0
     s.my_max -= n
@@ -437,6 +476,15 @@ def curse_heal(n, hp_now):
     return n, False
 
 
+def maxhp_zero_death(p):
+    """최대 체력이 0이면 (라운드·턴 시작 때) 바로 쓰러짐"""
+    if p.my_max <= 0 and not any(st_.get("do") == "lose" for st_ in s.queue + p.steps):
+        p.step("💀 최대 체력이 0이 되어 쓰러졌어요!", pause=0.6)
+        p.do("lose")
+        return True
+    return False
+
+
 def curse_hp_loss(p, msg_icon, name, n):
     """저주로 체력을 잃는 단계 추가 (죽으면 패배)"""
     if n <= 0 or p.dead("my"):
@@ -473,6 +521,7 @@ def start_level(level):
     s.level = level
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
+    s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
     s.grudge_msg = s.shop_msg = None
     if level > 1 and ccount("vital"):     # 저주 '활력 저하': 잃은 체력의 50%만 회복
         prev_hp = min(max(prev_hp, 1), s.my_max)
@@ -488,6 +537,9 @@ def start_level(level):
     new_round()
     if level > 1:                         # 저주: 시작 비용(레벨 시작) → 대기 오염(턴 시작)
         p = Plan()
+        if maxhp_zero_death(p):
+            s.queue += p.steps
+            return
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
         if not p.dead("my"):
@@ -578,6 +630,9 @@ def end_round():
                else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
         s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
     p = Plan()                                # 저주: 대기 오염·구멍 뚫린 주머니 (턴 시작마다)
+    if maxhp_zero_death(p):
+        s.queue += p.steps
+        return
     curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
     if not p.dead("my"):
         lose_gold_holes(p)
@@ -589,8 +644,15 @@ def clear_level():
     s.gold = s.get("gold", 0) + s.gold_gain
     s.offer_boost = False                              # 이번 선택지를 골드로 강화했는지
     s.shop_msg = None
+    msgs = []
     lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
-    s.grudge_msg = f"😠 원한! 최대 체력 -{lost}" if lost else None
+    if lost:
+        msgs.append(f"😠 원한! 최대 체력 -{lost}")
+    if ccount("guilt") and not s.get("hp_lost_lv"):    # 저주 '죄책감': 체력을 안 잃고 이기면
+        lost = lose_max_hp(GUILT_MAX * ccount("guilt"))
+        if lost:
+            msgs.append(f"😔 죄책감! 최대 체력 -{lost}")
+    s.grudge_msg = " · ".join(msgs) or None
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
     # 최고기록: 리더보드 1등 기록 (이번 판에서 넘었으면 이번 판 기록)
@@ -600,7 +662,7 @@ def clear_level():
         s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
-    if s.phase == "clear" and s.level % CURSE_EVERY == 0:
+    if s.phase == "clear" and is_curse_level(s.level):
         s.curse_offer = pick_curses(3)
         if s.curse_offer:
             s.phase = "curse"
@@ -1083,7 +1145,7 @@ def gold_panel():
     curse_html, curse_inline = "", ""
     if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
         lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory") else 0)   # 지금 싸우는(다음) 레벨
-        left = (CURSE_EVERY - lv % CURSE_EVERY) % CURSE_EVERY + 1
+        left = next_curse_level(lv) - lv + 1
         n = sum(s.get("curses", {}).values())
         nxt = "이번 라운드 처치시 저주" if left == 1 else f"다음 저주까지 {left}라운드"
         curse_html = (f'<div class="curse-side"><h4>😈 저주</h4>'
@@ -1272,7 +1334,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
         f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
         f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
-        f'<div class="dx-sub">레벨 {CURSE_EVERY}, {CURSE_EVERY * 2}, {CURSE_EVERY * 3} ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-sub">레벨 10, 19, 27, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", c["desc"]) for c in CURSES.values())}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
@@ -1718,7 +1780,7 @@ def draw_scene(fx=None, ball="snow"):
 
 
 def hp_row(label, hp, max_hp, color, track):
-    pct = max(hp, 0) / max_hp * 100
+    pct = max(hp, 0) / max(max_hp, 1) * 100
     return (
         '<div style="display:flex;align-items:center;margin-bottom:10px;">'
         f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
@@ -1755,7 +1817,7 @@ class Plan:
     def __init__(self):
         self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
         self.steps = []
-        self.my_max = max(1, s.my_max + sum(st_.get("mx", 0) for st_ in s.queue))
+        self.my_max = max(0, s.my_max + sum(st_.get("mx", 0) for st_ in s.queue))
 
     def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow"):
         ch = {}
@@ -1765,8 +1827,10 @@ class Plan:
             ch[who] = new - self.hp[who]
             self.hp[who] = new
         mx = 0
-        if ch["my"] < 0 and ccount("shock") and self.my_max > 1:   # 저주 '충격': 최대 체력 감소
-            mx = -min(SHOCK_MAX * ccount("shock"), self.my_max - 1)
+        if ch["my"] < 0:
+            s.hp_lost_lv = True                   # 저주 '죄책감' 판정: 이번 레벨에 체력을 잃었음
+        if ch["my"] < 0 and ccount("shock") and self.my_max > 0:   # 저주 '충격': 최대 체력 감소
+            mx = -min(SHOCK_MAX * ccount("shock"), self.my_max)
             self.my_max += mx
             self.hp["my"] = min(self.hp["my"], self.my_max)
             msg = f"{msg} · ⚡ 최대 체력 {mx}"
@@ -1835,7 +1899,7 @@ def run_queue(head, default):
         s.my_delta += st_["my"]
         s.opp_delta += st_["opp"]
         if st_.get("mx"):                         # 저주 '충격': 최대 체력이 줄어듦
-            s.my_max = max(1, s.my_max + st_["mx"])
+            s.my_max = max(0, s.my_max + st_["mx"])
         s.head_msg = st_["msg"]
         head.subheader(st_["msg"])
         fx = st_.get("fx")
@@ -1886,6 +1950,8 @@ def compute_throw():
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
     # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
     raw = eff("precision") + (eff("focus") if "focus" in act else 0)
+    raw = max(0, raw - TENSE_P * ccount("tense"))              # 저주 '긴장'
+    c["tense"] = ccount("tense") > 0
     c["crit_p"] = min(raw, 100) / 100
     c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
     # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
@@ -1907,11 +1973,14 @@ def compute_throw():
             ai_text = f"{ai_b['v']}+{storm_val(ai_b['v']) - ai_b['v'] + eff('reflect')}"
     c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
 
-    agile_p = eff("agile") / 100
+    agile_p = agile_dodge() / 100             # 민첩 훈련 (100%까지)
     roll_p = eff("roll") / 100 if "roll" in act else 0
     c["ai_giant"] = ai_attack and ai_b["t"] in ("giant", "giant_ice")   # 회피 불가
     # 거대 눈덩이는 회피 불가
-    c["dodge_p"] = 0 if c["ai_giant"] else 1 - (1 - agile_p) * (1 - roll_p)
+    # 저주 '반응속도 저하': 회피 확률 -60%p (민첩 훈련이 100%를 넘은 만큼 메워짐)
+    over = max(0, eff("agile") - 100) / 100
+    dodge = 1 - (1 - agile_p) * (1 - roll_p) + over - SLOW_P * ccount("slow") / 100
+    c["dodge_p"] = 0 if c["ai_giant"] else min(max(dodge, 0), 1)
     return c
 
 
@@ -2146,7 +2215,8 @@ if s.phase == "lose":
     if s.get("over_reason") == "quit":
         st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
     else:
-        st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
+        st.error("💀 최대 체력이 0이 되어 쓰러졌어요... 능력을 모두 잃었어요." if s.my_max <= 0
+                 else "💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
     if record_best():
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
