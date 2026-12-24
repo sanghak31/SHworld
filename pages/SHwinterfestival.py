@@ -91,6 +91,7 @@ def farm_gold(lv=None):
     """파밍으로 얻는 골드: 0.5n^2 + 10n + 100 (n = 지금 레벨) x 파밍 강화 · 탐욕 · 빈곤"""
     n = s.get("level", 1)
     g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
+    g *= 1 + rcount("goldpick")           # 황금 곡괭이: 1개마다 +100%
     return with_greed(g)
 
 ABILITIES = {
@@ -176,7 +177,7 @@ ABILITIES = {
         desc="골드 획득량이\n{v}%증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
-        eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
+        eff=lambda lv: int(20 * (1 + 0.5 * rcount("target")) + 0.5) * lv,   # 20 → 40 ... (과녁이면 더)
         desc="치명타 확률 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
@@ -185,7 +186,7 @@ ABILITIES = {
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
-        name="피의 희생", icon="🫀", kind="post", cd=-1,       # 쿨타임 없음: 한 턴에 몇 번이든 사용
+        name="피의 희생", icon="🫀", kind="post", cd=0,        # 쿨타임 0: 한 턴에 몇 번이든 사용
         eff=lambda lv: 50 * lv,                       # 1번 쓸 때마다 이번 눈덩이 피해 +50% (강화: +100%)
         desc="사용시 체력을 2 잃습니다\n이번 눈덩이의 피해량이 {v}% 늘어납니다",
         up_name="피의 희생 강화",
@@ -197,7 +198,7 @@ ABILITIES = {
         up_name="살기의 축복 강화",
         up="살기의 축복의\n피해량 증가량 {a}%→{b}%"),
     "farming": dict(
-        name="파밍", icon="🌾", kind="pre", cd=2,
+        name="파밍", icon="🌾", kind="post", cd=2,
         eff=lambda lv: 50 * (lv - 1),                 # 골드 추가 획득률(%): 0 → 50 → 100 ...
         desc="사용시 턴을 스킵하고\n{v}만큼의 골드를 얻습니다\n매 라운드마다 이 골드량이 증가합니다",
         up_name="파밍 강화",
@@ -253,8 +254,11 @@ def eff(k, lv=None):
 
 
 def cd_of(k):
-    """쿨타임"""
-    return ABILITIES[k]["cd"]
+    """쿨타임 (신속 곡괭이: 파밍 -1)"""
+    cd = ABILITIES[k]["cd"]
+    if k == "farming" and rcount("swiftpick"):
+        cd = max(1, cd - 1)
+    return cd
 
 
 def desc_of(k, lv=None):
@@ -432,11 +436,29 @@ RELICS = {
                  "desc": "사망시 50% 확률로\n절반의 체력으로 부활합니다"},
     "gdice":    {"name": "도박꾼의 사기 주사위", "icon": "🎰", "grade": "전설", "price": 20000, "stack": True,
                  "desc": "랜덤 훈련이\n1개 더 능력을 제공합니다"},
+    "purifier": {"name": "정화자의 장갑", "icon": "🧼", "grade": "전설", "price": 30000, "stack": False,
+                 "desc": "5라운드마다 무작위\n저주 하나를 정화합니다"},
+    "greedpouch": {"name": "탐욕의 주머니", "icon": "💰", "grade": "희귀", "price": 5000, "stack": True,
+                   "desc": "탐욕을 선택시 4000골드를 얻습니다"},
+    "target":   {"name": "과녁", "icon": "🎯", "grade": "일반", "price": 6000, "stack": True,
+                 "desc": "정밀 훈련의 치명타 확률\n증가량이 50% 증가합니다"},
+    "magnifier": {"name": "돋보기", "icon": "🔎", "grade": "영웅", "price": 15000, "stack": True, "max": 2,
+                  "desc": "눈덩이를 섞을시 50%확률로\n눈덩이 하나의 데미지\n정보를 공개합니다"},
+    "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 2000, "stack": True,
+                  "desc": "회피 성공시\n500골드를 얻습니다"},
+    "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "희귀", "price": 10000, "stack": True,
+                 "desc": "파밍의 골드 획득량이\n100% 증폭됩니다"},
+    "swiftpick": {"name": "신속 곡괭이", "icon": "⚒️", "grade": "영웅", "price": 20000, "stack": False,
+                  "desc": "파밍의 쿨타임이\n1 감소합니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
 }
 GPOUCH_GOLD = 10000             # 도박꾼의 주머니: 랜덤 훈련 고를 때 골드 (1개마다)
 GHEART_P = 0.5                  # 도박꾼의 심장: 부활 확률
+PURIFIER_EVERY = 5              # 정화자의 장갑: 5라운드(레벨)마다 저주 하나 정화
+GREEDPOUCH_GOLD = 4000          # 탐욕의 주머니: 탐욕을 고를 때 골드 (1개마다)
+MAGNIFIER_P = 0.5               # 돋보기: 섞을 때 1개마다 50% 확률로 눈덩이 하나 정보 공개
+PERFCLOAK_GOLD = 500            # 퍼포먼스 망토: 회피 성공 시 골드 (1개마다)
 
 
 def rcount(k):
@@ -455,7 +477,8 @@ def shop_reroll_cost():
 
 def pick_relics(n):
     """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)"""
-    pool = [k for k, r in RELICS.items() if r["stack"] or not rcount(k)]
+    pool = [k for k, r in RELICS.items()
+            if (r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k)]
     out = []
     while pool and len(out) < n:
         w = [GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1) for k in pool]
@@ -499,6 +522,8 @@ def relic_card(k, price_txt=None):
 def buy_relic(k):
     """유물 구매: 덤벨은 이미 얻은 체력 훈련 몫까지 늘려줌"""
     before = stamina_gain()
+    if k == "purifier":
+        s.purifier_n = 0                  # 산 다음 라운드부터 5라운드를 셈
     s.relics[k] = rcount(k) + 1
     if k == "dumbbell" and lv_of("stamina"):
         up = (stamina_gain() - before) * s.ab_lv.get("stamina", 0)
@@ -923,6 +948,15 @@ def start_level(level):
         if maxhp_zero_death(p):
             s.queue += p.steps
             return
+        if rcount("purifier"):                    # 정화자의 장갑: 5라운드마다 무작위 저주 하나 정화
+            s.purifier_n = s.get("purifier_n", 0) + 1
+            if s.purifier_n >= PURIFIER_EVERY:   # 5번째 라운드마다 (그때 저주가 없으면 그냥 넘어감)
+                s.purifier_n = 0
+            if s.purifier_n == 0 and s.curses:
+                ck = random.choice(list(s.curses))
+                cu = CURSES[ck]
+                extra = remove_curse(ck)
+                p.step(f"🧼 정화자의 장갑! {cu['icon']} {cu['name']} 저주를 정화했어요{extra}", pause=1.0)
         if ccount("deathtrap"):
             p.step("☠️ 죽음의 덫! 눈덩이 하나에 덫이 숨겨져 있어요", pause=1.0, speed=HALF_LOG)
         if s.storm_forced:
@@ -970,7 +1004,7 @@ def reset_game():
 
 def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
-    s.cd[idx] = cd_of(s.abilities[idx]) + 1
+    s.cd[idx] = max(0, cd_of(s.abilities[idx]))    # 사용 직후 남은 쿨타임 = 적힌 쿨타임
     s.turn_uses = s.get("turn_uses", 0) + 1           # 저주 '제약'용
     add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
     p = Plan()
@@ -1810,7 +1844,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
         f'<div class="dx-sec">유물 ({len(RELICS)})</div>'
         f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
-        f'<div class="dx-grid">{"".join(dex_relic(k) for k in RELICS)}</div>'
+        f'<div class="dx-grid">{"".join(dex_relic(k) for k in sorted(RELICS, key=lambda x: list(GRADES).index(RELICS[x]["grade"])))}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}',
@@ -2123,6 +2157,15 @@ def on_shuffle():
         s.active = {i for i in s.active if s.abilities[i] != "bless"}
     random.shuffle(s.balls)
     s.phase = "pick"
+    found = []
+    for _ in range(rcount("magnifier")):          # 돋보기: 1개마다 50% 확률로 눈덩이 하나 공개
+        hidden = [j for j in range(len(s.balls)) if j not in s.detected]
+        if hidden and random.random() < MAGNIFIER_P:
+            j = random.choice(hidden)
+            s.detected.append(j)
+            found.append(str(j + 1))
+    if found:
+        s.radar_msg = f"🔎 돋보기! 눈덩이 {', '.join(found)}의 정보를 알아냈어요."
 
 
 def on_throw():
@@ -2560,6 +2603,10 @@ def resolve_throw():
     elif c["ai_attack"]:
         if random.random() < c["dodge_p"]:
             p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+            if rcount("perfcloak"):                   # 퍼포먼스 망토: 회피하면 골드
+                g = with_greed(PERFCLOAK_GOLD * rcount("perfcloak"))
+                s.gold = s.get("gold", 0) + g
+                p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
         else:
             n = c["ai_final"]
             p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
@@ -2778,6 +2825,10 @@ if s.phase == "clear":
                 gain_boosted(k)               # 골드 강화: 증가 효과 2배
             else:
                 gain(k)                       # 이미 가진 능력이면 강화
+            if k == "greed" and rcount("greedpouch"):  # 탐욕의 주머니: 탐욕을 고르면 골드
+                g = with_greed(GREEDPOUCH_GOLD * rcount("greedpouch"))
+                s.gold += g
+                s.gain_msg = f"💰 탐욕의 주머니! +{g:,}골드"
             s.offer_boost = False
             start_level(s.level + 1)
             st.rerun()
@@ -3123,16 +3174,7 @@ elif s.phase == "pick":
                    or (s.abilities[i] == "ambi" and n_balls < 3)}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
-            if s.abilities[clicked] == "farming":     # 파밍: 골드를 얻고 이번 턴은 건너뜀
-                g = farm_gold()
-                use_ability(clicked)
-                s.gold = s.get("gold", 0) + g
-                p = Plan()
-                if not p.dead("my"):
-                    p.step(f"🌾 파밍! +{g:,}골드 · 이번 턴은 건너뛰어요", pause=1.0)
-                    p.do("end")
-                s.queue += p.steps
-            elif s.abilities[clicked] == "freeze":
+            if s.abilities[clicked] == "freeze":
                 toggle_post(clicked)                  # 빙결: 바로 켜기/끄기 (끄면 쿨타임 되돌림)
             elif clicked == s.mode_idx:               # 취소
                 cancel_mode()
@@ -3211,7 +3253,17 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "focus" and not my_final)}
         clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
         if clicked is not None:
-            if s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
+            if s.abilities[clicked] == "farming":     # 파밍: 골드를 얻고 이번 턴은 던지지 않고 넘어감
+                g = farm_gold()
+                use_ability(clicked)
+                s.gold = s.get("gold", 0) + g
+                s.throw_pending = True                # 던지기 잠금
+                p = Plan()
+                if not p.dead("my"):
+                    p.step(f"🌾 파밍! +{g:,}골드 · 이번 턴은 건너뛰어요", pause=1.0)
+                    p.do("end")
+                s.queue += p.steps
+            elif s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
                 use_ability(clicked)
                 s.sac_n = s.get("sac_n", 0) + 1
                 p = Plan()
