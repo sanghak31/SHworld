@@ -407,34 +407,37 @@ CURSES = {
 }
 
 # 중복된 저주의 설명: 능력처럼 겹친 뒤의 효과로 보여줌 (설명 속 숫자를 개수만큼 바꿈)
-CURSE_STACK_TEXT = {      # 저주: (1개일 때 문구, n개일 때 문구를 만드는 함수)
-    "miss":    ("20%확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%확률로"),
-    "weight":  ("체력을 2 잃습니다", lambda n: f"체력을 {2 * n} 잃습니다"),
-    "smog":    ("체력을 4 잃습니다", lambda n: f"체력을 {4 * n} 잃습니다"),
-    "shock":   ("최대 체력을 1 잃습니다", lambda n: f"최대 체력을 {n} 잃습니다"),
-    "cost":    ("체력을 10 잃습니다", lambda n: f"체력을 {10 * n} 잃습니다"),
-    "stormup": ("효과 +100%", lambda n: f"효과 +{100 * n}%"),
-    "holes":   ("골드를 1% 잃습니다", lambda n: f"골드를 {n}% 잃습니다"),
-    "pricey":  ("가격이 50% 증가합니다", lambda n: f"가격이 {50 * n}% 증가합니다"),
-    "grudge":  ("최대 체력을 2 잃습니다", lambda n: f"최대 체력을 {2 * n} 잃습니다"),
-    "blood":   ("최대 체력을 3 잃습니다", lambda n: f"최대 체력을 {3 * n} 잃습니다"),
-    "guilt":   ("최대체력을 2 잃습니다", lambda n: f"최대체력을 {2 * n} 잃습니다"),
-    "tense":   ("60% 감소합니다", lambda n: f"{60 * n}% 감소합니다"),
-    "slow":    ("60% 감소합니다", lambda n: f"{60 * n}% 감소합니다"),
-    "weather": ("50%확률로\n눈보라가 즉시 시작합니다",
-                lambda n: "50%확률로 2번\n눈보라가 한 단계씩\n즉시 시작합니다"),
-    "deathtrap": ("체력을 20 잃습니다", lambda n: f"체력을 {20 * n} 잃습니다"),
-    "cursed":  ("최대 체력이 2 감소합니다", lambda n: f"최대 체력이 {2 * n} 감소합니다"),
-    "linger":  ("체력을 20 잃습니다", lambda n: f"체력을 {20 * n} 잃습니다"),
+# 저주: (1개일 때 문구, 바꿀 문구 틀({v} 자리에 숫자), 개수 → 숫자)
+CURSE_STACK_TEXT = {
+    "miss":    ("20%확률로", "{v}확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
+    "weight":  ("체력을 2 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
+    "smog":    ("체력을 4 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{4 * n}"),
+    "shock":   ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
+    "cost":    ("체력을 10 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{10 * n}"),
+    "stormup": ("효과 +100%", "효과 {v}", lambda n: f"+{100 * n}%"),
+    "holes":   ("골드를 1% 잃습니다", "골드를 {v} 잃습니다", lambda n: f"{n}%"),
+    "pricey":  ("가격이 50% 증가합니다", "가격이 {v} 증가합니다", lambda n: f"{50 * n}%"),
+    "grudge":  ("최대 체력을 2 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
+    "blood":   ("최대 체력을 3 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
+    "guilt":   ("최대체력을 2 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
+    "tense":   ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
+    "slow":    ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
+    "weather": ("50%확률로\n눈보라가 즉시 시작합니다", "50%확률로 {v}번\n눈보라가 한 단계씩\n즉시 시작합니다",
+                lambda n: f"{n}"),
+    "deathtrap": ("체력을 20 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{20 * n}"),
+    "cursed":  ("최대 체력이 2 감소합니다", "최대 체력이 {v} 감소합니다", lambda n: f"{2 * n}"),
+    "linger":  ("체력을 20 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{20 * n}"),
 }
 
 
-def curse_desc(k, n=1):
-    """저주 설명 (n개를 가졌을 때의 효과)"""
+def curse_desc(k, n=1, before=0):
+    """저주 설명 (n개를 가졌을 때의 효과)
+    before: 지금 가진 개수 (주면 '120%→180%'처럼 바뀌는 양을 보여줌)"""
     d = CURSES[k]["desc"]
-    if n > 1 and k in CURSE_STACK_TEXT:
-        old, new = CURSE_STACK_TEXT[k]
-        d = d.replace(old, new(n))
+    if k in CURSE_STACK_TEXT and (n > 1 or before):
+        old, tpl, val = CURSE_STACK_TEXT[k]
+        v = f"{val(before)}→{val(n)}" if before else val(n)
+        d = d.replace(old, tpl.format(v=v))
     return d
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
@@ -1659,7 +1662,7 @@ def offer_card(k):
 def curse_card(k):
     """저주 선택 카드"""
     c = CURSES[k]
-    return _card("curse", c["icon"], c["name"], "저주", curse_desc(k, ccount(k) + 1))   # 고른 뒤의 효과
+    return _card("curse", c["icon"], c["name"], "저주", curse_desc(k, ccount(k) + 1, ccount(k)))   # 이미 가졌으면 '전→후' 효과
 
 
 def use_card(k, state, cd_left):
