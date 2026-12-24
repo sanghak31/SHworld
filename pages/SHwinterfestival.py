@@ -398,7 +398,44 @@ CURSES = {
                 "desc": "한 턴에 최대 4개의\n스킬만 사용 가능합니다"},
     "demolish": {"name": "철거", "icon": "🏚️", "stack": True,
                  "desc": "즉시 가장 높은 레벨의\n스킬을 1레벨로 초기화합니다"},
+    "deathtrap": {"name": "죽음의 덫", "icon": "☠️", "stack": True,
+                  "desc": "첫턴 눈덩이 하나에\n덫이 설치됩니다\n그 눈덩이를 고를시\n체력을 20 잃습니다"},
+    "cursed":  {"name": "저주 강화", "icon": "🔮", "stack": True,
+                "desc": "저주를 선택할시\n최대 체력이 2 감소합니다"},
+    "linger":  {"name": "저주의 여한", "icon": "👻", "stack": True,
+                "desc": "저주를 받은 후\n다음 라운드는 시작시\n체력을 20 잃습니다"},
 }
+
+# 중복된 저주의 설명: 능력처럼 겹친 뒤의 효과로 보여줌 (설명 속 숫자를 개수만큼 바꿈)
+CURSE_STACK_TEXT = {      # 저주: (1개일 때 문구, n개일 때 문구를 만드는 함수)
+    "miss":    ("20%확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%확률로"),
+    "weight":  ("체력을 2 잃습니다", lambda n: f"체력을 {2 * n} 잃습니다"),
+    "smog":    ("체력을 4 잃습니다", lambda n: f"체력을 {4 * n} 잃습니다"),
+    "shock":   ("최대 체력을 1 잃습니다", lambda n: f"최대 체력을 {n} 잃습니다"),
+    "cost":    ("체력을 10 잃습니다", lambda n: f"체력을 {10 * n} 잃습니다"),
+    "stormup": ("효과 +100%", lambda n: f"효과 +{100 * n}%"),
+    "holes":   ("골드를 1% 잃습니다", lambda n: f"골드를 {n}% 잃습니다"),
+    "pricey":  ("가격이 50% 증가합니다", lambda n: f"가격이 {50 * n}% 증가합니다"),
+    "grudge":  ("최대 체력을 2 잃습니다", lambda n: f"최대 체력을 {2 * n} 잃습니다"),
+    "blood":   ("최대 체력을 3 잃습니다", lambda n: f"최대 체력을 {3 * n} 잃습니다"),
+    "guilt":   ("최대체력을 2 잃습니다", lambda n: f"최대체력을 {2 * n} 잃습니다"),
+    "tense":   ("60% 감소합니다", lambda n: f"{60 * n}% 감소합니다"),
+    "slow":    ("60% 감소합니다", lambda n: f"{60 * n}% 감소합니다"),
+    "weather": ("50%확률로\n눈보라가 즉시 시작합니다",
+                lambda n: "50%확률로 2번\n눈보라가 한 단계씩\n즉시 시작합니다"),
+    "deathtrap": ("체력을 20 잃습니다", lambda n: f"체력을 {20 * n} 잃습니다"),
+    "cursed":  ("최대 체력이 2 감소합니다", lambda n: f"최대 체력이 {2 * n} 감소합니다"),
+    "linger":  ("체력을 20 잃습니다", lambda n: f"체력을 {20 * n} 잃습니다"),
+}
+
+
+def curse_desc(k, n=1):
+    """저주 설명 (n개를 가졌을 때의 효과)"""
+    d = CURSES[k]["desc"]
+    if n > 1 and k in CURSE_STACK_TEXT:
+        old, new = CURSE_STACK_TEXT[k]
+        d = d.replace(old, new(n))
+    return d
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
 BURDEN_LINE = 0.5           # 부담감: 체력이 최대의 50% 이상이면
@@ -418,6 +455,9 @@ GUILT_MAX = 2               # 죄책감: 체력을 잃지 않고 이기면 최�
 TENSE_P = 60                # 긴장: 치명타 확률 -60%p
 SLOW_P = 60                 # 반응속도 저하: 회피 확률 -60%p
 WEATHER_P = 0.5             # 기상 악화: 라운드(레벨) 시작마다 50% 확률로 눈보라 한 단계 (2개면 2단계까지)
+DEATHTRAP_HP = 20           # 죽음의 덫: 덫이 있는 눈덩이를 고르면 잃는 체력 (1개마다)
+LINGER_HP = 20              # 저주의 여한: 저주를 받은 다음 라운드 시작 때 잃는 체력 (1개마다)
+CURSED_MAX = 2              # 저주 강화: 저주를 고를 때마다 최대 체력 -2 (1개마다)
 LIMIT_USES = 4              # 제약: 한 턴에 쓸 수 있는 능력 수 (섞기 전·고르기 전·던지기 전 합쳐서)
 
 
@@ -572,14 +612,21 @@ def start_level(level):
     s.head_msg = None                     # 지금 제목 자리에 보여줄 로그
     s.cd = [0] * len(s.abilities)         # 능력마다 쿨타임 (레벨 시작 시 초기화)
     new_round()
+    if ccount("deathtrap"):               # 저주 '죽음의 덫': 첫 턴 눈덩이 하나에 덫 (어디인지는 안 보임)
+        random.choice(s.balls)["dtrap"] = True
     if level > 1:                         # 저주: 시작 비용(레벨 시작) → 대기 오염(턴 시작)
         p = Plan()
         if maxhp_zero_death(p):
             s.queue += p.steps
             return
+        if ccount("deathtrap"):
+            p.step("☠️ 죽음의 덫! 눈덩이 하나에 덫이 숨겨져 있어요", pause=1.0)
         if s.storm_forced:
             p.step("🌩️ 기상 악화! 눈보라가 바로 시작돼요" + (" (2단계)" if s.storm_forced == 2 else ""),
                    pause=1.0)
+        if s.get("linger_pending"):           # 저주의 여한: 저주를 받은 다음 라운드
+            s.linger_pending = False
+            curse_hp_loss(p, "👻", "저주의 여한", LINGER_HP * ccount("linger"))
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
         if not p.dead("my"):
@@ -1390,7 +1437,7 @@ def dex_screen():
         f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
         f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
         f'<div class="dx-sub">레벨 10, 19, 27, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
-        f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", c["desc"]) for c in CURSES.values())}</div>'
+        f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}',
@@ -1473,7 +1520,7 @@ with st.sidebar:
         for k, n in s.curses.items():
             c = CURSES[k]
             st.markdown(f"{c['icon']} **{c['name']}**{f' `x{n}`' if n > 1 else ''} `저주`  \n"
-                        f"{c['desc'].replace(chr(10), ' ')}")
+                        f"{curse_desc(k, n).replace(chr(10), ' ')}")
 
 CARD_CSS = """
 <style>
@@ -1612,7 +1659,7 @@ def offer_card(k):
 def curse_card(k):
     """저주 선택 카드"""
     c = CURSES[k]
-    return _card("curse", c["icon"], c["name"], "저주", c["desc"])
+    return _card("curse", c["icon"], c["name"], "저주", curse_desc(k, ccount(k) + 1))   # 고른 뒤의 효과
 
 
 def use_card(k, state, cd_left):
@@ -1688,7 +1735,7 @@ def on_shuffle():
         return
     m = bless_mult()
     if m > 1:                                     # 축복을 눈덩이에 확정 반영
-        s.balls = [{"v": b["v"] * m, "t": b["t"]} for b in s.balls]
+        s.balls = [{**b, "v": b["v"] * m} for b in s.balls]          # 덫 표시는 그대로
         s.active = {i for i in s.active if s.abilities[i] != "bless"}
     random.shuffle(s.balls)
     s.phase = "pick"
@@ -2157,8 +2204,16 @@ if s.phase == "curse":
         c.markdown(curse_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"cu_{k}", use_container_width=True):
             s.curses[k] = s.curses.get(k, 0) + 1
+            msgs = []
             if k == "demolish":                   # 철거: 고르는 즉시 효과
-                s.curse_msg = demolish()
+                msgs.append(demolish())
+            held = ccount("cursed") - (1 if k == "cursed" else 0)   # 이번에 고른 저주 강화는 빼고
+            if held:                              # 저주 강화: 저주를 고를 때마다 최대 체력 감소
+                lost = lose_max_hp(CURSED_MAX * held)
+                if lost:
+                    msgs.append(f"🔮 저주 강화! 최대 체력 -{lost}")
+            s.curse_msg = "  \n".join(msgs) or None
+            s.linger_pending = True               # 저주의 여한: 다음 라운드 시작 때
             s.curse_offer = []
             s.phase = "clear"                     # 이어서 능력 선택
             st.rerun()
@@ -2197,7 +2252,7 @@ if s.phase == "purify":
         cols = st.columns(3)
         for c, (k, n) in zip(cols, owned[row:row + 3]):
             cu = CURSES[k]
-            c.markdown(_card("curse", cu["icon"], cu["name"] + (f" x{n}" if n > 1 else ""), "저주", cu["desc"]),
+            c.markdown(_card("curse", cu["icon"], cu["name"] + (f" x{n}" if n > 1 else ""), "저주", curse_desc(k, n)),
                        unsafe_allow_html=True)
             if c.button("제거", key=f"pu_{k}", use_container_width=True):
                 if n > 1:
@@ -2404,7 +2459,7 @@ if s.phase == "show":
                     # 눈덩이·얼음덩이 → 얼음덩이, 거대 눈덩이·거대 얼음덩이 → 거대 얼음덩이
                     b = s.balls[i]
                     t = "giant_ice" if b["t"] in ("giant", "giant_ice") else "ice"
-                    s.balls[i] = {"v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t}
+                    s.balls[i] = {**b, "v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t}
                     use_ability(s.mode_idx)
                     cancel_mode()
                 else:
@@ -2418,6 +2473,8 @@ if s.phase == "show":
                                   "t": "giant_ice" if "giant_ice" in kinds
                                   else "giant" if "giant" in kinds
                                   else "ice" if "ice" in kinds else "snow"}
+                        if a_.get("dtrap") or b_.get("dtrap"):   # 덫 눈덩이를 합치면 덫도 따라감
+                            merged["dtrap"] = True
                         first = min(s.sel)
                         rest = [x for j, x in enumerate(s.balls) if j not in s.sel]
                         rest.insert(first, merged)
@@ -2481,6 +2538,14 @@ elif s.phase == "pick":
         if p.dead("my"):                      # 스킬의 무게로 쓰러졌으면 생략
             s.phase = "throw"
             return
+        if any(s.balls[i].get("dtrap") for i in s.my_idxs):   # 저주 '죽음의 덫'
+            for i in s.my_idxs:
+                s.balls[i].pop("dtrap", None)
+            curse_hp_loss(p, "☠️", "죽음의 덫", DEATHTRAP_HP * ccount("deathtrap"))
+            if p.dead("my"):
+                s.queue += p.steps
+                s.phase = "throw"
+                return
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n, cm, cursed = curse_hit(eff("trap"))
             p.step("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
@@ -2505,7 +2570,7 @@ elif s.phase == "pick":
             b = s.balls[i]
             kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
                     "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
-            label = f"❄️ {kind}  \n피해 {b['v']}"
+            label = f"❄️ {kind}  \n피해 {b['v']}" + (" ☠️" if b.get("dtrap") else "")
         if i in s.sel:
             label += " ✅"
         if i == s.trap_idx:
