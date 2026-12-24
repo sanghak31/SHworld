@@ -112,7 +112,7 @@ ABILITIES = {
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
-        eff=lambda lv: 20 * lv,                       # 20% → 40% → ... (100% 위는 반응속도 저하를 메우는 몫)
+        eff=lambda lv: agile_gain() * lv,             # 20% → 40% → ... (민첩 망토면 더, 100% 위는 반응속도 저하를 메우는 몫)
         desc="상대방의 눈덩이를\n{v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
@@ -140,11 +140,11 @@ ABILITIES = {
         up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
-        eff=lambda lv: STAMINA_HP * lv,               # 1단계마다 최대 체력 +20
+        eff=lambda lv: stamina_gain() * lv,           # 1단계마다 최대 체력 +20 (덤벨이 있으면 더)
         desc="나의 최대 체력이\n{v} 증가합니다"),
     "regen": dict(
         name="재생력", icon="🌱", kind="passive", cd=0,
-        eff=lambda lv: 1 * lv,
+        eff=lambda lv: 1 * lv * (1 + rcount("sprout")),   # 자연의 새싹 1개마다 회복량 +100%
         desc="눈을 고른 후\n체력을 {v} 회복합니다"),
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
@@ -369,7 +369,17 @@ def base_opp_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
     hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
-    return int(hp * hp_mult(level) + 0.5)
+    return int(hp * hp_mult(level) * tier_growth(level) + 0.5)
+
+
+def tier_growth(level):
+    """10~49 구간의 매 레벨 추가 증가 (복리): 10~19 +1% / 20~29 +2% / 30~39 +3% / 40~49 +4%
+    (50부터는 hp_mult의 매 레벨 +5%가 이어받음)"""
+    m = 1.0
+    for start, rate in ((10, 0.01), (20, 0.02), (30, 0.03), (40, 0.04)):
+        if level >= start:
+            m *= (1 + rate) ** (min(level, start + 9) - start + 1)
+    return m
 
 
 def hp_mult(level):
@@ -397,6 +407,103 @@ def hp_mult(level):
         m *= 1.3 ** (level - 99)                     # 100~: 매 레벨 +30%
     m *= 1.05 ** (level - 49)                        # 50~: 매 레벨 +5% (위 증가와 따로 곱해짐)
     return m
+
+
+# ---------------------------------------------------------------- 유물 / 상점 (레벨 10, 20, 30 ... 클리어마다 상점)
+SHOP_EVERY = 10                 # 이 레벨의 배수를 클리어할 때마다 상점이 찾아옴
+SHOP_REROLL_BASE, SHOP_REROLL_UP = 500, 1.5   # 상점 리롤: 500골드, 쓸 때마다 50%씩 비싸짐
+RELIC_PRICE_UP = 2              # 같은 유물은 살 때마다 가격 2배 (+100%)
+GRADES = {   # 등급: (중요도, 테두리 색)
+    "일반": (32, "#9e9e9e"), "희귀": (16, "#43a047"), "영웅": (8, "#8e24aa"),
+    "전설": (4, "#fbc02d"), "신화": (2, "#fb8c00"),
+}
+RELICS = {
+    "dumbbell": {"name": "덤벨", "icon": "🏋️‍♂️", "grade": "일반", "price": 4000, "stack": True,
+                 "desc": "체력 훈련의 최대 체력\n증가량이 50% 증가합니다"},
+    "cloak":    {"name": "민첩 망토", "icon": "🧣", "grade": "일반", "price": 6000, "stack": True,
+                 "desc": "민첩 훈련의 회피 확률\n증가량이 50% 증가합니다"},
+    "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 5000, "stack": True,
+                 "desc": "재생력의 체력\n회복량이 100% 증가합니다"},
+    "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "신화", "price": 50000, "stack": False,
+                 "desc": "적을 빙결 시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
+    "gpouch":   {"name": "도박꾼의 주머니", "icon": "👝", "grade": "영웅", "price": 12000, "stack": True,
+                 "desc": "랜덤 훈련을 선택시\n10000골드를 얻습니다"},
+    "gheart":   {"name": "도박꾼의 심장", "icon": "💗", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "사망시 50% 확률로\n절반의 체력으로 부활합니다"},
+    "gdice":    {"name": "도박꾼의 사기 주사위", "icon": "🎰", "grade": "전설", "price": 20000, "stack": True,
+                 "desc": "랜덤 훈련이\n1개 더 능력을 제공합니다"},
+    "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
+                 "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
+}
+GPOUCH_GOLD = 10000             # 도박꾼의 주머니: 랜덤 훈련 고를 때 골드 (1개마다)
+GHEART_P = 0.5                  # 도박꾼의 심장: 부활 확률
+
+
+def rcount(k):
+    """가진 유물 수 (없으면 0)"""
+    return s.get("relics", {}).get(k, 0)
+
+
+def relic_price(k):
+    """유물 가격: 기본 가격 x 2^(이미 산 개수) x 바가지"""
+    return int(RELICS[k]["price"] * RELIC_PRICE_UP ** rcount(k) * price_mult() + 0.5)
+
+
+def shop_reroll_cost():
+    return int(SHOP_REROLL_BASE * SHOP_REROLL_UP ** s.get("shop_reroll_n", 0) * price_mult() + 0.5)
+
+
+def pick_relics(n):
+    """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)"""
+    pool = [k for k, r in RELICS.items() if r["stack"] or not rcount(k)]
+    out = []
+    while pool and len(out) < n:
+        w = [GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1) for k in pool]
+        k = random.choices(pool, weights=w)[0]
+        out.append(k)
+        pool.remove(k)
+    return out
+
+
+def next_shop_level(level):
+    """이 레벨 이상에서 처음으로 상점이 오는 레벨"""
+    return -(-level // SHOP_EVERY) * SHOP_EVERY
+
+
+def stamina_gain():
+    """체력 훈련 1단계의 최대 체력 증가량 (덤벨 1개마다 +50%)"""
+    return int(STAMINA_HP * (1 + 0.5 * rcount("dumbbell")) + 0.5)
+
+
+def agile_gain():
+    """민첩 훈련 1단계의 회피 확률(%) (민첩 망토 1개마다 +50%)"""
+    return int(20 * (1 + 0.5 * rcount("cloak")) + 0.5)
+
+
+def random_count():
+    """랜덤 훈련으로 얻는 능력 수 (도박꾼의 사기 주사위 1개마다 +1)"""
+    return RANDOM_COUNT + rcount("gdice")
+
+
+def relic_card(k, price_txt=None):
+    """유물 카드: [유물 / 등급 / n골드], 테두리는 등급 색"""
+    r = RELICS[k]
+    color = GRADES[r["grade"]][1]
+    tag = f"유물 / {r['grade']}" + (f" / {price_txt}" if price_txt else "")
+    return (f'<div class="ab-card relic" style="border-color:{color};">'
+            f'<div class="icon">{r["icon"]}</div><div class="name">{r["name"]}</div>'
+            f'<div class="tag" style="color:{color};">[{tag}]</div>'
+            f'<div class="desc">{r["desc"].replace(chr(10), "<br>")}</div></div>')
+
+
+def buy_relic(k):
+    """유물 구매: 덤벨은 이미 얻은 체력 훈련 몫까지 늘려줌"""
+    before = stamina_gain()
+    s.relics[k] = rcount(k) + 1
+    if k == "dumbbell" and lv_of("stamina"):
+        up = (stamina_gain() - before) * s.ab_lv.get("stamina", 0)
+        s.my_max += up
+        s.my_hp += up
 
 
 # ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
@@ -590,7 +697,7 @@ def demolish():
         return "🏚️ 철거! 2레벨 이상인 능력이 없어 아무 일도 일어나지 않았어요"
     k = random.choice([k for k in s.abilities if lv_of(k) == top])
     if k == "stamina":                    # 체력 훈련: 늘었던 최대 체력도 되돌림
-        lose_max_hp(STAMINA_HP * (top - 1))
+        lose_max_hp(stamina_gain() * (top - 1))
     s.ab_lv[k] = 1
     s.demolished.append((k, top))
     a = ABILITIES[k]
@@ -613,8 +720,8 @@ def remove_curse(k):
     if old <= now:
         return ""
     if ab == "stamina":                   # 체력 훈련: 줄었던 최대 체력도 다시
-        s.my_max += STAMINA_HP * (old - now)
-        s.my_hp += STAMINA_HP * (old - now)
+        s.my_max += stamina_gain() * (old - now)
+        s.my_hp += stamina_gain() * (old - now)
     s.ab_lv[ab] = old
     a = ABILITIES[ab]
     return f" · {a['icon']} {a['name']} {old}레벨로 복구"
@@ -852,6 +959,9 @@ def reset_game():
     s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
+    s.relics = {}                         # 가진 유물 {유물: 개수}
+    s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
+    s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
     s.offer_boost = False
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
@@ -972,7 +1082,13 @@ def clear_level():
         s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
-    if s.phase == "clear" and is_curse_level(s.level):
+    # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
+    s.shop_pending = s.phase == "clear" and s.level % SHOP_EVERY == 0
+    if s.shop_pending:
+        s.shop_offer = pick_relics(3)
+        s.shop_bought = []                             # 이번 진열에서 이미 산 유물 (리롤하면 초기화)
+        s.phase = "shop"
+    if s.phase in ("clear", "shop") and is_curse_level(s.level):
         s.curse_offer = pick_curses(3)
         if s.curse_offer:
             s.phase = "curse"
@@ -1021,10 +1137,17 @@ def rich_gold(level):
     return with_greed(level ** 2 + 100 * level + 2500)
 
 
+def special_weight(k):
+    """특별 보상 중요도 (도박꾼의 장갑 1개마다 랜덤 훈련 +1)"""
+    return SPECIAL_WEIGHT[k] + (rcount("gtemper") if k == RANDOM_KEY else 0)
+
+
 def special_desc(k):
     """선택 화면 카드 설명 (벼락부자는 이번에 받을 골드를 바로 보여줌)"""
     if k == RICH_KEY:
         return f"{rich_gold(s.level):,} 골드를\n얻습니다"
+    if k == RANDOM_KEY:                   # 도박꾼의 사기 주사위만큼 늘어난 개수
+        return f"무작위 능력을\n{random_count()}가지 얻습니다"
     return SPECIALS[k]["desc"]
 
 
@@ -1041,7 +1164,7 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
             pool.append(PURIFY_KEY)
     out = []
     while pool and len(out) < n:
-        k = random.choices(pool, weights=[SPECIAL_WEIGHT[x] if x in SPECIAL_WEIGHT else weight_of(x)
+        k = random.choices(pool, weights=[special_weight(x) if x in SPECIAL_WEIGHT else weight_of(x)
                                           for x in pool])[0]
         out.append(k)
         pool.remove(k)
@@ -1062,7 +1185,10 @@ def with_greed(g):
 
 
 def gold_reward(level):
-    """레벨 n을 클리어하면 받는 골드: (n-1)^2 + 100 (탐욕이 있으면 증가)"""
+    """레벨 n을 클리어하면 받는 골드 (탐욕·빈곤 반영)
+    무한모드 전: (n-1)^2 + 100 / 무한모드부터: n^2 + 5n + 200"""
+    if s.get("endless"):
+        return with_greed(level ** 2 + 5 * level + 200)
     return with_greed((level - 1) ** 2 + 100)
 
 
@@ -1121,7 +1247,7 @@ def gain(k):
         s.ab_lv[k] = 1
         name = a["name"]
     if k == "stamina":
-        s.my_max += STAMINA_HP
+        s.my_max += stamina_gain()
     return f"{a['icon']} {name}"
 
 
@@ -1137,6 +1263,8 @@ if "fx_icons" not in s:
     s.fx_icons = []
 if "ambi_used" not in s:
     s.ambi_used = False
+if "relics" not in s:
+    s.relics, s.shop_reroll_n, s.shop_pending, s.shop_offer, s.shop_bought = {}, 0, False, [], []
 if "lv_down" not in s:
     s.lv_down, s.my_shield, s.opp_shield = {}, 0, 0
     s.sniped, s.halluc_on, s.confused = set(), False, False
@@ -1453,6 +1581,10 @@ GOLD_CSS = """
     border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
 .curse-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(106, 27, 154, 0.08);
     border: 1px solid rgba(106, 27, 154, 0.40); backdrop-filter: blur(4px); }
+.shop-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(0, 150, 136, 0.08);
+    border: 1px solid rgba(0, 150, 136, 0.40); backdrop-filter: blur(4px); }
+.shop-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #2e6b66; }
+.shop-side div { font-size: 0.9rem; font-weight: 700; color: #4f9a93; line-height: 1.6; white-space: nowrap; }
 .curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #6a4a8a; }
 .curse-side div { font-size: 0.9rem; font-weight: 700; color: #8a68b0; line-height: 1.6; white-space: nowrap; }
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
@@ -1469,13 +1601,17 @@ def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
     curse_html, curse_inline = "", ""
     if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
-        lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory") else 0)   # 지금 싸우는(다음) 레벨
+        lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory", "shop") else 0)   # 지금 싸우는(다음) 레벨
         left = next_curse_level(lv) - lv + 1
         n = sum(s.get("curses", {}).values())
         nxt = "이번 라운드 처치시 저주" if left == 1 else f"다음 저주까지 {left}라운드"
         curse_html = (f'<div class="curse-side"><h4>😈 저주</h4>'
                       f'<div>현재 저주의 개수 : {n}</div><div>{nxt}</div></div>')
         curse_inline = f" · 😈 저주 {n}개 · {nxt}"
+        shop_left = next_shop_level(lv) - lv + 1           # 1이면 이번 라운드 처치시 상점
+        curse_html += (f'<div class="shop-side"><h4>🛒 상점</h4>'
+                       f'<div>상점 등장까지 {shop_left}라운드 남음</div></div>')
+        curse_inline += f" · 🛒 상점 등장까지 {shop_left}라운드 남음"
     st.markdown(GOLD_CSS + f'<div class="left-col"><div class="gold-side"><h4>💰 나의 골드</h4>'
                 f'<div class="amt">{s.gold:,}</div></div>{curse_html}</div>'
                 f'<div class="gold-inline">💰 나의 골드: {s.gold:,}{curse_inline}</div>',
@@ -1616,6 +1752,16 @@ def _dx(cls, icon, name, tag, desc, extra=""):
             f'<div class="desc">{_br(desc)}</div>{extra}</div>')
 
 
+def dex_relic(k):
+    """도감 유물 카드 (테두리 = 등급 색)"""
+    r = RELICS[k]
+    color = GRADES[r["grade"]][1]
+    return (f'<div class="dx-card" style="border-color:{color};"><div class="icon">{r["icon"]}</div>'
+            f'<div class="name">{r["name"]}</div>'
+            f'<div class="tag" style="color:{color};">[유물 / {r["grade"]} / {r["price"]:,}골드]</div>'
+            f'<div class="desc">{_br(r["desc"])}</div></div>')
+
+
 def dex_card(k):
     """처음 얻을 때 카드 (상시 능력은 '다시 얻으면' 안내 포함)"""
     a = ABILITIES[k]
@@ -1662,6 +1808,9 @@ def dex_screen():
         f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
         f'<div class="dx-sub">레벨 10, 20, 25, 30, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
+        f'<div class="dx-sec">유물 ({len(RELICS)})</div>'
+        f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
+        f'<div class="dx-grid">{"".join(dex_relic(k) for k in RELICS)}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}',
@@ -1716,7 +1865,7 @@ with st.sidebar:
                 s.confirm_quit = False
                 s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
                 s.over_reason = "quit"
-                if s.phase in ("clear", "victory", "curse", "purify"):   # 방금 깬 레벨까지 클리어로 인정
+                if s.phase in ("clear", "victory", "curse", "purify", "shop"):   # 방금 깬 레벨까지 클리어로 인정
                     s.quit_cleared = s.level
                 s.phase = "lose"
                 st.rerun()
@@ -1740,6 +1889,12 @@ with st.sidebar:
                      f"  \n쿨타임 {cd_of(k)}라운드" + (
                          f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능"))
         st.markdown(line)
+    if s.get("relics"):
+        st.header("내 유물")
+        for k, n in s.relics.items():
+            r = RELICS[k]
+            st.markdown(f"{r['icon']} **{r['name']}**{f' `x{n}`' if n > 1 else ''} `{r['grade']}`  \n"
+                        f"{r['desc'].replace(chr(10), ' ')}")
     if s.curses:
         st.header("내 저주")
         for k, n in s.curses.items():
@@ -2238,6 +2393,23 @@ def run_queue(head, default):
             elif st_["do"] == "clear":
                 start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
                 clear_level()
+            elif (rcount("gheart") and s.my_max > 0 and not s.get("revived_now")
+                  and random.random() < GHEART_P):   # 도박꾼의 심장: 50% 확률로 절반 체력으로 부활
+                s.queue = [x for x in s.queue if "do" not in x or x["do"] != "lose"]
+                s.my_delta = 0
+                s.my_hp = max(1, s.my_max // 2)
+                s.death = None                    # 해골 모션 취소
+                s.revived_now = True
+                draw_hp()
+                draw_scene("heal")
+                head.subheader("💗 도박꾼의 심장! 절반의 체력으로 부활했어요")
+                s.head_msg = "💗 도박꾼의 심장! 절반의 체력으로 부활했어요"
+                time.sleep(1.2)
+                s.revived_now = False
+                if s.phase == "throw" and s.throw_pending:   # 던지는 도중 쓰러졌으면 그 턴은 끝
+                    end_round()
+                    st.rerun()
+                continue
             else:
                 start_death("me")                 # 사망 모션: 내 위에 해골
                 s.over_reason = "lose"
@@ -2469,7 +2641,7 @@ if s.phase == "curse":
             s.curse_msg = "  \n".join(msgs) or None
             s.linger_pending = True               # 저주의 여한: 다음 라운드 시작 때
             s.curse_offer = []
-            s.phase = "clear"                     # 이어서 능력 선택
+            s.phase = "shop" if s.get("shop_pending") else "clear"   # 이어서 상점 → 능력 선택
             st.rerun()
     st.write("")
     st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
@@ -2487,10 +2659,53 @@ if s.phase == "curse":
         spend_gold(cs)
         s.cskip_n = s.get("cskip_n", 0) + 1       # 다음 저주 스킵은 100% 더 비쌈 (2배)
         s.curse_offer = []
-        s.phase = "clear"                         # 저주 없이 능력 선택으로
+        s.phase = "shop" if s.get("shop_pending") else "clear"       # 저주 없이 상점 → 능력 선택으로
         st.rerun()
     if s.endless:
         if st.button("🏳️ 포기하기", key="bigbtn_curse_quit", use_container_width=True):
+            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+            s.over_reason = "quit"
+            s.quit_cleared = s.level              # 방금 깬 레벨까지 클리어
+            s.confirm_quit = False
+            s.phase = "lose"
+            st.rerun()
+    st.stop()
+
+if s.phase == "shop":
+    st.success("🛒 상점이 찾아왔어요!")
+    if s.get("shop_msg"):
+        st.warning(s.shop_msg)
+    st.subheader("유물을 구매하세요")
+    cols = st.columns(3)
+    for slot, (c, k) in enumerate(zip(cols, s.shop_offer)):
+        price = relic_price(k)
+        bought = slot in s.shop_bought
+        c.markdown(relic_card(k, f"{price:,}골드" if not bought else "구매 완료"), unsafe_allow_html=True)
+        if c.button("구매 완료" if bought else f"{price:,}골드 구매", key=f"buy_{slot}_{k}",
+                    use_container_width=True, disabled=bought or s.gold < price):
+            spend_gold(price)
+            buy_relic(k)
+            s.shop_bought.append(slot)            # 한 진열에서 한 상품은 한 번만
+            r = RELICS[k]
+            s.gain_msg = f"🛒 {r['icon']} {r['name']} 구매!"
+            st.rerun()
+    st.write("")
+    st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
+    rc = shop_reroll_cost()
+    if st.button(f"🔄 상점 리롤 ({rc:,}골드)", key="bigbtn_shop_reroll", use_container_width=True,
+                 disabled=s.gold < rc):
+        spend_gold(rc)
+        s.shop_reroll_n = s.get("shop_reroll_n", 0) + 1   # 다음 상점 리롤은 50% 더 비쌈 (초기화 안 됨)
+        s.shop_offer = pick_relics(3)
+        s.shop_bought = []
+        st.rerun()
+    if st.button("🚪 떠나기", key="bigbtn_shop_leave", use_container_width=True):
+        s.shop_pending = False
+        s.shop_msg = None
+        s.phase = "clear"                         # 능력 선택으로
+        st.rerun()
+    if s.endless:
+        if st.button("🏳️ 포기하기", key="bigbtn_shop_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
             s.quit_cleared = s.level              # 방금 깬 레벨까지 클리어
@@ -2537,11 +2752,15 @@ if s.phase == "clear":
             if k == RANDOM_KEY:
                 # 랜덤 훈련: 하나씩 뽑아서 얻음 (얻을 때마다 종류별 제한·강화 상태를 다시 반영)
                 got = []
-                for _ in range(RANDOM_COUNT):
+                for _ in range(random_count()):       # 도박꾼의 사기 주사위: 1개마다 +1
                     pick = pick_offer(1, allow_random=False, owned_use_only=True)
                     if pick:
                         got.append(gain(pick[0]))     # 골드 강화를 해도 2배가 되지 않음
                 s.gain_msg = "🎲 랜덤 훈련! 얻은 능력: " + ", ".join(got) if got else None
+                if rcount("gpouch"):                  # 도박꾼의 주머니: 골드
+                    g = with_greed(GPOUCH_GOLD * rcount("gpouch"))
+                    s.gold += g
+                    s.gain_msg = (s.gain_msg or "🎲 랜덤 훈련!") + f" · 👝 도박꾼의 주머니 +{g:,}골드"
             elif k == RICH_KEY:
                 g = rich_gold(s.level)
                 s.gold += g
@@ -2865,6 +3084,9 @@ elif s.phase == "pick":
                 else:
                     if s.mode == "double":
                         s.sel.append(i)
+                        frozen_now = any(s.abilities[j] == "freeze" for j in s.active)
+                        if rcount("gloves") and frozen_now:   # 얼음 여왕의 장갑: 모든 눈덩이를 고름
+                            s.sel = list(range(n_balls))
                         if len(s.sel) < 2:
                             st.rerun()
                         use_ability(s.mode_idx)
