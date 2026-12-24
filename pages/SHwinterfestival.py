@@ -137,7 +137,7 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        desc="사용시 지정한 눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
+        desc="사용시 지정한\n눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
@@ -161,7 +161,7 @@ ABILITIES = {
     "greed": dict(
         name="탐욕", icon="🤑", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 골드 획득량 증가율(%): 20 → 40 → ...
-        desc="골드 획득량이 {v}% 증가합니다"),
+        desc="골드 획득량이\n{v}%증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
@@ -512,6 +512,7 @@ def reset_game():
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.offer_boost = False
     s.curse_offer = []
+    s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
     start_level(1)
 
 
@@ -592,10 +593,11 @@ def clear_level():
     s.grudge_msg = f"😠 원한! 최대 체력 -{lost}" if lost else None
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
-    # 최고기록: 무한모드에서 클리어한 가장 높은 레벨
-    s.new_record = s.endless and s.level > s.best
+    # 최고기록: 리더보드 1등 기록 (이번 판에서 넘었으면 이번 판 기록)
+    best = record_best()
+    s.new_record = s.endless and best is not None and s.level > best
     if s.new_record:
-        s.best = s.level
+        s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
     if s.phase == "clear" and s.level % CURSE_EVERY == 0:
@@ -637,14 +639,14 @@ RICH_KEY, PURIFY_KEY = "rich", "purify"
 SPECIAL_WEIGHT = {RANDOM_KEY: WEIGHT_RANDOM, RICH_KEY: 2, PURIFY_KEY: 1}
 SPECIALS = {
     RANDOM_KEY: {"icon": "🎲", "name": "랜덤 훈련!", "desc": f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다"},
-    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +1000n + 100 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
+    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +100n + 2500 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
     PURIFY_KEY: {"icon": "🕊️", "name": "정화", "desc": "내가 가진\n저주 하나를 제거합니다"},
 }
 
 
 def rich_gold(level):
-    """벼락부자: n^2 + 1000n + 100 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
-    return with_greed(level ** 2 + 1000 * level + 100)
+    """벼락부자: n^2 + 100n + 2500 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
+    return with_greed(level ** 2 + 100 * level + 2500)
 
 
 def special_desc(k):
@@ -742,7 +744,7 @@ def gain(k):
 # 이전 버전 세션이면 새로 시작
 NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "queue", "my_delta"]
 if "best" not in s:
-    s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
+    s.best = 0                            # (예전 버전 값, 지금은 리더보드 1등 기록을 최고기록으로 씀)
     s.new_record = False
 if "rec_step" not in s:
     s.rec_step, s.over_reason, s.my_record, s.confirm_quit = "ask", "lose", None, False
@@ -1010,6 +1012,20 @@ def side_board(top=50):
                 unsafe_allow_html=True)
 
 
+def record_best():
+    """최고기록 = 리더보드 1등의 클리어 레벨 (이번 판에서 이미 넘었으면 이번 판 기록)
+    리더보드를 아직 불러오지 못했으면 None"""
+    try:
+        rows = load_board(wait=False)
+    except Exception:
+        rows = None
+    run = s.get("run_best", 0)
+    if rows is None:
+        return run or None
+    top = max((r["클리어 레벨"] for r in rows), default=0)
+    return max(top, run)
+
+
 def gold_note():
     """클리어 메시지 뒤에 붙는 골드 보상 문구 (+ 원한으로 줄어든 최대 체력)"""
     out = f" 💰 +{s.gold_gain:,}골드" if s.get("gold_gain") else ""
@@ -1106,7 +1122,7 @@ def title_screen():
         unsafe_allow_html=True,
     )
 
-    if s.best:
+    if record_best():
         st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
                     unsafe_allow_html=True)
 
@@ -1253,10 +1269,7 @@ if s.screen in ("title", "dex", "board"):
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
-           + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
-if s.get("gain_msg"):
-    st.success(s.gain_msg)
-    s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
+           + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
 side_board()                                  # 오른쪽 빈 공간 리더보드
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
@@ -1928,6 +1941,11 @@ draw_hp()
 draw_scene()                              # 게임을 시작한 뒤에는 능력 선택·무한모드·패배 화면에서도 계속
 st.divider()
 
+# 능력 선택 결과(랜덤 훈련·벼락부자·정화): 다음 레벨 첫 화면에서 한 번만, 눈보라 알림과 같은 자리
+if s.get("gain_msg"):
+    st.success(s.gain_msg)
+    s.gain_msg = None
+
 # 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
 if s.phase in ("show", "pick", "throw") and storm_stage():
     _b = 1 + ccount("stormup")
@@ -2012,7 +2030,7 @@ if s.phase == "clear":
         if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
             st.balloons()
             s.balloons_done = True
-        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!" + gold_note())
+        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.level} 클리어!" + gold_note())
         s.new_record = False                  # 한 번만 축하
     else:
         st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
@@ -2080,7 +2098,7 @@ if s.phase == "lose":
         st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
     else:
         st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
-    if s.best:
+    if record_best():
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
     step = s.get("rec_step", "ask")
