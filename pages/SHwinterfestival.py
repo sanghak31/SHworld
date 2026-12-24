@@ -677,8 +677,8 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
 
 
 # ---------------------------------------------------------------- 골드
-REROLL_BASE, REROLL_UP = 100, 1.10     # 리롤: 100골드에서 한 번 할 때마다 10%씩 비싸짐
-BOOST_BASE, BOOST_UP = 500, 1.20       # 강화: 500골드에서 한 번 할 때마다 20%씩 비싸짐
+REROLL_BASE, REROLL_UP = 100, 1.20     # 리롤: 100골드에서 한 번 할 때마다 20%씩 비싸짐
+BOOST_BASE, BOOST_UP = 500, 1.50       # 강화: 500골드에서 한 번 할 때마다 50%씩 비싸짐
 
 
 def with_greed(g):
@@ -709,6 +709,7 @@ def spend_gold(n):
     s.gold -= n
     lost = lose_max_hp(BLOOD_MAX * ccount("blood"))
     s.shop_msg = f"🩸 피의 돈! 최대 체력 -{lost}" if lost else None
+    return lost
 
 
 def boostable(k):
@@ -782,7 +783,15 @@ NAME_MAX = 20
 KST = timezone(timedelta(hours=9))
 
 
-BOARD_TTL = 30                            # 기록을 다시 불러오는 간격(초)
+BOARD_TTL = 90                            # 기록을 다시 불러오는 간격(초)
+NEW_BOARD_FROM = "2026-12-24 14:00"       # 이 시각(한국 시간) 이후 기록은 새 리더보드, 그 전은 (구)리더보드
+
+
+def split_board(rows):
+    """기록을 (새 리더보드, 구 리더보드)로 나눔 (등록 날짜 기준)"""
+    new = [r for r in rows if r.get("날짜", "") >= NEW_BOARD_FROM]
+    old = [r for r in rows if r.get("날짜", "") < NEW_BOARD_FROM]
+    return new, old
 
 
 def _sheet_conf():
@@ -940,22 +949,26 @@ def ranked(rows):
     return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
 
 
-def show_board(mine=None, top=20):
-    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌)"""
+def show_board(mine=None, top=20, old=False):
+    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌), old: (구)리더보드"""
     try:
-        rows = ranked(load_board())
+        new_rows, old_rows = split_board(load_board())
     except Exception as e:
         st.error("기록을 불러오지 못했어요. " + board_error(e))
         return
-    if not rows:
-        st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
-        return
     if mine is not None:
-        rank = next((i + 1 for i, r in enumerate(rows)
+        # 방금 등록한 기록이 들어간 쪽(새 / 구) 리더보드에서 순위를 셈
+        mine_rows = ranked(old_rows if mine["날짜"] < NEW_BOARD_FROM else new_rows)
+        rank = next((i + 1 for i, r in enumerate(mine_rows)
                      if r["닉네임"] == mine["닉네임"] and r["날짜"] == mine["날짜"]
                      and r["클리어 레벨"] == mine["클리어 레벨"]), None)
         if rank:
-            st.success(f"🏅 {mine['닉네임']} 님은 전체 {len(rows)}명 중 {rank}위예요!")
+            where = "(구)리더보드" if mine["날짜"] < NEW_BOARD_FROM else "리더보드"
+            st.success(f"🏅 {mine['닉네임']} 님은 {where} 전체 {len(mine_rows)}명 중 {rank}위예요!")
+    rows = ranked(old_rows if old else new_rows)
+    if not rows:
+        st.info("기록이 없어요." if old else "아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
+        return
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
     table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
               "클리어 레벨": r["클리어 레벨"],
@@ -967,7 +980,7 @@ def show_board(mine=None, top=20):
 
 SIDE_BOARD_CSS = """
 <style>
-.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 15rem; z-index: 50;
+.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 12.5rem; z-index: 50;
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
     backdrop-filter: blur(4px); font-size: 0.9rem;
@@ -978,10 +991,14 @@ SIDE_BOARD_CSS = """
 .lb-side td { padding: 0.28rem 0.2rem; border-top: 1px solid rgba(128, 128, 128, 0.18) !important;
     white-space: nowrap; }
 .lb-side td.r { width: 2.1rem; text-align: center; }
-.lb-side td.n { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; }
+.lb-side td.n { max-width: 5.6rem; overflow: hidden; text-overflow: ellipsis; }
+/* 새 리더보드는 (구)리더보드 왼쪽 */
+.lb-side.new { right: calc(1.5rem + 12.5rem + 0.5rem); }
 .lb-side td.l { text-align: right; font-weight: 600; }
 .lb-side .empty { opacity: 0.7; font-size: 0.85rem; }
 /* 오른쪽 빈 공간이 충분한 넓은 화면에서만 보여줌 (게임 화면을 가리지 않게) */
+/* 두 개가 다 들어가지 않는 화면: (구)리더보드는 숨기고 새 리더보드만 맨 오른쪽에 */
+@media (max-width: 1899px) { .lb-side.old { display: none; } .lb-side.new { right: 1.5rem; } }
 @media (max-width: 1499px) { .lb-side { display: none; } }
 </style>
 """
@@ -995,20 +1012,24 @@ def side_board(top=50):
     except Exception:
         return                                # 불러오지 못하면 조용히 생략 (게임 진행이 우선)
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
-    if rows is None:
-        inner = '<div class="empty">기록을 불러오는 중…</div>'
-    elif rows:
-        rows = ranked(rows)[:top]
-        body = "".join(
-            f'<tr><td class="r">{medal.get(i, i)}</td>'
-            f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
-            f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
-            f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
-            for i, r in enumerate(rows, start=1))
-        inner = f"<table>{body}</table>"
-    else:
-        inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
-    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드</h4>{inner}</div>',
+
+    def panel(part, cls, title):
+        if part is None:
+            inner = '<div class="empty">기록을 불러오는 중…</div>'
+        elif part:
+            body = "".join(
+                f'<tr><td class="r">{medal.get(i, i)}</td>'
+                f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
+                f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
+                f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+                for i, r in enumerate(ranked(part)[:top], start=1))
+            inner = f"<table>{body}</table>"
+        else:
+            inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
+        return f'<div class="lb-side {cls}"><h4>🏆 {title}</h4>{inner}</div>'
+
+    new, old = split_board(rows) if rows is not None else (None, None)
+    st.markdown(SIDE_BOARD_CSS + panel(new, "new", "리더보드") + panel(old, "old", "(구)리더보드"),
                 unsafe_allow_html=True)
 
 
@@ -1022,7 +1043,7 @@ def record_best():
     run = s.get("run_best", 0)
     if rows is None:
         return run or None
-    top = max((r["클리어 레벨"] for r in rows), default=0)
+    top = max((r["클리어 레벨"] for r in split_board(rows)[0]), default=0)   # 새 리더보드 1등
     return max(top, run)
 
 
@@ -1036,35 +1057,42 @@ def gold_note():
 
 GOLD_CSS = """
 <style>
-.gold-side { position: fixed; top: 5.5rem; left: calc(300px + 1.2rem); width: 13rem; z-index: 50;
-    padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
-    border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
-[data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .gold-side {
+/* 왼쪽 칸: 골드 → (무한모드) 저주, 위아래로 */
+.left-col { position: fixed; top: 5.5rem; left: calc(300px + 1.2rem); width: 13rem; z-index: 50;
+    display: flex; flex-direction: column; gap: 0.6rem; }
+[data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .left-col {
     left: 1.5rem; }
+.gold-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
+    border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
+.curse-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(106, 27, 154, 0.08);
+    border: 1px solid rgba(106, 27, 154, 0.40); backdrop-filter: blur(4px); }
+.curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; }
+.curse-side div { font-size: 0.9rem; font-weight: 700; color: #4a148c; line-height: 1.6; white-space: nowrap; }
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
 .gold-side .amt { font-size: 1.6rem; font-weight: 900; color: #b26a00; line-height: 1.2; }
 .gold-side .note { font-size: 0.78rem; opacity: 0.75; margin-top: 0.3rem; }
-.gold-side .curse-left { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid rgba(255, 179, 0, 0.45);
-    font-size: 0.78rem; font-weight: 800; color: #6a1b9a; white-space: nowrap; }
 .gold-inline { display: none; font-weight: 800; color: #b26a00; }
 /* 좁은 화면: 왼쪽 패널 대신 제목 아래에 한 줄로 */
-@media (max-width: 1499px) { .gold-side { display: none; } .gold-inline { display: block; } }
+@media (max-width: 1499px) { .left-col { display: none; } .gold-inline { display: block; } }
 </style>
 """
 
 
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
-    curse_txt = ""
-    if s.endless:                             # 무한모드: 저주를 고르기까지 남은 라운드
+    curse_html, curse_inline = "", ""
+    if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
         lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory") else 0)   # 지금 싸우는(다음) 레벨
         left = (CURSE_EVERY - lv % CURSE_EVERY) % CURSE_EVERY + 1
-        curse_txt = "😈 이번 라운드 처치시 저주" if left == 1 else f"😈 저주까지 {left}라운드"
-    note = f'<div class="curse-left">{curse_txt}</div>' if curse_txt else ""
-    st.markdown(GOLD_CSS + f'<div class="gold-side"><h4>💰 나의 골드</h4>'
-                f'<div class="amt">{s.gold:,}</div>{note}</div>'
-                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}'
-                + (f' · {curse_txt}' if curse_txt else "") + '</div>', unsafe_allow_html=True)
+        n = sum(s.get("curses", {}).values())
+        nxt = "이번 라운드 처치시 저주" if left == 1 else f"다음 저주까지 {left}라운드"
+        curse_html = (f'<div class="curse-side"><h4>😈 저주</h4>'
+                      f'<div>현재 저주의 개수 : {n}</div><div>{nxt}</div></div>')
+        curse_inline = f" · 😈 저주 {n}개 · {nxt}"
+    st.markdown(GOLD_CSS + f'<div class="left-col"><div class="gold-side"><h4>💰 나의 골드</h4>'
+                f'<div class="amt">{s.gold:,}</div></div>{curse_html}</div>'
+                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}{curse_inline}</div>',
+                unsafe_allow_html=True)
 
 
 def board_screen():
@@ -1073,6 +1101,8 @@ def board_screen():
                 unsafe_allow_html=True)
     st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
     show_board()
+    st.markdown("#### (구)리더보드")
+    show_board(old=True)
 
 
 # ---------------------------------------------------------------- 시작 화면
@@ -2080,17 +2110,27 @@ if s.phase == "clear":
         if st.button(f"🔄 리롤 ({rc:,}골드)", key="bigbtn_reroll", use_container_width=True,
                      disabled=s.gold < rc):
             spend_gold(rc)
-            s.reroll_n += 1                   # 다음 리롤은 10% 더 비쌈
-            s.offer = pick_offer(3)           # 선택지 3개를 새로
-            s.offer_boost = False
+            s.reroll_n += 1                   # 다음 리롤은 20% 더 비쌈
+            s.offer = pick_offer(3)           # 선택지 3개를 새로 (강화했으면 새 선택지도 강화된 채로)
             st.rerun()
-        can_boost = not s.offer_boost and any(boostable(k) for k in s.offer)
-        if st.button("✨ 강화 완료" if s.offer_boost else f"✨ 강화 ({bc:,}골드)", key="bigbtn_boost",
-                     use_container_width=True, disabled=s.gold < bc or not can_boost):
-            spend_gold(bc)
-            s.boost_n += 1                    # 다음 강화는 20% 더 비쌈
-            s.offer_boost = True
-            st.rerun()
+        if s.offer_boost:                     # 강화 취소: 낸 골드를 돌려받고 가격도 원래대로
+            if st.button(f"↩️ 강화 취소 (+{s.get('boost_paid', 0):,}골드)", key="bigbtn_boost",
+                         use_container_width=True):
+                s.gold += s.get("boost_paid", 0)
+                s.boost_n = max(0, s.boost_n - 1)
+                if s.get("boost_blood"):      # 피의 돈으로 줄었던 최대 체력도 되돌림
+                    s.my_max += s.boost_blood
+                s.offer_boost, s.boost_paid, s.boost_blood, s.shop_msg = False, 0, 0, None
+                st.rerun()
+        else:
+            can_boost = any(boostable(k) for k in s.offer)
+            if st.button(f"✨ 강화 ({bc:,}골드)", key="bigbtn_boost",
+                         use_container_width=True, disabled=s.gold < bc or not can_boost):
+                s.boost_blood = spend_gold(bc)
+                s.boost_paid = bc
+                s.boost_n += 1                # 다음 강화는 50% 더 비쌈
+                s.offer_boost = True
+                st.rerun()
         if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
@@ -2149,6 +2189,8 @@ if s.phase == "lose":
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
     st.subheader("🏆 리더보드")
     show_board(mine=s.my_record if step == "done" else None)
+    st.markdown("#### (구)리더보드")
+    show_board(old=True)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
