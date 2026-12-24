@@ -100,7 +100,7 @@ ABILITIES = {
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
         name="민첩 훈련", icon="🤸", kind="passive", cd=0,
-        eff=lambda lv: min(20 * lv, 100),             # 20% → 40% → 60% ...
+        eff=lambda lv: 20 * lv,                       # 20% → 40% → ... (100% 위는 반응속도 저하를 메우는 몫)
         desc="상대방의 눈덩이를\n{v}% 확률로 피합니다"),
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
@@ -137,7 +137,7 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        desc="사용시 지정한 눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
+        desc="사용시 지정한\n눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
@@ -158,6 +158,10 @@ ABILITIES = {
         desc="사용시 체력을 {v} 회복합니다",
         up_name="붕어빵 강화",
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
+    "greed": dict(
+        name="탐욕", icon="🤑", kind="passive", cd=0,
+        eff=lambda lv: 20 * lv,                       # 골드 획득량 증가율(%): 20 → 40 → ...
+        desc="골드 획득량이\n{v}%증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
@@ -223,6 +227,7 @@ def cd_of(k):
 
 def desc_of(k, lv=None):
     """현재 보유 단계 기준 설명"""
+    current = lv is None                  # 지금 내 능력 설명(사이드바·게임 카드)인지
     lv = max(lv_of(k) if lv is None else lv, 1)
     a = ABILITIES[k]
     if k == "radar":
@@ -240,6 +245,11 @@ def desc_of(k, lv=None):
     if k == "ambi":
         p = eff(k, lv)
         return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
+    if k == "agile":                      # 보유 단계 설명은 반응속도 저하를 뺀 실제 확률 (0~100%)
+        v = eff(k, lv)
+        if current:
+            v -= SLOW_P * ccount("slow")
+        return a["desc"].format(v=min(max(v, 0), 100))
     return a["desc"].format(v=eff(k, lv))
 
 
@@ -259,9 +269,16 @@ def up_desc_of(k, lv=None, step=1):
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
 
 
+def agile_dodge():
+    """민첩 훈련으로 피하는 확률(%) (100%까지)"""
+    return min(eff("agile"), 100)
+
+
 def is_maxed(k):
     """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등)"""
     lv = lv_of(k)
+    if k == "agile":                      # 반응속도 저하로 깎인 만큼은 다시 채울 수 있음
+        return lv > 0 and eff(k, lv) - SLOW_P * ccount("slow") >= 100
     return lv > 0 and eff(k, lv + 1) == eff(k, lv)
 
 
@@ -279,6 +296,7 @@ KIND_FROM_LEVEL = {"pre": 4, "shuffle": 7}          # 고르기 전 / 섞기 전
 ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10}   # 교체, 치명타 관련
 ONLY_KIND_AT_LEVEL = {1: "passive", 2: "post"}      # 1레벨 보상은 상시만, 2레벨 보상은 던지기 전만
 CRIT_MULT = 2                                       # 치명타 피해 배율
+ENDLESS_ONLY = {"greed"}                            # 무한모드부터 등장하는 능력
 
 
 def unlocked(k):
@@ -288,6 +306,8 @@ def unlocked(k):
     if only and kind != only:
         return False
     if s.level < KIND_FROM_LEVEL.get(kind, 0):
+        return False
+    if k in ENDLESS_ONLY and not s.get("endless"):     # 무한모드부터 등장
         return False
     return s.level >= ABILITY_FROM_LEVEL.get(k, 0)
 
@@ -318,7 +338,23 @@ def opp_max_hp(level):
 
 
 # ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
-CURSE_EVERY = 10            # 이 레벨의 배수를 클리어할 때마다 저주 선택
+CURSE_FIRST = 10            # 첫 저주: 레벨 10 클리어
+# 저주가 한 번 나올 때마다 다음 저주까지의 간격이 1씩 줄어듦 (10 → 9 → 8 ... → 1, 그 뒤로는 매 레벨)
+# 저주 레벨: 10, 19, 27, 34, 40, 45, 49, 52, 54, 55, 56, 57 ...
+
+
+def is_curse_level(level):
+    """이 레벨을 클리어하면 저주를 고르는지"""
+    return next_curse_level(level) == level
+
+
+def next_curse_level(level):
+    """이 레벨 이상에서 처음으로 저주를 고르는 레벨"""
+    lv, gap = CURSE_FIRST, CURSE_FIRST - 1
+    while lv < level:
+        lv += max(gap, 1)
+        gap -= 1
+    return lv
 CURSES = {
     "miss":    {"name": "적중률 감소", "icon": "🥴", "stack": True,
                 "desc": "20%확률로\n적을 맞추지 못합니다"},
@@ -350,6 +386,12 @@ CURSES = {
                 "desc": "적을 처치시\n최대 체력을 2 잃습니다"},
     "blood":   {"name": "피의 돈", "icon": "🩸", "stack": True,
                 "desc": "골드 사용시\n최대 체력을 3 잃습니다"},
+    "guilt":   {"name": "죄책감", "icon": "😔", "stack": True,
+                "desc": "체력을 잃지 않고 승리시\n최대체력을 2 잃습니다"},
+    "tense":   {"name": "긴장", "icon": "😬", "stack": True,
+                "desc": "치명타 확률이\n60% 감소합니다"},
+    "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
+                "desc": "회피 확률이\n60% 감소합니다"},
 }
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
@@ -366,11 +408,15 @@ HOLES_RATE = 0.01           # 구멍 뚫린 주머니: 턴 시작마다 골드 1
 PRICEY_UP = 0.5             # 바가지: 가격 +50%
 GRUDGE_MAX = 2              # 원한: 적 처치마다 최대 체력 -2
 BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -3
+GUILT_MAX = 2               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
+TENSE_P = 60                # 긴장: 치명타 확률 -60%p
+SLOW_P = 60                 # 반응속도 저하: 회피 확률 -60%p
 
 
 def lose_max_hp(n):
-    """최대 체력 감소 (최소 1, 넘친 체력은 잘라냄). 실제로 줄어든 양을 돌려줌"""
-    n = min(n, s.my_max - 1)
+    """최대 체력 감소 (0까지, 넘친 체력은 잘라냄). 실제로 줄어든 양을 돌려줌
+    0이 되면 다음 라운드(레벨)나 턴이 시작될 때 쓰러짐"""
+    n = min(n, s.my_max)
     if n <= 0:
         return 0
     s.my_max -= n
@@ -430,6 +476,15 @@ def curse_heal(n, hp_now):
     return n, False
 
 
+def maxhp_zero_death(p):
+    """최대 체력이 0이면 (라운드·턴 시작 때) 바로 쓰러짐"""
+    if p.my_max <= 0 and not any(st_.get("do") == "lose" for st_ in s.queue + p.steps):
+        p.step("💀 최대 체력이 0이 되어 쓰러졌어요!", pause=0.6)
+        p.do("lose")
+        return True
+    return False
+
+
 def curse_hp_loss(p, msg_icon, name, n):
     """저주로 체력을 잃는 단계 추가 (죽으면 패배)"""
     if n <= 0 or p.dead("my"):
@@ -466,6 +521,7 @@ def start_level(level):
     s.level = level
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
+    s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
     s.grudge_msg = s.shop_msg = None
     if level > 1 and ccount("vital"):     # 저주 '활력 저하': 잃은 체력의 50%만 회복
         prev_hp = min(max(prev_hp, 1), s.my_max)
@@ -481,6 +537,9 @@ def start_level(level):
     new_round()
     if level > 1:                         # 저주: 시작 비용(레벨 시작) → 대기 오염(턴 시작)
         p = Plan()
+        if maxhp_zero_death(p):
+            s.queue += p.steps
+            return
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
         if not p.dead("my"):
@@ -505,6 +564,7 @@ def reset_game():
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.offer_boost = False
     s.curse_offer = []
+    s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
     start_level(1)
 
 
@@ -570,6 +630,9 @@ def end_round():
                else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
         s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
     p = Plan()                                # 저주: 대기 오염·구멍 뚫린 주머니 (턴 시작마다)
+    if maxhp_zero_death(p):
+        s.queue += p.steps
+        return
     curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
     if not p.dead("my"):
         lose_gold_holes(p)
@@ -581,17 +644,25 @@ def clear_level():
     s.gold = s.get("gold", 0) + s.gold_gain
     s.offer_boost = False                              # 이번 선택지를 골드로 강화했는지
     s.shop_msg = None
+    msgs = []
     lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
-    s.grudge_msg = f"😠 원한! 최대 체력 -{lost}" if lost else None
+    if lost:
+        msgs.append(f"😠 원한! 최대 체력 -{lost}")
+    if ccount("guilt") and not s.get("hp_lost_lv"):    # 저주 '죄책감': 체력을 안 잃고 이기면
+        lost = lose_max_hp(GUILT_MAX * ccount("guilt"))
+        if lost:
+            msgs.append(f"😔 죄책감! 최대 체력 -{lost}")
+    s.grudge_msg = " · ".join(msgs) or None
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
-    # 최고기록: 무한모드에서 클리어한 가장 높은 레벨
-    s.new_record = s.endless and s.level > s.best
+    # 최고기록: 리더보드 1등 기록 (이번 판에서 넘었으면 이번 판 기록)
+    best = record_best()
+    s.new_record = s.endless and best is not None and s.level > best
     if s.new_record:
-        s.best = s.level
+        s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
-    if s.phase == "clear" and s.level % CURSE_EVERY == 0:
+    if s.phase == "clear" and is_curse_level(s.level):
         s.curse_offer = pick_curses(3)
         if s.curse_offer:
             s.phase = "curse"
@@ -630,14 +701,14 @@ RICH_KEY, PURIFY_KEY = "rich", "purify"
 SPECIAL_WEIGHT = {RANDOM_KEY: WEIGHT_RANDOM, RICH_KEY: 2, PURIFY_KEY: 1}
 SPECIALS = {
     RANDOM_KEY: {"icon": "🎲", "name": "랜덤 훈련!", "desc": f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다"},
-    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +1000n + 100 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
+    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +100n + 2500 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
     PURIFY_KEY: {"icon": "🕊️", "name": "정화", "desc": "내가 가진\n저주 하나를 제거합니다"},
 }
 
 
 def rich_gold(level):
-    """벼락부자: n^2 + 1000n + 100 골드 (n = 이번에 클리어한 레벨)"""
-    return level ** 2 + 1000 * level + 100
+    """벼락부자: n^2 + 100n + 2500 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
+    return with_greed(level ** 2 + 100 * level + 2500)
 
 
 def special_desc(k):
@@ -668,13 +739,18 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
 
 
 # ---------------------------------------------------------------- 골드
-REROLL_BASE, REROLL_UP = 100, 1.10     # 리롤: 100골드에서 한 번 할 때마다 10%씩 비싸짐
-BOOST_BASE, BOOST_UP = 500, 1.20       # 강화: 500골드에서 한 번 할 때마다 20%씩 비싸짐
+REROLL_BASE, REROLL_UP = 100, 1.20     # 리롤: 100골드에서 한 번 할 때마다 20%씩 비싸짐
+BOOST_BASE, BOOST_UP = 500, 1.50       # 강화: 500골드에서 한 번 할 때마다 50%씩 비싸짐
+
+
+def with_greed(g):
+    """탐욕: 골드 획득량 증가 (소수점 반올림)"""
+    return int(g * (100 + eff("greed")) / 100 + 0.5)
 
 
 def gold_reward(level):
-    """레벨 n을 클리어하면 받는 골드: (n-1)^2 + 100"""
-    return (level - 1) ** 2 + 100
+    """레벨 n을 클리어하면 받는 골드: (n-1)^2 + 100 (탐욕이 있으면 증가)"""
+    return with_greed((level - 1) ** 2 + 100)
 
 
 def price_mult():
@@ -695,6 +771,7 @@ def spend_gold(n):
     s.gold -= n
     lost = lose_max_hp(BLOOD_MAX * ccount("blood"))
     s.shop_msg = f"🩸 피의 돈! 최대 체력 -{lost}" if lost else None
+    return lost
 
 
 def boostable(k):
@@ -730,7 +807,7 @@ def gain(k):
 # 이전 버전 세션이면 새로 시작
 NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "queue", "my_delta"]
 if "best" not in s:
-    s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
+    s.best = 0                            # (예전 버전 값, 지금은 리더보드 1등 기록을 최고기록으로 씀)
     s.new_record = False
 if "rec_step" not in s:
     s.rec_step, s.over_reason, s.my_record, s.confirm_quit = "ask", "lose", None, False
@@ -768,7 +845,15 @@ NAME_MAX = 20
 KST = timezone(timedelta(hours=9))
 
 
-BOARD_TTL = 30                            # 기록을 다시 불러오는 간격(초)
+BOARD_TTL = 90                            # 기록을 다시 불러오는 간격(초)
+NEW_BOARD_FROM = "2026-12-24 14:00"       # 이 시각(한국 시간) 이후 기록은 새 리더보드, 그 전은 (구)리더보드
+
+
+def split_board(rows):
+    """기록을 (새 리더보드, 구 리더보드)로 나눔 (등록 날짜 기준)"""
+    new = [r for r in rows if r.get("날짜", "") >= NEW_BOARD_FROM]
+    old = [r for r in rows if r.get("날짜", "") < NEW_BOARD_FROM]
+    return new, old
 
 
 def _sheet_conf():
@@ -926,22 +1011,26 @@ def ranked(rows):
     return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
 
 
-def show_board(mine=None, top=20):
-    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌)"""
+def show_board(mine=None, top=20, old=False):
+    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌), old: (구)리더보드"""
     try:
-        rows = ranked(load_board())
+        new_rows, old_rows = split_board(load_board())
     except Exception as e:
         st.error("기록을 불러오지 못했어요. " + board_error(e))
         return
-    if not rows:
-        st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
-        return
     if mine is not None:
-        rank = next((i + 1 for i, r in enumerate(rows)
+        # 방금 등록한 기록이 들어간 쪽(새 / 구) 리더보드에서 순위를 셈
+        mine_rows = ranked(old_rows if mine["날짜"] < NEW_BOARD_FROM else new_rows)
+        rank = next((i + 1 for i, r in enumerate(mine_rows)
                      if r["닉네임"] == mine["닉네임"] and r["날짜"] == mine["날짜"]
                      and r["클리어 레벨"] == mine["클리어 레벨"]), None)
         if rank:
-            st.success(f"🏅 {mine['닉네임']} 님은 전체 {len(rows)}명 중 {rank}위예요!")
+            where = "(구)리더보드" if mine["날짜"] < NEW_BOARD_FROM else "리더보드"
+            st.success(f"🏅 {mine['닉네임']} 님은 {where} 전체 {len(mine_rows)}명 중 {rank}위예요!")
+    rows = ranked(old_rows if old else new_rows)
+    if not rows:
+        st.info("기록이 없어요." if old else "아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
+        return
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
     table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
               "클리어 레벨": r["클리어 레벨"],
@@ -953,7 +1042,7 @@ def show_board(mine=None, top=20):
 
 SIDE_BOARD_CSS = """
 <style>
-.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 15rem; z-index: 50;
+.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 12.5rem; z-index: 50;
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
     backdrop-filter: blur(4px); font-size: 0.9rem;
@@ -964,10 +1053,14 @@ SIDE_BOARD_CSS = """
 .lb-side td { padding: 0.28rem 0.2rem; border-top: 1px solid rgba(128, 128, 128, 0.18) !important;
     white-space: nowrap; }
 .lb-side td.r { width: 2.1rem; text-align: center; }
-.lb-side td.n { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; }
+.lb-side td.n { max-width: 5.6rem; overflow: hidden; text-overflow: ellipsis; }
+/* 새 리더보드는 (구)리더보드 왼쪽 */
+.lb-side.new { right: calc(1.5rem + 12.5rem + 0.5rem); }
 .lb-side td.l { text-align: right; font-weight: 600; }
 .lb-side .empty { opacity: 0.7; font-size: 0.85rem; }
 /* 오른쪽 빈 공간이 충분한 넓은 화면에서만 보여줌 (게임 화면을 가리지 않게) */
+/* 두 개가 다 들어가지 않는 화면: (구)리더보드는 숨기고 새 리더보드만 맨 오른쪽에 */
+@media (max-width: 1899px) { .lb-side.old { display: none; } .lb-side.new { right: 1.5rem; } }
 @media (max-width: 1499px) { .lb-side { display: none; } }
 </style>
 """
@@ -981,21 +1074,39 @@ def side_board(top=50):
     except Exception:
         return                                # 불러오지 못하면 조용히 생략 (게임 진행이 우선)
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
-    if rows is None:
-        inner = '<div class="empty">기록을 불러오는 중…</div>'
-    elif rows:
-        rows = ranked(rows)[:top]
-        body = "".join(
-            f'<tr><td class="r">{medal.get(i, i)}</td>'
-            f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
-            f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
-            f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
-            for i, r in enumerate(rows, start=1))
-        inner = f"<table>{body}</table>"
-    else:
-        inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
-    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드</h4>{inner}</div>',
+
+    def panel(part, cls, title):
+        if part is None:
+            inner = '<div class="empty">기록을 불러오는 중…</div>'
+        elif part:
+            body = "".join(
+                f'<tr><td class="r">{medal.get(i, i)}</td>'
+                f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
+                f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
+                f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+                for i, r in enumerate(ranked(part)[:top], start=1))
+            inner = f"<table>{body}</table>"
+        else:
+            inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
+        return f'<div class="lb-side {cls}"><h4>🏆 {title}</h4>{inner}</div>'
+
+    new, old = split_board(rows) if rows is not None else (None, None)
+    st.markdown(SIDE_BOARD_CSS + panel(new, "new", "리더보드") + panel(old, "old", "(구)리더보드"),
                 unsafe_allow_html=True)
+
+
+def record_best():
+    """최고기록 = 리더보드 1등의 클리어 레벨 (이번 판에서 이미 넘었으면 이번 판 기록)
+    리더보드를 아직 불러오지 못했으면 None"""
+    try:
+        rows = load_board(wait=False)
+    except Exception:
+        rows = None
+    run = s.get("run_best", 0)
+    if rows is None:
+        return run or None
+    top = max((r["클리어 레벨"] for r in split_board(rows)[0]), default=0)   # 새 리더보드 1등
+    return max(top, run)
 
 
 def gold_note():
@@ -1008,26 +1119,42 @@ def gold_note():
 
 GOLD_CSS = """
 <style>
-.gold-side { position: fixed; top: 5.5rem; left: calc(300px + 1.5rem); width: 11rem; z-index: 50;
-    padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
-    border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
-[data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .gold-side {
+/* 왼쪽 칸: 골드 → (무한모드) 저주, 위아래로 */
+.left-col { position: fixed; top: 5.5rem; left: calc(300px + 1.2rem); width: 13rem; z-index: 50;
+    display: flex; flex-direction: column; gap: 0.6rem; }
+[data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .left-col {
     left: 1.5rem; }
+.gold-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
+    border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
+.curse-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(106, 27, 154, 0.08);
+    border: 1px solid rgba(106, 27, 154, 0.40); backdrop-filter: blur(4px); }
+.curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; }
+.curse-side div { font-size: 0.9rem; font-weight: 700; color: #4a148c; line-height: 1.6; white-space: nowrap; }
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
 .gold-side .amt { font-size: 1.6rem; font-weight: 900; color: #b26a00; line-height: 1.2; }
 .gold-side .note { font-size: 0.78rem; opacity: 0.75; margin-top: 0.3rem; }
 .gold-inline { display: none; font-weight: 800; color: #b26a00; }
 /* 좁은 화면: 왼쪽 패널 대신 제목 아래에 한 줄로 */
-@media (max-width: 1499px) { .gold-side { display: none; } .gold-inline { display: block; } }
+@media (max-width: 1499px) { .left-col { display: none; } .gold-inline { display: block; } }
 </style>
 """
 
 
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
-    st.markdown(GOLD_CSS + f'<div class="gold-side"><h4>💰 나의 골드</h4>'
-                f'<div class="amt">{s.gold:,}</div></div>'
-                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}</div>', unsafe_allow_html=True)
+    curse_html, curse_inline = "", ""
+    if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
+        lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory") else 0)   # 지금 싸우는(다음) 레벨
+        left = next_curse_level(lv) - lv + 1
+        n = sum(s.get("curses", {}).values())
+        nxt = "이번 라운드 처치시 저주" if left == 1 else f"다음 저주까지 {left}라운드"
+        curse_html = (f'<div class="curse-side"><h4>😈 저주</h4>'
+                      f'<div>현재 저주의 개수 : {n}</div><div>{nxt}</div></div>')
+        curse_inline = f" · 😈 저주 {n}개 · {nxt}"
+    st.markdown(GOLD_CSS + f'<div class="left-col"><div class="gold-side"><h4>💰 나의 골드</h4>'
+                f'<div class="amt">{s.gold:,}</div></div>{curse_html}</div>'
+                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}{curse_inline}</div>',
+                unsafe_allow_html=True)
 
 
 def board_screen():
@@ -1036,6 +1163,8 @@ def board_screen():
                 unsafe_allow_html=True)
     st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
     show_board()
+    st.markdown("#### (구)리더보드")
+    show_board(old=True)
 
 
 # ---------------------------------------------------------------- 시작 화면
@@ -1094,7 +1223,7 @@ def title_screen():
         unsafe_allow_html=True,
     )
 
-    if s.best:
+    if record_best():
         st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
                     unsafe_allow_html=True)
 
@@ -1205,7 +1334,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
         f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
         f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
-        f'<div class="dx-sub">레벨 {CURSE_EVERY}, {CURSE_EVERY * 2}, {CURSE_EVERY * 3} ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-sub">레벨 10, 19, 27, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", c["desc"]) for c in CURSES.values())}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
@@ -1241,10 +1370,7 @@ if s.screen in ("title", "dex", "board"):
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움")
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
-           + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
-if s.get("gain_msg"):
-    st.success(s.gain_msg)
-    s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
+           + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
 side_board()                                  # 오른쪽 빈 공간 리더보드
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
@@ -1654,7 +1780,7 @@ def draw_scene(fx=None, ball="snow"):
 
 
 def hp_row(label, hp, max_hp, color, track):
-    pct = max(hp, 0) / max_hp * 100
+    pct = max(hp, 0) / max(max_hp, 1) * 100
     return (
         '<div style="display:flex;align-items:center;margin-bottom:10px;">'
         f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
@@ -1691,7 +1817,7 @@ class Plan:
     def __init__(self):
         self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
         self.steps = []
-        self.my_max = max(1, s.my_max + sum(st_.get("mx", 0) for st_ in s.queue))
+        self.my_max = max(0, s.my_max + sum(st_.get("mx", 0) for st_ in s.queue))
 
     def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow"):
         ch = {}
@@ -1701,8 +1827,10 @@ class Plan:
             ch[who] = new - self.hp[who]
             self.hp[who] = new
         mx = 0
-        if ch["my"] < 0 and ccount("shock") and self.my_max > 1:   # 저주 '충격': 최대 체력 감소
-            mx = -min(SHOCK_MAX * ccount("shock"), self.my_max - 1)
+        if ch["my"] < 0:
+            s.hp_lost_lv = True                   # 저주 '죄책감' 판정: 이번 레벨에 체력을 잃었음
+        if ch["my"] < 0 and ccount("shock") and self.my_max > 0:   # 저주 '충격': 최대 체력 감소
+            mx = -min(SHOCK_MAX * ccount("shock"), self.my_max)
             self.my_max += mx
             self.hp["my"] = min(self.hp["my"], self.my_max)
             msg = f"{msg} · ⚡ 최대 체력 {mx}"
@@ -1771,7 +1899,7 @@ def run_queue(head, default):
         s.my_delta += st_["my"]
         s.opp_delta += st_["opp"]
         if st_.get("mx"):                         # 저주 '충격': 최대 체력이 줄어듦
-            s.my_max = max(1, s.my_max + st_["mx"])
+            s.my_max = max(0, s.my_max + st_["mx"])
         s.head_msg = st_["msg"]
         head.subheader(st_["msg"])
         fx = st_.get("fx")
@@ -1822,6 +1950,8 @@ def compute_throw():
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
     # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
     raw = eff("precision") + (eff("focus") if "focus" in act else 0)
+    raw = max(0, raw - TENSE_P * ccount("tense"))              # 저주 '긴장'
+    c["tense"] = ccount("tense") > 0
     c["crit_p"] = min(raw, 100) / 100
     c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
     # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
@@ -1843,11 +1973,14 @@ def compute_throw():
             ai_text = f"{ai_b['v']}+{storm_val(ai_b['v']) - ai_b['v'] + eff('reflect')}"
     c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
 
-    agile_p = eff("agile") / 100
+    agile_p = agile_dodge() / 100             # 민첩 훈련 (100%까지)
     roll_p = eff("roll") / 100 if "roll" in act else 0
     c["ai_giant"] = ai_attack and ai_b["t"] in ("giant", "giant_ice")   # 회피 불가
     # 거대 눈덩이는 회피 불가
-    c["dodge_p"] = 0 if c["ai_giant"] else 1 - (1 - agile_p) * (1 - roll_p)
+    # 저주 '반응속도 저하': 회피 확률 -60%p (민첩 훈련이 100%를 넘은 만큼 메워짐)
+    over = max(0, eff("agile") - 100) / 100
+    dodge = 1 - (1 - agile_p) * (1 - roll_p) + over - SLOW_P * ccount("slow") / 100
+    c["dodge_p"] = 0 if c["ai_giant"] else min(max(dodge, 0), 1)
     return c
 
 
@@ -1916,6 +2049,11 @@ draw_hp()
 draw_scene()                              # 게임을 시작한 뒤에는 능력 선택·무한모드·패배 화면에서도 계속
 st.divider()
 
+# 능력 선택 결과(랜덤 훈련·벼락부자·정화): 다음 레벨 첫 화면에서 한 번만, 눈보라 알림과 같은 자리
+if s.get("gain_msg"):
+    st.success(s.gain_msg)
+    s.gain_msg = None
+
 # 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
 if s.phase in ("show", "pick", "throw") and storm_stage():
     _b = 1 + ccount("stormup")
@@ -1940,6 +2078,7 @@ if s.phase == "victory":
     c1, c2 = st.columns(2)
     if c1.button("♾️ 무한모드 도전", key="bigbtn_endless", use_container_width=True):
         s.endless = True
+        s.offer = pick_offer(3)           # 무한모드 전용 능력(탐욕)도 나올 수 있게 다시 뽑음
         s.phase = "clear"                 # 평소처럼 능력을 하나 고른 뒤 레벨 11 시작
         st.rerun()
     if c2.button("🏳️ 포기하기", key="bigbtn_restart", use_container_width=True):
@@ -1999,7 +2138,7 @@ if s.phase == "clear":
         if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
             st.balloons()
             s.balloons_done = True
-        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!" + gold_note())
+        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.level} 클리어!" + gold_note())
         s.new_record = False                  # 한 번만 축하
     else:
         st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
@@ -2040,17 +2179,27 @@ if s.phase == "clear":
         if st.button(f"🔄 리롤 ({rc:,}골드)", key="bigbtn_reroll", use_container_width=True,
                      disabled=s.gold < rc):
             spend_gold(rc)
-            s.reroll_n += 1                   # 다음 리롤은 10% 더 비쌈
-            s.offer = pick_offer(3)           # 선택지 3개를 새로
-            s.offer_boost = False
+            s.reroll_n += 1                   # 다음 리롤은 20% 더 비쌈
+            s.offer = pick_offer(3)           # 선택지 3개를 새로 (강화했으면 새 선택지도 강화된 채로)
             st.rerun()
-        can_boost = not s.offer_boost and any(boostable(k) for k in s.offer)
-        if st.button("✨ 강화 완료" if s.offer_boost else f"✨ 강화 ({bc:,}골드)", key="bigbtn_boost",
-                     use_container_width=True, disabled=s.gold < bc or not can_boost):
-            spend_gold(bc)
-            s.boost_n += 1                    # 다음 강화는 20% 더 비쌈
-            s.offer_boost = True
-            st.rerun()
+        if s.offer_boost:                     # 강화 취소: 낸 골드를 돌려받고 가격도 원래대로
+            if st.button(f"↩️ 강화 취소 (+{s.get('boost_paid', 0):,}골드)", key="bigbtn_boost",
+                         use_container_width=True):
+                s.gold += s.get("boost_paid", 0)
+                s.boost_n = max(0, s.boost_n - 1)
+                if s.get("boost_blood"):      # 피의 돈으로 줄었던 최대 체력도 되돌림
+                    s.my_max += s.boost_blood
+                s.offer_boost, s.boost_paid, s.boost_blood, s.shop_msg = False, 0, 0, None
+                st.rerun()
+        else:
+            can_boost = any(boostable(k) for k in s.offer)
+            if st.button(f"✨ 강화 ({bc:,}골드)", key="bigbtn_boost",
+                         use_container_width=True, disabled=s.gold < bc or not can_boost):
+                s.boost_blood = spend_gold(bc)
+                s.boost_paid = bc
+                s.boost_n += 1                # 다음 강화는 50% 더 비쌈
+                s.offer_boost = True
+                st.rerun()
         if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
@@ -2066,8 +2215,9 @@ if s.phase == "lose":
     if s.get("over_reason") == "quit":
         st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
     else:
-        st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
-    if s.best:
+        st.error("💀 최대 체력이 0이 되어 쓰러졌어요... 능력을 모두 잃었어요." if s.my_max <= 0
+                 else "💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
+    if record_best():
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
     step = s.get("rec_step", "ask")
@@ -2109,6 +2259,8 @@ if s.phase == "lose":
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
     st.subheader("🏆 리더보드")
     show_board(mine=s.my_record if step == "done" else None)
+    st.markdown("#### (구)리더보드")
+    show_board(old=True)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
