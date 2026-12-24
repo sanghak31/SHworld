@@ -1011,7 +1011,7 @@ def ranked(rows):
     return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
 
 
-def show_board(mine=None, top=20, old=False):
+def show_board(mine=None, top=50, old=False):
     """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌), old: (구)리더보드"""
     try:
         new_rows, old_rows = split_board(load_board())
@@ -1037,7 +1037,8 @@ def show_board(mine=None, top=20, old=False):
               "클리어 여부": "✅ 클리어" if r["클리어 레벨"] >= FINAL_LEVEL else "-",
               "무한모드": r["무한모드"], "날짜": r["날짜"]}
              for i, r in enumerate(rows[:top], start=1)]
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    # 50위까지 표 안에서 스크롤하지 않고 한 번에 보이도록 높이를 줄 수에 맞춤
+    st.dataframe(table, hide_index=True, use_container_width=True, height=38 + 35 * len(table) + 14)
 
 
 SIDE_BOARD_CSS = """
@@ -1162,8 +1163,9 @@ def board_screen():
     st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
                 unsafe_allow_html=True)
     st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
+    st.subheader("🏆 리더보드")
     show_board()
-    st.markdown("#### (구)리더보드")
+    st.subheader("🏆 (구)리더보드")
     show_board(old=True)
 
 
@@ -2259,7 +2261,7 @@ if s.phase == "lose":
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
     st.subheader("🏆 리더보드")
     show_board(mine=s.my_record if step == "done" else None)
-    st.markdown("#### (구)리더보드")
+    st.subheader("🏆 (구)리더보드")
     show_board(old=True)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
