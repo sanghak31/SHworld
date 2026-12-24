@@ -81,6 +81,16 @@ def draw_ball():
 # up_name / up: 이미 가진 능력을 다시 얻을 때(강화) 보여줄 이름과 설명
 #               ({a} = 지금 수치, {b} = 강화 후 수치, {ro} = 로/으로)
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
+STAMINA_HP = 20             # 체력 훈련: 얻을 때마다 최대 체력 증가량
+SACRIFICE_HP = 2            # 피의 희생: 1번 쓸 때마다 잃는 체력
+
+
+def farm_gold(lv=None):
+    """파밍으로 얻는 골드: 0.5n^2 + 10n + 100 (n = 지금 레벨) x 파밍 강화 · 탐욕 · 빈곤"""
+    n = s.get("level", 1)
+    g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
+    return with_greed(g)
+
 ABILITIES = {
     "padding": dict(
         name="패딩 착용", icon="🧥", kind="post", cd=2,
@@ -128,7 +138,7 @@ ABILITIES = {
         up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
-        eff=lambda lv: 10 * lv,
+        eff=lambda lv: STAMINA_HP * lv,               # 1단계마다 최대 체력 +20
         desc="나의 최대 체력이\n{v} 증가합니다"),
     "regen": dict(
         name="재생력", icon="🌱", kind="passive", cd=0,
@@ -172,6 +182,24 @@ ABILITIES = {
         desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가",
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
+    "sacrifice": dict(
+        name="피의 희생", icon="🫀", kind="post", cd=-1,       # 쿨타임 없음: 한 턴에 몇 번이든 사용
+        eff=lambda lv: 50 * lv,                       # 1번 쓸 때마다 이번 눈덩이 피해 +50% (강화: +100%)
+        desc="사용시 체력을 2 잃습니다\n이번 눈덩이의 피해량이 {v}% 늘어납니다",
+        up_name="피의 희생 강화",
+        up="피의 희생의\n피해량 증가량 {a}%→{b}%"),
+    "bloodlust": dict(
+        name="살기의 축복", icon="🗡️", kind="post", cd=4,
+        eff=lambda lv: 100 * lv,                      # 치명타가 나면 피해 +100% (강화: +200%)
+        desc="사용시 이번 눈덩이가\n치명타 발생시\n피해가 {v}% 증가됩니다",
+        up_name="살기의 축복 강화",
+        up="살기의 축복의\n피해량 증가량 {a}%→{b}%"),
+    "farming": dict(
+        name="파밍", icon="🌾", kind="pre", cd=2,
+        eff=lambda lv: 50 * (lv - 1),                 # 골드 추가 획득률(%): 0 → 50 → 100 ...
+        desc="사용시 턴을 스킵하고\n{v}만큼의 골드를 얻습니다\n매 라운드마다 이 골드량이 증가합니다",
+        up_name="파밍 강화",
+        up="파밍으로 얻는 골드량이\n50% 증가합니다"),
     "bless": dict(
         name="눈의 축복", icon="✨", kind="shuffle", cd=4,
         eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
@@ -247,6 +275,8 @@ def desc_of(k, lv=None):
     if k == "ambi":
         p = eff(k, lv)
         return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
+    if k == "farming":                    # 지금 레벨에서 얻을 골드를 그대로 보여줌
+        return a["desc"].format(v=f"{farm_gold(lv):,}")
     if k == "agile":                      # 보유 단계 설명은 반응속도 저하를 뺀 실제 확률 (0~100%)
         v = eff(k, lv)
         if current:
@@ -318,7 +348,9 @@ def kind_tag(k):
     """[상시] 또는 [섞기 전/고르기 전/던지기 전 · 쿨타임]"""
     a = ABILITIES[k]
     label = KIND_LABEL[a["kind"]]
-    return label if a["kind"] == "passive" else f"{label} · 쿨타임 {cd_of(k)}라운드"
+    if a["kind"] == "passive":
+        return label
+    return f"{label} · 쿨타임 X" if cd_of(k) < 0 else f"{label} · 쿨타임 {cd_of(k)}라운드"
 
 
 FINAL_LEVEL = 5    # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
@@ -335,12 +367,25 @@ def base_opp_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
     hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
-    # 레벨 20~29: x2, 레벨 30부터는 5레벨마다 2배씩 (30~34: x4, 35~39: x8, 40~44: x16 ...)
-    if level >= 30:
-        hp *= 4 * 2 ** ((level - 30) // 5)
-    elif level >= 20:
-        hp *= 2
-    return hp
+    return int(hp * hp_mult(level) + 0.5)
+
+
+def hp_mult(level):
+    """적 체력 배율
+    20~29: x2 / 30~49: 5레벨마다 2배 / 50~: 4레벨마다 2배
+    + 70~89: 매 레벨 10%씩 더 / 90~: 매 레벨 20%씩 더 (복리)"""
+    if level < 20:
+        return 1
+    if level < 30:
+        return 2
+    if level < 50:
+        return 4 * 2 ** ((level - 30) // 5)          # 30: x4 → 45~49: x32
+    m = 64 * 2 ** ((level - 50) // 4)                # 50: x64, 4레벨마다 2배 (70 뒤에도 계속)
+    if level >= 70:
+        m *= 1.1 ** (min(level, 89) - 69)            # 70~89: 매 레벨 +10%
+    if level >= 90:
+        m *= 1.2 ** (level - 89)                     # 90~: 매 레벨 +20%
+    return m
 
 
 # ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
@@ -533,8 +578,8 @@ def demolish():
         s.demolished.append(None)
         return "🏚️ 철거! 2레벨 이상인 능력이 없어 아무 일도 일어나지 않았어요"
     k = random.choice([k for k in s.abilities if lv_of(k) == top])
-    if k == "stamina":                    # 체력 단련: 늘었던 최대 체력도 되돌림
-        lose_max_hp(10 * (top - 1))
+    if k == "stamina":                    # 체력 훈련: 늘었던 최대 체력도 되돌림
+        lose_max_hp(STAMINA_HP * (top - 1))
     s.ab_lv[k] = 1
     s.demolished.append((k, top))
     a = ABILITIES[k]
@@ -556,9 +601,9 @@ def remove_curse(k):
     now = lv_of(ab)
     if old <= now:
         return ""
-    if ab == "stamina":                   # 체력 단련: 줄었던 최대 체력도 다시
-        s.my_max += 10 * (old - now)
-        s.my_hp += 10 * (old - now)
+    if ab == "stamina":                   # 체력 훈련: 줄었던 최대 체력도 다시
+        s.my_max += STAMINA_HP * (old - now)
+        s.my_hp += STAMINA_HP * (old - now)
     s.ab_lv[ab] = old
     a = ABILITIES[ab]
     return f" · {a['icon']} {a['name']} {old}레벨로 복구"
@@ -712,6 +757,7 @@ def new_round():
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
     s.turn_uses = 0                       # 저주 '제약': 이번 턴에 쓴 능력 수
+    s.sac_n = 0                           # 피의 희생: 이번 턴에 쓴 횟수
     s.sniped = set()                      # 저주 '헤더 저격': 이번 턴 못 쓰는 능력
     s.halluc_on = False                   # 저주 '환각': 이번 턴 정보가 뒤바뀌어 보이는지
     s.confused = False                    # 저주 '정신 착란'이 이번 턴에 발동했는지
@@ -1053,7 +1099,7 @@ def gain(k):
         s.ab_lv[k] = 1
         name = a["name"]
     if k == "stamina":
-        s.my_max += 10
+        s.my_max += STAMINA_HP
     return f"{a['icon']} {name}"
 
 
@@ -1668,8 +1714,9 @@ with st.sidebar:
         tag = f" `{KIND_LABEL[a['kind']]}`"
         line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k).replace(chr(10), ' ')}"
         if a["kind"] != "passive":
-            line += f"  \n쿨타임 {cd_of(k)}라운드" + (
-                f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능")
+            line += ("  \n쿨타임 X · 클릭으로 사용 가능" if cd_of(k) < 0 else
+                     f"  \n쿨타임 {cd_of(k)}라운드" + (
+                         f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능"))
         st.markdown(line)
     if s.curses:
         st.header("내 저주")
@@ -1823,6 +1870,8 @@ def use_card(k, state, cd_left):
     a = ABILITIES[k]
     tag = {"active": "적용중 · 다시 누르면 취소", "ready": "클릭으로 사용 가능",
            "cool": f"남은 쿨타임 : {cd_left}", "off": "사용 불가"}[state]
+    if k == "sacrifice" and s.get("sac_n"):       # 피의 희생: 이번 턴에 쓴 횟수와 늘어난 피해
+        tag = f"{s.sac_n}회 사용 · 피해 +{s.sac_n * eff(k)}% · 더 누르면 추가"
     return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
 
@@ -2054,7 +2103,7 @@ def hp_row(label, hp, max_hp, color, track, shield=0):
         f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
         '<div style="position:absolute;inset:0;display:flex;align-items:center;'
         'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
-        f'{max(hp, 0)} / {max_hp}{sh}</div></div></div>'
+        f'{max(hp, 0):,} / {max_hp:,}{sh}</div></div></div>'
     )
 
 
@@ -2218,6 +2267,8 @@ def compute_throw():
         # 양손잡이 강화: 사용한 턴 눈덩이 피해 증가 (지금 피해 기준으로 + 에 더해서 표시)
         if s.ambi_used and eff("ambi"):
             plus = int((b["v"] + plus) * (100 + eff("ambi")) / 100 + 0.5) - b["v"]
+        if s.get("sac_n"):                    # 피의 희생: 쓴 횟수만큼 피해 증가
+            plus = int((b["v"] + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - b["v"]
         first = False
         my_base.append(b["v"])
         my_final.append(b["v"] + plus)
@@ -2275,6 +2326,8 @@ def resolve_throw():
         fz = c["freeze_mult"] > 1                            # 빙결 강화: 받는 피해 증가
         # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
         m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
+        if crit and "bloodlust" in c["act"]:                  # 살기의 축복: 치명타면 피해 더 증가
+            m = round(m * (100 + eff("bloodlust")) / 100, 2)
         if m != 1:
             total = int(total * m + 0.5)
         total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
@@ -2823,7 +2876,16 @@ elif s.phase == "pick":
                    or (s.abilities[i] == "ambi" and n_balls < 3)}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
-            if s.abilities[clicked] == "freeze":
+            if s.abilities[clicked] == "farming":     # 파밍: 골드를 얻고 이번 턴은 건너뜀
+                g = farm_gold()
+                use_ability(clicked)
+                s.gold = s.get("gold", 0) + g
+                p = Plan()
+                if not p.dead("my"):
+                    p.step(f"🌾 파밍! +{g:,}골드 · 이번 턴은 건너뛰어요", pause=1.0)
+                    p.do("end")
+                s.queue += p.steps
+            elif s.abilities[clicked] == "freeze":
                 toggle_post(clicked)                  # 빙결: 바로 켜기/끄기 (끄면 쿨타임 되돌림)
             elif clicked == s.mode_idx:               # 취소
                 cancel_mode()
@@ -2902,7 +2964,17 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "focus" and not my_final)}
         clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
         if clicked is not None:
-            if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
+            if s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
+                use_ability(clicked)
+                s.sac_n = s.get("sac_n", 0) + 1
+                p = Plan()
+                if not p.dead("my"):
+                    p.step(f"🫀 피의 희생! 체력 {SACRIFICE_HP} 잃음 · 이번 눈덩이 피해 +{s.sac_n * eff('sacrifice')}%",
+                           my=-SACRIFICE_HP, pause=0.4, fx="hurt")
+                    if p.dead("my"):
+                        p.do("lose")
+                    s.queue += p.steps
+            elif s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
                 use_ability(clicked)
                 p = Plan()
                 if not p.dead("my"):                  # 스킬의 무게로 쓰러졌으면 회복 없음
