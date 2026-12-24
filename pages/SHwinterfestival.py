@@ -367,15 +367,15 @@ CURSES = {
     "vital":   {"name": "활력 저하", "icon": "😮‍💨", "stack": False,
                 "desc": "적 처치 후\n잃은 체력의 50%만\n회복합니다"},
     "weight":  {"name": "스킬의 무게", "icon": "🏋️", "stack": True,
-                "desc": "스킬 쓸 때마다\n체력을 2 잃습니다"},
+                "desc": "스킬을 쓸 때마다\n체력을 1 잃습니다"},
     "smog":    {"name": "대기 오염", "icon": "🏭", "stack": True,
-                "desc": "턴 시작시\n체력을 4 잃습니다"},
+                "desc": "턴 시작시\n체력을 2 잃습니다"},
     "shock":   {"name": "충격", "icon": "⚡", "stack": True,
                 "desc": "체력을 잃을시\n최대 체력을 1 잃습니다"},
     "cost":    {"name": "시작 비용", "icon": "💸", "stack": True,
-                "desc": "매 라운드 시작시\n체력을 10 잃습니다"},
+                "desc": "매 라운드 시작시\n체력을 8 잃습니다"},
     "stormup": {"name": "눈보라의 축복", "icon": "🌪️", "stack": True,
-                "desc": "적이 얻는\n눈보라의 효과 +100%"},
+                "desc": "적이 얻는\n눈보라의 효과 +200%"},
     "pile":    {"name": "눈더미", "icon": "⛄", "stack": False,
                 "desc": "상대방이 처음 받는\n피해가 80% 감소합니다"},
     "holes":   {"name": "구멍 뚫린 주머니", "icon": "🕳️", "stack": True,
@@ -383,9 +383,9 @@ CURSES = {
     "pricey":  {"name": "바가지", "icon": "🏷️", "stack": True,
                 "desc": "모든 상품의\n가격이 50% 증가합니다"},
     "grudge":  {"name": "원한", "icon": "😠", "stack": True,
-                "desc": "적을 처치시\n최대 체력을 2 잃습니다"},
+                "desc": "적을 처치시\n최대 체력을 1 잃습니다"},
     "blood":   {"name": "피의 돈", "icon": "🩸", "stack": True,
-                "desc": "골드 사용시\n최대 체력을 3 잃습니다"},
+                "desc": "골드 사용시\n최대 체력을 2 잃습니다"},
     "guilt":   {"name": "죄책감", "icon": "😔", "stack": True,
                 "desc": "체력을 잃지 않고 승리시\n최대체력을 2 잃습니다"},
     "tense":   {"name": "긴장", "icon": "😬", "stack": True,
@@ -397,28 +397,34 @@ CURSES = {
     "limit":   {"name": "제약", "icon": "🔒", "stack": False,
                 "desc": "한 턴에 최대 4개의\n스킬만 사용 가능합니다"},
     "demolish": {"name": "철거", "icon": "🏚️", "stack": True,
-                 "desc": "즉시 가장 높은 레벨의\n스킬을 1레벨로 초기화합니다"},
+                 "desc": "가장 높은 레벨의\n스킬을 1레벨로 초기화합니다\n정화시 복구됩니다"},
     "deathtrap": {"name": "죽음의 덫", "icon": "☠️", "stack": True,
                   "desc": "첫턴 눈덩이 하나에\n덫이 설치됩니다\n그 눈덩이를 고를시\n체력을 20 잃습니다"},
     "cursed":  {"name": "저주 강화", "icon": "🔮", "stack": True,
                 "desc": "저주를 선택할시\n최대 체력이 2 감소합니다"},
     "linger":  {"name": "저주의 여한", "icon": "👻", "stack": True,
-                "desc": "저주를 받은 후\n다음 라운드는 시작시\n체력을 20 잃습니다"},
+                "desc": "저주를 받은 후\n다음 라운드는 시작시\n체력을 16 잃습니다"},
+    "jam":     {"name": "정화 방해", "icon": "🌀", "stack": False,
+                "desc": "정화 능력의 효과가\n랜덤으로 변경됩니다"},
+    "lightning": {"name": "번개", "icon": "⛈️", "stack": True,
+                  "desc": "눈보라가 올 때\n체력을 12 잃습니다"},
+    "heavysnow": {"name": "폭설", "icon": "🌨️", "stack": True,
+                  "desc": "눈보라가 올 떄\n매 턴 체력을 4 잃습니다"},
 }
 
 # 중복된 저주의 설명: 능력처럼 겹친 뒤의 효과로 보여줌 (설명 속 숫자를 개수만큼 바꿈)
 # 저주: (1개일 때 문구, 바꿀 문구 틀({v} 자리에 숫자), 개수 → 숫자)
 CURSE_STACK_TEXT = {
     "miss":    ("20%확률로", "{v}확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
-    "weight":  ("체력을 2 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
-    "smog":    ("체력을 4 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{4 * n}"),
+    "weight":  ("체력을 1 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{n}"),
+    "smog":    ("체력을 2 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
     "shock":   ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
-    "cost":    ("체력을 10 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{10 * n}"),
-    "stormup": ("효과 +100%", "효과 {v}", lambda n: f"+{100 * n}%"),
+    "cost":    ("체력을 8 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{8 * n}"),
+    "stormup": ("효과 +200%", "효과 {v}", lambda n: f"+{200 * n}%"),
     "holes":   ("골드를 1% 잃습니다", "골드를 {v} 잃습니다", lambda n: f"{n}%"),
     "pricey":  ("가격이 50% 증가합니다", "가격이 {v} 증가합니다", lambda n: f"{50 * n}%"),
-    "grudge":  ("최대 체력을 2 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
-    "blood":   ("최대 체력을 3 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
+    "grudge":  ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
+    "blood":   ("최대 체력을 2 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
     "guilt":   ("최대체력을 2 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
     "tense":   ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
     "slow":    ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
@@ -426,7 +432,9 @@ CURSE_STACK_TEXT = {
                 lambda n: f"{n}"),
     "deathtrap": ("체력을 20 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{20 * n}"),
     "cursed":  ("최대 체력이 2 감소합니다", "최대 체력이 {v} 감소합니다", lambda n: f"{2 * n}"),
-    "linger":  ("체력을 20 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{20 * n}"),
+    "linger":  ("체력을 16 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{16 * n}"),
+    "lightning": ("체력을 12 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{12 * n}"),
+    "heavysnow": ("체력을 4 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{4 * n}"),
 }
 
 
@@ -445,21 +453,24 @@ BURDEN_LINE = 0.5           # 부담감: 체력이 최대의 50% 이상이면
 BURDEN_MULT = 0.5           # 회복량 x0.5
 SHIELD_CAP = 0.8            # 생체보호막: 한 번에 최대체력의 80%까지만
 VITAL_RATE = 0.5            # 활력 저하: 잃은 체력의 50%만 회복
-WEIGHT_HP = 2               # 스킬의 무게: 능력 사용 1번에 잃는 체력
-SMOG_HP = 4                 # 대기 오염: 턴 시작마다 잃는 체력
+WEIGHT_HP = 1               # 스킬의 무게: 능력 사용 1번에 잃는 체력
+SMOG_HP = 2                 # 대기 오염: 턴 시작마다 잃는 체력
 SHOCK_MAX = 1               # 충격: 체력을 잃을 때마다 줄어드는 최대 체력
-COST_HP = 10                # 시작 비용: 레벨(라운드) 시작마다 잃는 체력
+COST_HP = 8                 # 시작 비용: 레벨(라운드) 시작마다 잃는 체력
 PILE_MULT = 0.2             # 눈더미: 상대가 처음 받는 피해 x0.2
 HOLES_RATE = 0.01           # 구멍 뚫린 주머니: 턴 시작마다 골드 1% 잃음
 PRICEY_UP = 0.5             # 바가지: 가격 +50%
-GRUDGE_MAX = 2              # 원한: 적 처치마다 최대 체력 -2
-BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -3
+GRUDGE_MAX = 1              # 원한: 적 처치마다 최대 체력 -1
+BLOOD_MAX = 2               # 피의 돈: 골드 사용마다 최대 체력 -2
 GUILT_MAX = 2               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
 TENSE_P = 60                # 긴장: 치명타 확률 -60%p
 SLOW_P = 60                 # 반응속도 저하: 회피 확률 -60%p
 WEATHER_P = 0.5             # 기상 악화: 라운드(레벨) 시작마다 50% 확률로 눈보라 한 단계 (2개면 2단계까지)
 DEATHTRAP_HP = 20           # 죽음의 덫: 덫이 있는 눈덩이를 고르면 잃는 체력 (1개마다)
-LINGER_HP = 20              # 저주의 여한: 저주를 받은 다음 라운드 시작 때 잃는 체력 (1개마다)
+STORMUP_RATE = 2            # 눈보라의 축복: 적이 얻는 눈보라 효과 +200% (1개마다)
+LIGHTNING_HP = 12           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
+HEAVYSNOW_HP = 4            # 폭설: 눈보라 중 매 턴 잃는 체력 (1개마다)
+LINGER_HP = 16              # 저주의 여한: 저주를 받은 다음 라운드 시작 때 잃는 체력 (1개마다)
 CURSED_MAX = 2              # 저주 강화: 저주를 고를 때마다 최대 체력 -2 (1개마다)
 LIMIT_USES = 4              # 제약: 한 턴에 쓸 수 있는 능력 수 (섞기 전·고르기 전·던지기 전 합쳐서)
 
@@ -467,14 +478,40 @@ LIMIT_USES = 4              # 제약: 한 턴에 쓸 수 있는 능력 수 (섞�
 def demolish():
     """저주 '철거': 가장 높은 레벨의 능력을 1레벨로 (같으면 무작위). 안내 문구를 돌려줌"""
     top = max((lv_of(k) for k in s.abilities), default=0)
+    s.demolished = s.get("demolished") or []      # 정화로 되돌릴 수 있게 기록 (철거 1개마다 하나)
     if top <= 1:
+        s.demolished.append(None)
         return "🏚️ 철거! 2레벨 이상인 능력이 없어 아무 일도 일어나지 않았어요"
     k = random.choice([k for k in s.abilities if lv_of(k) == top])
     if k == "stamina":                    # 체력 단련: 늘었던 최대 체력도 되돌림
         lose_max_hp(10 * (top - 1))
     s.ab_lv[k] = 1
+    s.demolished.append((k, top))
     a = ABILITIES[k]
     return f"🏚️ 철거! {a['icon']} {a['name']}{josa_i(a['name'])} {top}레벨에서 1레벨로 초기화됐어요"
+
+
+def remove_curse(k):
+    """저주 하나 없애기 (정화). 철거를 없애면 초기화됐던 능력을 원래 레벨로 되돌림. 덧붙일 안내를 돌려줌"""
+    if s.curses.get(k, 0) > 1:
+        s.curses[k] -= 1
+    else:
+        s.curses.pop(k, None)
+    if k != "demolish" or not s.get("demolished"):
+        return ""
+    rec = s.demolished.pop()
+    if not rec or rec[0] not in s.abilities:
+        return ""
+    ab, old = rec
+    now = lv_of(ab)
+    if old <= now:
+        return ""
+    if ab == "stamina":                   # 체력 단련: 줄었던 최대 체력도 다시
+        s.my_max += 10 * (old - now)
+        s.my_hp += 10 * (old - now)
+    s.ab_lv[ab] = old
+    a = ABILITIES[ab]
+    return f" · {a['icon']} {a['name']} {old}레벨로 복구"
 
 
 def josa_i(word):
@@ -627,11 +664,14 @@ def start_level(level):
         if s.storm_forced:
             p.step("🌩️ 기상 악화! 눈보라가 바로 시작돼요" + (" (2단계)" if s.storm_forced == 2 else ""),
                    pause=1.0)
+            curse_hp_loss(p, "⛈️", "번개", LIGHTNING_HP * ccount("lightning"))
         if s.get("linger_pending"):           # 저주의 여한: 저주를 받은 다음 라운드
             s.linger_pending = False
             curse_hp_loss(p, "👻", "저주의 여한", LINGER_HP * ccount("linger"))
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+        if s.storm_forced:                    # 폭설: 눈보라 중인 턴
+            curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
         if not p.dead("my"):
             lose_gold_holes(p)
         s.queue += p.steps
@@ -650,6 +690,7 @@ def reset_game():
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
     s.giant_tip = None                    # 거대 눈덩이 첫 등장 안내를 보여준 턴 (레벨, 턴)
     s.curses = {}                         # 가진 저주 {저주: 개수}
+    s.demolished = []                     # 철거로 초기화된 능력 기록 (능력, 원래 레벨)
     s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
@@ -704,7 +745,7 @@ def storm_val(v, opp=False):
     """눈보라가 적용된 눈덩이 피해 (예: 1 → 6 → 12)
     opp: 상대가 던지는 눈덩이 (저주 '눈보라의 축복' 1개마다 눈보라 효과 +100%)"""
     st_ = storm_stage()
-    boost = 1 + (ccount("stormup") if opp else 0)
+    boost = 1 + (STORMUP_RATE * ccount("stormup") if opp else 0)   # 눈보라의 축복: 1개마다 +200%
     if st_ >= 1:
         v += STORM_PLUS * boost
     if st_ >= 2:
@@ -726,7 +767,11 @@ def end_round():
     if maxhp_zero_death(p):
         s.queue += p.steps
         return
+    if before == 0 and after >= 1:            # 저주 '번개': 눈보라가 올 때
+        curse_hp_loss(p, "⛈️", "번개", LIGHTNING_HP * ccount("lightning"))
     curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+    if after >= 1:                            # 저주 '폭설': 눈보라 중 매 턴
+        curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
     if not p.dead("my"):
         lose_gold_holes(p)
     s.queue += p.steps
@@ -2258,11 +2303,8 @@ if s.phase == "purify":
             c.markdown(_card("curse", cu["icon"], cu["name"] + (f" x{n}" if n > 1 else ""), "저주", curse_desc(k, n)),
                        unsafe_allow_html=True)
             if c.button("제거", key=f"pu_{k}", use_container_width=True):
-                if n > 1:
-                    s.curses[k] = n - 1
-                else:
-                    del s.curses[k]
-                s.gain_msg = f"🕊️ 정화! {cu['icon']} {cu['name']} 저주를 없앴어요"
+                extra = remove_curse(k)
+                s.gain_msg = f"🕊️ 정화! {cu['icon']} {cu['name']} 저주를 없앴어요{extra}"
                 start_level(s.level + 1)
                 st.rerun()
     if not owned:                              # 혹시 저주가 없으면 그냥 다음 레벨
@@ -2298,6 +2340,11 @@ if s.phase == "clear":
                 g = rich_gold(s.level)
                 s.gold += g
                 s.gain_msg = f"💰 벼락부자! +{g:,}골드"
+            elif k == PURIFY_KEY and ccount("jam"):   # 저주 '정화 방해': 없어질 저주가 무작위
+                ck = random.choice(list(s.curses))
+                cu = CURSES[ck]
+                extra = remove_curse(ck)
+                s.gain_msg = f"🕊️ 정화! 🌀 정화 방해로 무작위 저주가 사라졌어요: {cu['icon']} {cu['name']}{extra}"
             elif k == PURIFY_KEY:
                 s.offer_boost = False
                 s.phase = "purify"            # 없앨 저주를 고르는 화면으로
