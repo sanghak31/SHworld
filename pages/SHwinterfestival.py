@@ -449,7 +449,7 @@ CURSES = {
     "limit":   {"name": "제약", "icon": "🔒", "stack": False,
                 "desc": "한 턴에 최대 4개의\n스킬만 사용 가능합니다"},
     "demolish": {"name": "철거", "icon": "🏚️", "stack": True,
-                 "desc": "가장 높은 레벨의\n스킬을 1레벨로 초기화합니다\n정화시 복구됩니다"},
+                 "desc": "가장 높은 레벨의 스킬을\n1레벨로 초기화합니다\n정화시 복구됩니다"},
     "deathtrap": {"name": "죽음의 덫", "icon": "☠️", "stack": True,
                   "desc": "첫턴 눈덩이 하나에\n덫이 설치됩니다\n그 눈덩이를 고를시\n체력을 20 잃습니다"},
     "cursed":  {"name": "저주 강화", "icon": "🔮", "stack": True,
