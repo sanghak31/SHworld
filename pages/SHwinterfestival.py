@@ -377,7 +377,7 @@ CURSES = {
     "stormup": {"name": "눈보라의 축복", "icon": "🌪️", "stack": True,
                 "desc": "적이 얻는\n눈보라의 효과 +100%"},
     "pile":    {"name": "눈더미", "icon": "⛄", "stack": False,
-                "desc": "상대방이 처음 받는\n피해를 80% 감소합니다"},
+                "desc": "상대방이 처음 받는\n피해가 80% 감소합니다"},
     "holes":   {"name": "구멍 뚫린 주머니", "icon": "🕳️", "stack": True,
                 "desc": "매턴 시작시\n골드를 1% 잃습니다"},
     "pricey":  {"name": "바가지", "icon": "🏷️", "stack": True,
@@ -392,6 +392,12 @@ CURSES = {
                 "desc": "치명타 확률이\n60% 감소합니다"},
     "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
                 "desc": "회피 확률이\n60% 감소합니다"},
+    "weather": {"name": "기상 악화", "icon": "🌩️", "stack": True, "max": 2,
+                "desc": "라운드 시작시 50%확률로\n눈보라가 즉시 시작합니다"},
+    "limit":   {"name": "제약", "icon": "🔒", "stack": False,
+                "desc": "한 턴에 최대 4개의\n스킬만 사용 가능합니다"},
+    "demolish": {"name": "철거", "icon": "🏚️", "stack": True,
+                 "desc": "즉시 가장 높은 레벨의\n스킬을 1레벨로 초기화합니다"},
 }
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
@@ -411,6 +417,32 @@ BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -3
 GUILT_MAX = 2               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
 TENSE_P = 60                # 긴장: 치명타 확률 -60%p
 SLOW_P = 60                 # 반응속도 저하: 회피 확률 -60%p
+WEATHER_P = 0.5             # 기상 악화: 라운드(레벨) 시작마다 50% 확률로 눈보라 한 단계 (2개면 2단계까지)
+LIMIT_USES = 4              # 제약: 한 턴에 쓸 수 있는 능력 수 (섞기 전·고르기 전·던지기 전 합쳐서)
+
+
+def demolish():
+    """저주 '철거': 가장 높은 레벨의 능력을 1레벨로 (같으면 무작위). 안내 문구를 돌려줌"""
+    top = max((lv_of(k) for k in s.abilities), default=0)
+    if top <= 1:
+        return "🏚️ 철거! 2레벨 이상인 능력이 없어 아무 일도 일어나지 않았어요"
+    k = random.choice([k for k in s.abilities if lv_of(k) == top])
+    if k == "stamina":                    # 체력 단련: 늘었던 최대 체력도 되돌림
+        lose_max_hp(10 * (top - 1))
+    s.ab_lv[k] = 1
+    a = ABILITIES[k]
+    return f"🏚️ 철거! {a['icon']} {a['name']}{josa_i(a['name'])} {top}레벨에서 1레벨로 초기화됐어요"
+
+
+def josa_i(word):
+    """받침이 있으면 '이', 없으면 '가'"""
+    ch = word[-1]
+    return "이" if "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 else "가"
+
+
+def limit_reached():
+    """저주 '제약': 이번 턴에 이미 최대 개수만큼 능력을 썼는지"""
+    return ccount("limit") > 0 and s.get("turn_uses", 0) >= LIMIT_USES
 
 
 def lose_max_hp(n):
@@ -439,7 +471,8 @@ def ccount(k):
 
 def pick_curses(n):
     """저주 n개 뽑기 (한 번만 가질 수 있는 저주는 이미 가졌으면 제외)"""
-    pool = [k for k, c in CURSES.items() if c["stack"] or not ccount(k)]
+    pool = [k for k, c in CURSES.items()
+            if (c["stack"] and ccount(k) < c.get("max", 10 ** 9)) or not ccount(k)]
     return random.sample(pool, min(n, len(pool)))
 
 
@@ -514,6 +547,7 @@ def new_round():
     s.ambi_used = False                   # 이번 턴에 양손잡이를 썼는지
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
+    s.turn_uses = 0                       # 저주 '제약': 이번 턴에 쓴 능력 수
 
 
 def start_level(level):
@@ -522,6 +556,9 @@ def start_level(level):
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
     s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
+    s.curse_msg = None
+    # 저주 '기상 악화': 1개마다 50% 확률로 눈보라가 한 단계씩 바로 시작 (최대 2단계)
+    s.storm_forced = sum(random.random() < WEATHER_P for _ in range(min(ccount("weather"), 2)))
     s.grudge_msg = s.shop_msg = None
     if level > 1 and ccount("vital"):     # 저주 '활력 저하': 잃은 체력의 50%만 회복
         prev_hp = min(max(prev_hp, 1), s.my_max)
@@ -540,6 +577,9 @@ def start_level(level):
         if maxhp_zero_death(p):
             s.queue += p.steps
             return
+        if s.storm_forced:
+            p.step("🌩️ 기상 악화! 눈보라가 바로 시작돼요" + (" (2단계)" if s.storm_forced == 2 else ""),
+                   pause=1.0)
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
         if not p.dead("my"):
@@ -572,6 +612,7 @@ def reset_game():
 def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
     s.cd[idx] = cd_of(s.abilities[idx]) + 1
+    s.turn_uses = s.get("turn_uses", 0) + 1           # 저주 '제약'용
     add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
     if ccount("weight"):                              # 저주: 스킬의 무게
         p = Plan()
@@ -605,7 +646,8 @@ STORM_MULT = 2
 def storm_stage():
     """0: 없음 / 1: +5 / 2: +5 그리고 2배"""
     done = s.turn - 1                         # 이미 끝난 턴 수
-    return 2 if done >= STORM_TURN_2 else 1 if done >= STORM_TURN_1 else 0
+    base = 2 if done >= STORM_TURN_2 else 1 if done >= STORM_TURN_1 else 0
+    return max(base, s.get("storm_forced", 0))  # 저주 '기상 악화'로 바로 시작한 단계
 
 
 def storm_val(v, opp=False):
@@ -1586,6 +1628,10 @@ def ability_use_cards(idxs, lock_others=False, blocked=(), frozen=False):
     lock_others: 적용중이 아닌 카드는 누를 수 없게 함
     blocked: 지금 상황에서 쓸 수 없는 능력(보유 슬롯 번호). 눌린 능력의 번호를 돌려준다."""
     clicked = None
+    if ccount("limit"):                   # 저주 '제약': 이번 턴 사용 수 안내, 다 쓰면 나머지는 사용 불가
+        st.caption(f"🔒 제약: 이번 턴에 쓴 능력 {s.get('turn_uses', 0)}/{LIMIT_USES}")
+        if limit_reached():
+            blocked = set(blocked) | {i for i in idxs if i not in s.active and i != s.mode_idx}
     for row in range(0, len(idxs), 3):
         cols = st.columns(3)
         for c, idx in zip(cols, idxs[row:row + 3]):
@@ -1618,6 +1664,7 @@ def toggle_post(clicked):
     if clicked in s.active:
         s.active.discard(clicked)
         s.cd[clicked] = 0
+        s.turn_uses = max(0, s.get("turn_uses", 0) - 1)   # 취소하면 사용 횟수도 되돌림
         if k == "swap":                       # 교체 취소: 원래 눈덩이로
             s.my_idxs = [s.swap_from]
             s.swap_from = None
@@ -2110,6 +2157,8 @@ if s.phase == "curse":
         c.markdown(curse_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"cu_{k}", use_container_width=True):
             s.curses[k] = s.curses.get(k, 0) + 1
+            if k == "demolish":                   # 철거: 고르는 즉시 효과
+                s.curse_msg = demolish()
             s.curse_offer = []
             s.phase = "clear"                     # 이어서 능력 선택
             st.rerun()
@@ -2172,6 +2221,8 @@ if s.phase == "clear":
         s.new_record = False                  # 한 번만 축하
     else:
         st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
+    if s.get("curse_msg"):
+        st.warning(s.curse_msg)
     st.subheader("능력을 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
     for c, k in zip(cols, s.offer):
