@@ -743,7 +743,7 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
 REROLL_BASE, REROLL_UP = 100, 1.20     # 리롤: 100골드에서 한 번 할 때마다 20%씩 비싸짐
 BOOST_BASE, BOOST_UP = 500, 1.50       # 강화: 500골드에서 한 번 할 때마다 50%씩 비싸짐
 CREROLL_BASE, CREROLL_UP = 1000, 1.50  # 저주 리롤: 1000골드에서 한 번 할 때마다 50%씩 비싸짐
-CSKIP_BASE, CSKIP_UP = 10000, 1.50     # 저주 스킵: 10000골드에서 한 번 할 때마다 50%씩 비싸짐
+CSKIP_BASE, CSKIP_UP = 10000, 2.00     # 저주 스킵: 10000골드에서 한 번 할 때마다 100%씩 비싸짐 (2배)
 
 
 def with_greed(g):
@@ -2127,7 +2127,7 @@ if s.phase == "curse":
     if st.button(f"⏭️ 저주 스킵 ({cs:,}골드)", key="bigbtn_curse_skip", use_container_width=True,
                  disabled=s.gold < cs):
         spend_gold(cs)
-        s.cskip_n = s.get("cskip_n", 0) + 1       # 다음 저주 스킵은 50% 더 비쌈
+        s.cskip_n = s.get("cskip_n", 0) + 1       # 다음 저주 스킵은 100% 더 비쌈 (2배)
         s.curse_offer = []
         s.phase = "clear"                         # 저주 없이 능력 선택으로
         st.rerun()
