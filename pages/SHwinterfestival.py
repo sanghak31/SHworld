@@ -83,6 +83,7 @@ def draw_ball():
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 STAMINA_HP = 20             # 체력 훈련: 얻을 때마다 최대 체력 증가량
 SACRIFICE_HP = 2            # 피의 희생: 1번 쓸 때마다 잃는 체력
+FAST_LOG = 0.25             # 스킬의 무게·피의 희생 로그 간격 (보통의 1/4)
 
 
 def farm_gold(lv=None):
@@ -644,11 +645,22 @@ def ccount(k):
     return s.get("curses", {}).get(k, 0)
 
 
+CURSE_WEIGHT_NEW = 5        # 아직 없는 저주의 등장 중요도
+CURSE_WEIGHT_OWNED = 2      # 이미 가진 저주(중복)의 등장 중요도
+
+
 def pick_curses(n):
-    """저주 n개 뽑기 (한 번만 가질 수 있는 저주는 이미 가졌으면 제외)"""
+    """저주 n개 뽑기 (한 번만 가질 수 있는 저주는 이미 가졌으면 제외)
+    중요도: 아직 없는 저주 5, 이미 가진 저주(중복) 2"""
     pool = [k for k, c in CURSES.items()
             if (c["stack"] and ccount(k) < c.get("max", 10 ** 9)) or not ccount(k)]
-    return random.sample(pool, min(n, len(pool)))
+    out = []
+    while pool and len(out) < n:
+        k = random.choices(pool, weights=[CURSE_WEIGHT_OWNED if ccount(x) else CURSE_WEIGHT_NEW
+                                          for x in pool])[0]
+        out.append(k)
+        pool.remove(k)
+    return out
 
 
 def curse_hit(n):
@@ -727,11 +739,11 @@ def maxhp_zero_death(p):
     return False
 
 
-def curse_hp_loss(p, msg_icon, name, n):
-    """저주로 체력을 잃는 단계 추가 (죽으면 패배)"""
+def curse_hp_loss(p, msg_icon, name, n, speed=1.0):
+    """저주로 체력을 잃는 단계 추가 (죽으면 패배). speed: 로그 간격 배율 (0.25면 4배 빠르게)"""
     if n <= 0 or p.dead("my"):
         return
-    p.step(f"{msg_icon} {name}! 체력 {n} 잃음", my=-n, pause=0.5, fx="hurt")
+    p.step(f"{msg_icon} {name}! 체력 {n} 잃음", my=-n, pause=0.5, fx="hurt", speed=speed)
     if p.dead("my"):
         p.do("lose")
 
@@ -843,7 +855,7 @@ def use_ability(idx):
     add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
     p = Plan()
     if ccount("weight"):                              # 저주: 스킬의 무게
-        curse_hp_loss(p, "🏋️", "스킬의 무게", WEIGHT_HP * ccount("weight"))
+        curse_hp_loss(p, "🏋️", "스킬의 무게", WEIGHT_HP * ccount("weight"), speed=FAST_LOG)
     if ccount("breath") and s.turn_uses > BREATH_FREE:   # 저주: 호흡 곤란 (3번째 능력부터)
         lost = lose_max_hp(BREATH_MAX * ccount("breath"))
         if lost:
@@ -2137,7 +2149,7 @@ class Plan:
         self.sh = {w: s.get(f"{w}_shield", 0) + sum(st_.get(f"{w}_sh", 0) for st_ in s.queue)
                    for w in ("my", "opp")}
 
-    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow"):
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0):
         ch, shc = {}, {}
         for who, n in (("my", my), ("opp", opp)):
             shc[who] = 0
@@ -2159,7 +2171,8 @@ class Plan:
             self.hp["my"] = min(self.hp["my"], self.my_max)
             msg = f"{msg} · ⚡ 최대 체력 {mx}"
         self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
-                           "ball": ball, "mx": mx, "my_sh": shc["my"], "opp_sh": shc["opp"]})
+                           "ball": ball, "mx": mx, "my_sh": shc["my"], "opp_sh": shc["opp"],
+                           "speed": speed})
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -2172,7 +2185,7 @@ BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 �
 BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
 
 
-def animate():
+def animate(speed=1.0):
     """체력 변화량을 현재 HP에 반영. 변화량이 클수록 빠르게.
     100 미만: 1씩 (약 DRAIN_TIME초), 100 이상: 여러 칸씩 BIG_DRAIN_FRAMES번에 (화면을 덜 그려서 더 빠름)"""
     big = max(abs(s.my_delta), abs(s.opp_delta))
@@ -2180,7 +2193,7 @@ def animate():
         return
     frames = big if big < BIG_DRAIN else BIG_DRAIN_FRAMES
     chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
-    interval = DRAIN_TIME / frames
+    interval = DRAIN_TIME * speed / frames     # speed 0.25: 4배 빠르게 (스킬의 무게·피의 희생)
     while s.my_delta or s.opp_delta:
         for who in ("my", "opp"):
             d = s[f"{who}_delta"]
@@ -2232,14 +2245,14 @@ def run_queue(head, default):
         if fx:
             draw_scene(fx, st_.get("ball"))   # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
             time.sleep({"me": 0.5, "me2": 0.75, "miss": 0.6, "opp": 0.5, "dodge": 0.5,
-                        "reflect": 1.0}.get(fx, 0.25))
+                        "reflect": 1.0}.get(fx, 0.25) * st_.get("speed", 1.0))
         else:
-            time.sleep(0.25)
-        animate()
+            time.sleep(0.25 * st_.get("speed", 1.0))
+        animate(st_.get("speed", 1.0))
         if s.my_hp > s.my_max:                    # 최대 체력이 줄어 넘친 체력은 잘라냄
             s.my_hp = s.my_max
             draw_hp()
-        time.sleep(st_["pause"])
+        time.sleep(st_["pause"] * st_.get("speed", 1.0))
     if s.head_msg:
         s.head_msg = None
         head.subheader(default)
@@ -2971,7 +2984,7 @@ elif s.phase == "throw":
                 p = Plan()
                 if not p.dead("my"):
                     p.step(f"🫀 피의 희생! 체력 {SACRIFICE_HP} 잃음 · 이번 눈덩이 피해 +{s.sac_n * eff('sacrifice')}%",
-                           my=-SACRIFICE_HP, pause=0.4, fx="hurt")
+                           my=-SACRIFICE_HP, pause=0.4, fx="hurt", speed=FAST_LOG)
                     if p.dead("my"):
                         p.do("lose")
                     s.queue += p.steps
@@ -2990,4 +3003,14 @@ elif s.phase == "throw":
 # ---------------------------------------------------------------- 체력 변화 처리
 # 화면을 다 그린 뒤, 쌓아 둔 로그와 체력 변화량을 순서대로 HP에 반영
 # (도중에 버튼을 눌러도 변화량이 저장돼 있어서 다음 화면에서 이어서 반영됨)
-run_queue(head_ph, HEAD_DEFAULT)
+# 잔상 방지: Streamlit은 지난 화면에만 있던 요소(예: 이전 능력 카드)를 스크립트가 끝날 때까지
+# 흐리게 남겨 둠. 연출(time.sleep) 동안 스크립트가 계속 실행되므로 그 사이에 잔상이 보임
+# → 연출하는 동안만 지난 화면의 요소(data-stale)를 숨기고, 끝나면 숨김을 해제
+stale_ph = st.empty()
+if s.queue or s.my_delta or s.opp_delta:
+    stale_ph.markdown("<style>[data-stale='true'] { display: none !important; }</style>",
+                      unsafe_allow_html=True)
+try:
+    run_queue(head_ph, HEAD_DEFAULT)
+finally:
+    stale_ph.empty()
