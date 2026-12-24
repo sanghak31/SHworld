@@ -84,6 +84,7 @@ def draw_ball():
 STAMINA_HP = 20             # 체력 훈련: 얻을 때마다 최대 체력 증가량
 SACRIFICE_HP = 2            # 피의 희생: 1번 쓸 때마다 잃는 체력
 FAST_LOG = 0.25             # 스킬의 무게·피의 희생 로그 간격 (보통의 1/4)
+HALF_LOG = 0.5              # 시작 비용·저주의 여한·대기 오염 로그 간격 (보통의 1/2)
 
 
 def farm_gold(lv=None):
@@ -814,9 +815,9 @@ def start_level(level):
             curse_hp_loss(p, "⛈️", "번개", LIGHTNING_HP * ccount("lightning"))
         if s.get("linger_pending"):           # 저주의 여한: 저주를 받은 다음 라운드
             s.linger_pending = False
-            curse_hp_loss(p, "👻", "저주의 여한", LINGER_HP * ccount("linger"))
-        curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
-        curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+            curse_hp_loss(p, "👻", "저주의 여한", LINGER_HP * ccount("linger"), speed=HALF_LOG)
+        curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"), speed=HALF_LOG)
+        curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"), speed=HALF_LOG)
         if s.storm_forced:                    # 폭설: 눈보라 중인 턴
             curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
         if not p.dead("my"):
@@ -929,7 +930,7 @@ def end_round():
         return
     if before == 0 and after >= 1:            # 저주 '번개': 눈보라가 올 때
         curse_hp_loss(p, "⛈️", "번개", LIGHTNING_HP * ccount("lightning"))
-    curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+    curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"), speed=HALF_LOG)
     if after >= 1:                            # 저주 '폭설': 눈보라 중 매 턴
         curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
     if not p.dead("my"):
