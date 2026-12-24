@@ -481,7 +481,7 @@ CURSES = {
     "snipe":   {"name": "헤더 저격", "icon": "🎯", "stack": True, "max": 2,
                 "desc": "턴 시작시 50%확률로\n가장 높은 레벨의\n사용 능력을 쓸 수 없습니다"},
     "halluc":  {"name": "환각", "icon": "🍄", "stack": False,
-                "desc": "눈덩이를 고를시 50%확률로\n상대방과 내가 고른 눈덩이의\n데미지 정보를 반대로 알게됩니다"},
+                "desc": "눈덩이를 고를시 50%확률로\n상대방과 내가 고른 눈덩이의\n데미지 정보를\n반대로 알게됩니다"},
     "poverty": {"name": "빈곤", "icon": "🪙", "stack": True,
                 "desc": "얻는 골드량이\n60% 감소합니다"},
     "aftermath": {"name": "저주의 여파", "icon": "💢", "stack": True,
