@@ -375,7 +375,7 @@ def base_opp_hp(level):
 def hp_mult(level):
     """적 체력 배율
     20~29: x2 / 30~49: 5레벨마다 2배 / 50~89: 4레벨마다 2배 / 90~99: 2레벨마다 2배 / 100~: 매 레벨 2배
-    + 70~89: 매 레벨 10%씩 더 / 90~99: 매 레벨 20%씩 더 / 100~: 매 레벨 30%씩 더 (복리)"""
+    + 50~: 매 레벨 5%씩 더 / 70~89: 10%씩 더 / 90~99: 20%씩 더 / 100~: 30%씩 더 (모두 복리)"""
     if level < 20:
         return 1
     if level < 30:
@@ -395,6 +395,7 @@ def hp_mult(level):
         m *= 1.2 ** (min(level, 99) - 89)            # 90~99: 매 레벨 +20%
     if level >= 100:
         m *= 1.3 ** (level - 99)                     # 100~: 매 레벨 +30%
+    m *= 1.05 ** (level - 49)                        # 50~: 매 레벨 +5% (위 증가와 따로 곱해짐)
     return m
 
 
@@ -816,7 +817,7 @@ def start_level(level):
             s.queue += p.steps
             return
         if ccount("deathtrap"):
-            p.step("☠️ 죽음의 덫! 눈덩이 하나에 덫이 숨겨져 있어요", pause=1.0)
+            p.step("☠️ 죽음의 덫! 눈덩이 하나에 덫이 숨겨져 있어요", pause=1.0, speed=HALF_LOG)
         if s.storm_forced:
             p.step("🌩️ 기상 악화! 눈보라가 바로 시작돼요" + (" (2단계)" if s.storm_forced == 2 else ""),
                    pause=1.0)
@@ -2800,7 +2801,7 @@ elif s.phase == "pick":
         if any(s.balls[i].get("dtrap") for i in s.my_idxs):   # 저주 '죽음의 덫'
             for i in s.my_idxs:
                 s.balls[i].pop("dtrap", None)
-            curse_hp_loss(p, "☠️", "죽음의 덫", DEATHTRAP_HP * ccount("deathtrap"))
+            curse_hp_loss(p, "☠️", "죽음의 덫", DEATHTRAP_HP * ccount("deathtrap"), speed=HALF_LOG)
             if p.dead("my"):
                 s.queue += p.steps
                 s.phase = "throw"
@@ -3015,10 +3016,17 @@ elif s.phase == "throw":
 # 잔상 방지: Streamlit은 지난 화면에만 있던 요소(예: 이전 능력 카드)를 스크립트가 끝날 때까지
 # 흐리게 남겨 둠. 연출(time.sleep) 동안 스크립트가 계속 실행되므로 그 사이에 잔상이 보임
 # → 연출하는 동안만 지난 화면의 요소(data-stale)를 숨기고, 끝나면 숨김을 해제
+# 깜빡임 방지: 연출 도중 다른 버튼을 누르면 이번 실행이 끊겨 숨김 해제가 안 될 수 있음.
+#   그대로 두면 다음 실행 첫 순간에는 화면 전체가 '지난 화면'이라 통째로 사라짐(깜빡임).
+#   그래서 숨김 규칙은 표시용 요소(.ghost-guard)가 '이번 실행에서 새로 그려진 상태'일 때만 적용되게 함.
+#   새 실행이 시작되면 이 요소도 지난 화면이 되므로 규칙이 저절로 꺼짐.
 stale_ph = st.empty()
 if s.queue or s.my_delta or s.opp_delta:
-    stale_ph.markdown("<style>[data-stale='true'] { display: none !important; }</style>",
-                      unsafe_allow_html=True)
+    stale_ph.markdown(
+        '<span class="ghost-guard"></span><style>'
+        '[data-testid="stMain"]:has([data-stale="false"] .ghost-guard) [data-stale="true"]'
+        ' { display: none !important; }</style>',
+        unsafe_allow_html=True)
 try:
     run_queue(head_ph, HEAD_DEFAULT)
 finally:
