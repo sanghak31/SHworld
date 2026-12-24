@@ -562,6 +562,7 @@ def reset_game():
     s.curses = {}                         # 가진 저주 {저주: 개수}
     s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
+    s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
     s.offer_boost = False
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
@@ -741,6 +742,8 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
 # ---------------------------------------------------------------- 골드
 REROLL_BASE, REROLL_UP = 100, 1.20     # 리롤: 100골드에서 한 번 할 때마다 20%씩 비싸짐
 BOOST_BASE, BOOST_UP = 500, 1.50       # 강화: 500골드에서 한 번 할 때마다 50%씩 비싸짐
+CREROLL_BASE, CREROLL_UP = 1000, 1.50  # 저주 리롤: 1000골드에서 한 번 할 때마다 50%씩 비싸짐
+CSKIP_BASE, CSKIP_UP = 10000, 1.50     # 저주 스킵: 10000골드에서 한 번 할 때마다 50%씩 비싸짐
 
 
 def with_greed(g):
@@ -764,6 +767,14 @@ def reroll_cost():
 
 def boost_cost():
     return int(BOOST_BASE * BOOST_UP ** s.get("boost_n", 0) * price_mult() + 0.5)
+
+
+def curse_reroll_cost():
+    return int(CREROLL_BASE * CREROLL_UP ** s.get("creroll_n", 0) * price_mult() + 0.5)
+
+
+def curse_skip_cost():
+    return int(CSKIP_BASE * CSKIP_UP ** s.get("cskip_n", 0) * price_mult() + 0.5)
 
 
 def spend_gold(n):
@@ -2102,8 +2113,25 @@ if s.phase == "curse":
             s.curse_offer = []
             s.phase = "clear"                     # 이어서 능력 선택
             st.rerun()
+    st.write("")
+    st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
+    if s.get("shop_msg"):
+        st.warning(s.shop_msg)
+    cr, cs = curse_reroll_cost(), curse_skip_cost()
+    if st.button(f"🔄 저주 리롤 ({cr:,}골드)", key="bigbtn_curse_reroll", use_container_width=True,
+                 disabled=s.gold < cr):
+        spend_gold(cr)
+        s.creroll_n = s.get("creroll_n", 0) + 1   # 다음 저주 리롤은 50% 더 비쌈
+        s.curse_offer = pick_curses(3)            # 저주 선택지 3개를 새로
+        st.rerun()
+    if st.button(f"⏭️ 저주 스킵 ({cs:,}골드)", key="bigbtn_curse_skip", use_container_width=True,
+                 disabled=s.gold < cs):
+        spend_gold(cs)
+        s.cskip_n = s.get("cskip_n", 0) + 1       # 다음 저주 스킵은 50% 더 비쌈
+        s.curse_offer = []
+        s.phase = "clear"                         # 저주 없이 능력 선택으로
+        st.rerun()
     if s.endless:
-        st.write("")
         if st.button("🏳️ 포기하기", key="bigbtn_curse_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
