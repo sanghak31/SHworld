@@ -1,1 +1,2207 @@
+import json
+import os
+import random
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 
+import streamlit as st
+
+st.set_page_config(page_title="랜덤 눈싸움", page_icon="❄️")
+
+s = st.session_state
+
+BASE_MY_HP = 20          # 내 기본 최대 HP
+
+# ---------------------------------------------------------------- 눈덩이 목록
+# 눈덩이 하나 = {"v": 수치, "t": 종류}
+#   t: "snow"(눈덩이) / "ice"(얼음덩이) / "giant"(거대 눈덩이, 회피 불가)
+#      / "giant_ice"(거대 얼음덩이, 회피 불가): v = 피해
+# 종류별 피해 목록과 레벨별 중요도 일정
+#   일정: [(이 레벨부터, (각 피해의 중요도)), ...]  가장 최근에 시작된 칸을 사용
+#   첫 칸보다 낮은 레벨에서는 등장하지 않음. 등장 확률 = 중요도 / 등장 가능한 것들의 중요도 합
+BALL_GROUPS = {
+    "snow": ([1, 3, 5, 9], [
+        (1, (5, 13, 13, 9)),
+        (40, (2, 3, 3, 2)),
+        (50, (0, 0, 0, 0)),
+    ]),
+    "ice": ([13, 15, 17], [
+        (6, (5, 3, 2)),
+        (20, (10, 8, 7)),
+        (60, (8, 6, 6)),
+        (70, (7, 4, 4)),
+        (80, (5, 3, 2)),
+        (90, (3, 1, 1)),
+        (100, (0, 0, 0)),
+    ]),
+    "giant": ([26, 30, 34], [     # 거대 눈덩이 = 얼음덩이 피해 x 2
+        (15, (5, 3, 2)),
+        (30, (10, 8, 7)),
+    ]),
+    "giant_ice": ([52, 60, 68], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 2
+        (50, (5, 3, 2)),
+    ]),
+}
+GIANT_MULT = 2              # 거대 눈덩이 피해 = 대응하는 얼음덩이 피해 x GIANT_MULT
+
+
+def ice_bonus(level):
+    """레벨 10 이후 얼음덩이 추가 피해 (누적).
+    레벨이 1 오를 때마다 (그전 레벨 // 10)만큼 더해짐
+    → 11~20레벨: +1씩, 21~30레벨: +2씩, 31~40레벨: +3씩 ..."""
+    return sum((lv - 1) // 10 for lv in range(11, level + 1))
+
+
+def draw_ball():
+    """현재 레벨에서 등장 가능한 것 중 중요도에 비례해 하나 뽑음"""
+    pool, weights = [], []
+    for t, (values, schedule) in BALL_GROUPS.items():
+        now = [w for lv, w in schedule if s.level >= lv]
+        if not now:
+            continue                          # 아직 등장 전
+        for v, w in zip(values, now[-1]):
+            if w > 0:
+                pool.append((t, v))
+                weights.append(w)
+    t, v = random.choices(pool, weights=weights)[0]
+    if t == "ice":
+        v += ice_bonus(s.level)
+    elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
+        v += ice_bonus(s.level) * GIANT_MULT
+    elif t == "giant_ice":                   # 거대 눈덩이의 2배
+        v += ice_bonus(s.level) * GIANT_MULT * 2
+    return {"v": v, "t": t}
+
+
+# ---------------------------------------------------------------- 능력 목록
+# kind: passive(상시) / shuffle(섞기 전) / pre(고르기 전) / post(던지기 전)
+# eff(lv): 보유 단계(lv)별 효과 수치. lv 1 = 처음 얻음, lv 2 = 1번 강화 ...
+# desc: 능력 설명 ({v} = 현재 효과 수치)
+# up_name / up: 이미 가진 능력을 다시 얻을 때(강화) 보여줄 이름과 설명
+#               ({a} = 지금 수치, {b} = 강화 후 수치, {ro} = 로/으로)
+#               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
+ABILITIES = {
+    "padding": dict(
+        name="패딩 착용", icon="🧥", kind="post", cd=2,
+        eff=lambda lv: 5 * lv,                        # 5 → 10 → 15 ...
+        desc="사용시 다음 눈덩이로부터\n받는 피해가 {v} 감소합니다",
+        up_name="패딩 강화",
+        up="패딩 착용의 받는 피해 감소량이 {a}→{b}{ro} 증가합니다"),
+    "pebble": dict(
+        name="자갈돌 첨가", icon="🪨", kind="passive", cd=0,
+        eff=lambda lv: 1 * lv,
+        desc="나의 눈덩이의\n데미지가 {v} 증가합니다"),
+    "rock": dict(
+        name="짱돌 첨가", icon="🗿", kind="post", cd=4,
+        eff=lambda lv: 5 * lv,
+        desc="사용시 다음 나의 눈덩이의\n데미지가 {v} 증가합니다",
+        up_name="짱돌 강화",
+        up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
+    "agile": dict(
+        name="민첩 훈련", icon="🤸", kind="passive", cd=0,
+        eff=lambda lv: min(20 * lv, 100),             # 20% → 40% → 60% ...
+        desc="상대방의 눈덩이를\n{v}% 확률로 피합니다"),
+    "roll": dict(
+        name="구르기", icon="🌀", kind="post", cd=4,
+        eff=lambda lv: min(80 + 20 * (lv - 1), 100),  # 80% → 100%
+        desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다",
+        up_name="구르기 강화",
+        up="구르기의 회피 확률이 {a}%→{b}%로 증가합니다"),
+    "radar": dict(
+        name="감지 레이더", icon="🔍", kind="pre", cd=4,
+        eff=lambda lv: min(50 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%): 0 → 50 → 100
+        desc="사용시 선택한 눈덩이 1개의\n데미지 정보를 알려줍니다",
+        up_name="감지 레이더 강화",
+        up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
+    "ambi": dict(
+        name="양손잡이", icon="🙌", kind="pre", cd=7,
+        eff=lambda lv: 20 * (lv - 1),                 # 사용한 턴 내 눈덩이 피해 증가율(%): 0 → 20 → 40
+        desc="사용시 눈덩이를\n2개 골라 던집니다",
+        up_name="양손잡이 강화",
+        up="양손잡이의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
+    "trap": dict(
+        name="가시 함정", icon="🌵", kind="pre", cd=3,
+        eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
+        desc="사용시 눈덩이를 고르고\n그 눈덩이를 상대가 고르면\n상대가 {v} 피해를 입습니다",
+        up_name="가시 함정 강화",
+        up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
+    "stamina": dict(
+        name="체력 훈련", icon="💪", kind="passive", cd=0,
+        eff=lambda lv: 10 * lv,
+        desc="나의 최대 체력이\n{v} 증가합니다"),
+    "regen": dict(
+        name="재생력", icon="🌱", kind="passive", cd=0,
+        eff=lambda lv: 1 * lv,
+        desc="눈을 고른 후\n체력을 {v} 회복합니다"),
+    "ignite": dict(
+        name="점화", icon="🔥", kind="shuffle", cd=2,
+        eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
+        desc="사용시 지정한 눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
+        up_name="점화 강화",
+        up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
+    "reflect": dict(
+        name="반사", icon="🪞", kind="post", cd=8,
+        eff=lambda lv: 5 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +5씩
+        desc="사용시 적의 눈덩이를\n반사합니다",
+        up_name="반사 강화",
+        up="반사된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
+    "swap": dict(
+        name="교체", icon="🔄", kind="post", cd=4,
+        eff=lambda lv: 3 * (lv - 1),                  # 교체된 눈덩이 추가 피해 +3씩
+        desc="사용시 나의 눈덩이를\n아무도 고르지 않은\n눈덩이로 바꿉니다",
+        up_name="교체 강화",
+        up="교체된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
+    "fishbread": dict(
+        name="붕어빵", icon="🐟", kind="post", cd=5,
+        eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
+        desc="사용시 체력을 {v} 회복합니다",
+        up_name="붕어빵 강화",
+        up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
+    "precision": dict(
+        name="정밀 훈련", icon="🎯", kind="passive", cd=0,
+        eff=lambda lv: 20 * lv,                       # 치명타 확률(%): 20 → 40 → ... (제한 없음)
+        desc="치명타 확률 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
+    "focus": dict(
+        name="집중 사격", icon="🔭", kind="post", cd=4,
+        eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
+        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가",
+        up_name="집중 사격 강화",
+        up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
+    "bless": dict(
+        name="눈의 축복", icon="✨", kind="shuffle", cd=4,
+        eff=lambda lv: 100 * lv,                      # 효과 증가율(%)
+        desc="사용시 모든 눈덩이들의\n효과가 {v}% 증가합니다",
+        up_name="눈의 축복 강화",
+        up="눈의 축복의 강화 효과가\n{a}%→{b}%로 증가합니다"),
+    "freeze": dict(
+        name="빙결", icon="🧊", kind="pre", cd=5,
+        eff=lambda lv: 50 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 50 → 100
+        desc="사용시 상대방이 이번 턴에\n눈덩이를 고르지 않습니다",
+        up_name="빙결 강화",
+        up="빙결의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
+    "frost": dict(
+        name="동결", icon="💠", kind="shuffle", cd=4,
+        eff=lambda lv: 150 * lv,                      # 선택한 눈덩이 피해 증가율(%): 150 → 300 → 450
+        desc="사용시 선택한 눈덩이 하나의\n피해를 {v}% 증가시킵니다",
+        up_name="동결 강화",
+        up="동결의 피해 증가량이\n{a}%→{b}%로 증가합니다"),
+    "merge": dict(
+        name="눈덩이 결합", icon="🔗", kind="shuffle", cd=2,
+        eff=lambda lv: 50 * (lv - 1),                 # 결합된 눈덩이 피해 증가율(%): 0 → 50 → 100 ...
+        desc="사용시 두 눈덩이를\n하나의 눈덩이로 합치고\n새 눈덩이를 뽑습니다",
+        up_name="눈덩이 결합 강화",
+        up="결합된 눈덩이의\n피해 증가량이 +{a}%→+{b}%로\n증가합니다"),
+}
+
+
+# 강화하면 '추가 피해'가 붙는 능력: 설명에 쓰는 말
+BONUS_LABEL = {"merge": "결합된 눈덩이의 피해",
+               "reflect": "반사된 눈덩이의 피해량",
+               "swap": "교체된 눈덩이의 피해량"}
+
+
+def josa_ro(n):
+    """숫자 뒤 조사: 끝자리가 0(영/십/백), 3(삼), 6(육)이면 '으로', 나머지는 '로'"""
+    return "으로" if n % 10 in (0, 3, 6) else "로"
+
+
+def lv_of(k):
+    """보유 단계. 없으면 0"""
+    return s.ab_lv.get(k, 0)
+
+
+def eff(k, lv=None):
+    lv = lv_of(k) if lv is None else lv
+    return ABILITIES[k]["eff"](lv) if lv > 0 else 0
+
+
+def cd_of(k):
+    """쿨타임"""
+    return ABILITIES[k]["cd"]
+
+
+def desc_of(k, lv=None):
+    """현재 보유 단계 기준 설명"""
+    lv = max(lv_of(k) if lv is None else lv, 1)
+    a = ABILITIES[k]
+    if k == "radar":
+        p = eff(k, lv)
+        return a["desc"] + (f"\n({p}% 확률로 다른 하나의\n눈덩이 정보도 알려줍니다)" if p else "")
+    if k == "freeze":
+        p = eff(k, lv)
+        return a["desc"] + (f"\n(상대가 받는 피해 +{p}%)" if p else "")
+    if k in BONUS_LABEL:
+        p = eff(k, lv)
+        unit = "%" if k == "merge" else ""
+        # 설명 끝의 추가 피해 표시는 짧게 (강화 카드 문구는 BONUS_LABEL 그대로)
+        label = {"merge": "눈덩이의 피해", "reflect": "눈덩이의 피해량"}.get(k, BONUS_LABEL[k])
+        return a["desc"] + (f"\n({label} +{p}{unit})" if p else "")
+    if k == "ambi":
+        p = eff(k, lv)
+        return a["desc"] + (f"\n(눈덩이 피해 +{p}%)" if p else "")
+    return a["desc"].format(v=eff(k, lv))
+
+
+def up_desc_of(k, lv=None):
+    """이미 가진 능력을 다시 얻을 때(강화) 설명. lv: 지금 단계 (없으면 보유 단계)"""
+    lv = lv_of(k) if lv is None else lv
+    a_, b_ = eff(k, lv), eff(k, lv + 1)
+    if k == "radar" and a_ == 0:
+        return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나\n눈덩이의 정보도 알려줍니다"
+    if k == "ambi" and a_ == 0:
+        return f"양손잡이 능력 사용 후\n눈덩이의 피해량 +{b_}% 증가"
+    if k == "freeze" and a_ == 0:
+        return f"빙결 사용시 상대방이\n받는 피해 +{b_}% 증가"
+    if k in BONUS_LABEL and a_ == 0:
+        return f"{BONUS_LABEL[k]} +{b_}{'%' if k == 'merge' else ''}"
+    return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
+
+
+def is_maxed(k):
+    """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등)"""
+    lv = lv_of(k)
+    return lv > 0 and eff(k, lv + 1) == eff(k, lv)
+
+
+# 화면 표시용: 상시 능력은 [상시], 나머지(섞기 전·고르기 전·던지기 전)는 모두 [사용 능력]
+KIND_LABEL = {"passive": "상시", "shuffle": "사용 능력", "pre": "사용 능력", "post": "사용 능력"}
+USE_KIND_MAX = 3        # 사용 능력(섞기 전 / 고르기 전 / 던지기 전)은 종류별 최대 3가지까지 보유
+
+# 능력 등장 중요도 (등장 확률 = 중요도 / 후보 전체 중요도 합)
+# 등장 조건을 못 채운 능력(최대 강화, 종류별 3가지 초과, 등장 레벨 조건)은 0
+WEIGHT_PASSIVE = 5      # 상시 능력 (가졌든 안 가졌든)
+WEIGHT_USE = 2          # 아직 고르지 않은 사용 능력
+WEIGHT_OWNED = 6        # 이미 고른 사용 능력 (강화)
+# 등장 레벨 조건 (이 레벨을 클리어한 보상부터 등장, 그 전은 중요도 0)
+KIND_FROM_LEVEL = {"pre": 4, "shuffle": 7}          # 고르기 전 / 섞기 전
+ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10}   # 교체, 치명타 관련
+ONLY_KIND_AT_LEVEL = {1: "passive", 2: "post"}      # 1레벨 보상은 상시만, 2레벨 보상은 던지기 전만
+CRIT_MULT = 2                                       # 치명타 피해 배율
+
+
+def unlocked(k):
+    """지금 레벨의 보상으로 나올 수 있는 능력인지"""
+    kind = ABILITIES[k]["kind"]
+    only = ONLY_KIND_AT_LEVEL.get(s.level)
+    if only and kind != only:
+        return False
+    if s.level < KIND_FROM_LEVEL.get(kind, 0):
+        return False
+    return s.level >= ABILITY_FROM_LEVEL.get(k, 0)
+
+
+def kind_tag(k):
+    """[상시] 또는 [섞기 전/고르기 전/던지기 전 · 쿨타임]"""
+    a = ABILITIES[k]
+    label = KIND_LABEL[a["kind"]]
+    return label if a["kind"] == "passive" else f"{label} · 쿨타임 {cd_of(k)}라운드"
+
+
+FINAL_LEVEL = 5    # 이 레벨을 깨면 "클리어!" → 무한모드 도전 여부를 물어봄
+OPP_HP = [8, 10, 14, 18, 24, 30, 36, 44, 52, 60]   # 레벨 1~10 상대 HP
+
+
+def opp_max_hp(level):
+    # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 n → n+1에서 n만큼 증가
+    # (10→11: +10, 11→12: +11, 12→13: +12 ...)
+    if level <= len(OPP_HP):
+        return OPP_HP[level - 1]
+    hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
+    # 레벨 20~29: x2, 레벨 30부터는 5레벨마다 2배씩 (30~34: x4, 35~39: x8, 40~44: x16 ...)
+    if level >= 30:
+        hp *= 4 * 2 ** ((level - 30) // 5)
+    elif level >= 20:
+        hp *= 2
+    return hp
+
+
+# ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
+CURSE_EVERY = 10            # 이 레벨의 배수를 클리어할 때마다 저주 선택
+CURSES = {
+    "miss":    {"name": "적중률 감소", "icon": "🥴", "stack": True,
+                "desc": "20%확률로\n적을 맞추지 못합니다"},
+    "cold":    {"name": "저체온증", "icon": "🥶", "stack": False,
+                "desc": "눈보라 오면\n나의 피해가 40% 감소합니다"},
+    "burden":  {"name": "부담감", "icon": "😰", "stack": False,
+                "desc": "나의 체력이 50%이상일때\n받는 회복량이 50% 감소합니다"},
+    "shield":  {"name": "생체보호막", "icon": "🛡️", "stack": False,
+                "desc": "상대방은 한번에\n최대체력의 80%보다 많이\n체력을 잃을 수 없습니다"},
+    "vital":   {"name": "활력 저하", "icon": "😮‍💨", "stack": False,
+                "desc": "적 처치 후\n잃은 체력의 50%만\n회복합니다"},
+    "weight":  {"name": "스킬의 무게", "icon": "🏋️", "stack": True,
+                "desc": "스킬 쓸 때마다\n체력을 2 잃습니다"},
+    "smog":    {"name": "대기 오염", "icon": "🏭", "stack": True,
+                "desc": "턴 시작시\n체력을 4 잃습니다"},
+    "shock":   {"name": "충격", "icon": "⚡", "stack": True,
+                "desc": "체력을 잃을시\n최대 체력을 1 잃습니다"},
+    "cost":    {"name": "시작 비용", "icon": "💸", "stack": True,
+                "desc": "매 라운드 시작시\n체력을 10 잃습니다"},
+    "stormup": {"name": "눈보라의 축복", "icon": "🌪️", "stack": True,
+                "desc": "적이 얻는\n눈보라의 효과 +100%"},
+    "pile":    {"name": "눈더미", "icon": "⛄", "stack": False,
+                "desc": "상대방이 처음 받는\n피해를 80% 감소합니다"},
+}
+MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
+COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
+BURDEN_LINE = 0.5           # 부담감: 체력이 최대의 50% 이상이면
+BURDEN_MULT = 0.5           # 회복량 x0.5
+SHIELD_CAP = 0.8            # 생체보호막: 한 번에 최대체력의 80%까지만
+VITAL_RATE = 0.5            # 활력 저하: 잃은 체력의 50%만 회복
+WEIGHT_HP = 2               # 스킬의 무게: 능력 사용 1번에 잃는 체력
+SMOG_HP = 4                 # 대기 오염: 턴 시작마다 잃는 체력
+SHOCK_MAX = 1               # 충격: 체력을 잃을 때마다 줄어드는 최대 체력
+COST_HP = 10                # 시작 비용: 레벨(라운드) 시작마다 잃는 체력
+PILE_MULT = 0.2             # 눈더미: 상대가 처음 받는 피해 x0.2
+
+
+def ccount(k):
+    """가진 저주 수 (없으면 0)"""
+    return s.get("curses", {}).get(k, 0)
+
+
+def pick_curses(n):
+    """저주 n개 뽑기 (한 번만 가질 수 있는 저주는 이미 가졌으면 제외)"""
+    pool = [k for k, c in CURSES.items() if c["stack"] or not ccount(k)]
+    return random.sample(pool, min(n, len(pool)))
+
+
+def curse_hit(n):
+    """상대에게 주는 피해에 저주 적용 → (최종 피해, 저주 배율, 저주가 적용됐는지)
+    저체온증(눈보라 중 x0.6) → 눈더미(이번 레벨 첫 피해 x0.2) → 생체보호막(최대체력 80%까지)"""
+    if n <= 0:
+        return n, 1, False
+    m = 1.0
+    if ccount("cold") and storm_stage():
+        m *= COLD_MULT
+    if ccount("pile") and not s.get("pile_used"):
+        m *= PILE_MULT
+        s.pile_used = True
+    out = int(n * m + 0.5) if m != 1 else n
+    capped = False
+    cap = int(opp_max_hp(s.level) * SHIELD_CAP)
+    if ccount("shield") and out > cap:
+        out, capped = cap, True
+    return out, m, (m != 1 or capped)
+
+
+def hit_tail(label_parts, mult, total):
+    """'저주 & 치명타! 1.2배 피해! 총 피해 n' 모양의 뒷부분"""
+    label = " & ".join(label_parts) + "!"
+    times = f" {mult:g}배 피해!" if round(mult, 2) != 1 else ""
+    return f"{label}{times} 총 피해 {total}"
+
+
+def curse_heal(n, hp_now):
+    """부담감: 체력이 50% 이상이면 회복량 절반 → (회복량, 저주 적용 여부)"""
+    if ccount("burden") and hp_now >= s.my_max * BURDEN_LINE:
+        return int(n * BURDEN_MULT + 0.5), True
+    return n, False
+
+
+def curse_hp_loss(p, msg_icon, name, n):
+    """저주로 체력을 잃는 단계 추가 (죽으면 패배)"""
+    if n <= 0 or p.dead("my"):
+        return
+    p.step(f"{msg_icon} {name}! 체력 {n} 잃음", my=-n, pause=0.5, fx="hurt")
+    if p.dead("my"):
+        p.do("lose")
+
+
+DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 기준 시간(초). 변화량이 클수록 빠르게
+
+
+
+# ---------------------------------------------------------------- 상태 관리
+def new_round():
+    s.balls = [draw_ball() for _ in range(3)]   # 이번 라운드 눈덩이 3개
+    s.phase = "show"                      # show -> pick -> throw
+    s.my_idxs = []
+    s.ai_idx = None
+    s.mode = None                         # None / ignite / merge / detect / double / trap
+    s.sel = []                            # 결합·양손잡이에서 고른 눈덩이들
+    s.mode_idx = None                     # 지금 쓰는 능력(보유 슬롯 번호)
+    s.detected = []
+    s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
+    s.trap_idx = None                     # 가시 함정을 설치한 눈덩이 번호
+    s.swap_from = None                    # 교체 전 내 눈덩이 번호 (교체 취소용)
+    s.ambi_used = False                   # 이번 턴에 양손잡이를 썼는지
+    s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
+    s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
+
+
+def start_level(level):
+    prev_hp = s.get("my_hp", 0) + s.get("my_delta", 0)
+    s.level = level
+    s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
+    s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
+    if level > 1 and ccount("vital"):     # 저주 '활력 저하': 잃은 체력의 50%만 회복
+        prev_hp = min(max(prev_hp, 1), s.my_max)
+        s.my_hp = min(s.my_max, prev_hp + int((s.my_max - prev_hp) * VITAL_RATE + 0.5))
+    else:
+        s.my_hp = s.my_max
+    s.opp_hp = opp_max_hp(level)
+    s.my_delta = 0                        # 나의 체력 변화량 (아직 HP에 반영 안 된 양, +회복 / -피해)
+    s.opp_delta = 0                       # 상대의 체력 변화량
+    s.queue = []                          # 순서대로 보여줄 로그와 체력 변화 (점화·함정·던지기 등)
+    s.head_msg = None                     # 지금 제목 자리에 보여줄 로그
+    s.cd = [0] * len(s.abilities)         # 능력마다 쿨타임 (레벨 시작 시 초기화)
+    new_round()
+    if level > 1:                         # 저주: 시작 비용(레벨 시작) → 대기 오염(턴 시작)
+        p = Plan()
+        curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
+        curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+        s.queue += p.steps
+
+
+def reset_game():
+    s.abilities = []                      # 보유 능력 (종류별 1칸, 중복 없음)
+    s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
+    s.my_max = BASE_MY_HP
+    s.endless = False                     # 무한모드 진행 중인지
+    s.balloons_done = False               # 이번 판에서 최고기록 풍선을 이미 띄웠는지
+    s.over_reason = "lose"                # 게임이 끝난 이유: lose(쓰러짐) / quit(포기)
+    s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
+    s.my_record = None                    # 방금 등록한 기록
+    s.confirm_quit = False
+    s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
+    s.giant_tip = None                    # 거대 눈덩이 첫 등장 안내를 보여준 턴 (레벨, 턴)
+    s.curses = {}                         # 가진 저주 {저주: 개수}
+    s.curse_offer = []
+    start_level(1)
+
+
+def use_ability(idx):
+    # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
+    s.cd[idx] = cd_of(s.abilities[idx]) + 1
+    add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
+    if ccount("weight"):                              # 저주: 스킬의 무게
+        p = Plan()
+        curse_hp_loss(p, "🏋️", "스킬의 무게", WEIGHT_HP * ccount("weight"))
+        s.queue += p.steps
+
+
+POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
+DEATH_TIME = 1.4        # 사망 모션(해골) 길이(초)
+
+
+def add_pop(icon):
+    """장면 가운데에 능력 이모티콘을 띄움 (여러 개면 겹쳐서)"""
+    s.fx_icons = [p for p in s.get("fx_icons", []) if time.time() - p[1] < POP_TIME]
+    s.fx_icons.append((icon, time.time()))
+
+
+def cancel_mode():
+    s.mode = None
+    s.mode_idx = None
+    s.sel = []
+
+
+# 눈보라: 한 레벨에서 승부가 길어지면 모든 눈덩이(나·상대) 피해 증가
+STORM_TURN_1 = 5            # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5
+STORM_TURN_2 = 10           # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5 그리고 2배
+STORM_PLUS = 5
+STORM_MULT = 2
+
+
+def storm_stage():
+    """0: 없음 / 1: +5 / 2: +5 그리고 2배"""
+    done = s.turn - 1                         # 이미 끝난 턴 수
+    return 2 if done >= STORM_TURN_2 else 1 if done >= STORM_TURN_1 else 0
+
+
+def storm_val(v, opp=False):
+    """눈보라가 적용된 눈덩이 피해 (예: 1 → 6 → 12)
+    opp: 상대가 던지는 눈덩이 (저주 '눈보라의 축복' 1개마다 눈보라 효과 +100%)"""
+    st_ = storm_stage()
+    boost = 1 + (ccount("stormup") if opp else 0)
+    if st_ >= 1:
+        v += STORM_PLUS * boost
+    if st_ >= 2:
+        v *= 1 + (STORM_MULT - 1) * boost
+    return v
+
+
+def end_round():
+    s.cd = [max(0, c - 1) for c in s.cd]
+    before = storm_stage()
+    s.turn += 1
+    new_round()
+    after = storm_stage()
+    if after != before:                       # 눈보라 시작 / 강해짐 알림
+        msg = (f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS}" if after == 1
+               else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
+        s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
+    p = Plan()                                # 저주: 대기 오염 (턴 시작마다)
+    curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+    s.queue += p.steps
+
+
+def clear_level():
+    # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
+    s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
+    # 최고기록: 무한모드에서 클리어한 가장 높은 레벨
+    s.new_record = s.endless and s.level > s.best
+    if s.new_record:
+        s.best = s.level
+    s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
+    # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
+    if s.phase == "clear" and s.level % CURSE_EVERY == 0:
+        s.curse_offer = pick_curses(3)
+        if s.curse_offer:
+            s.phase = "curse"
+
+
+def can_offer(k):
+    if is_maxed(k):                                    # 최대로 강화된 능력은 제외
+        return False
+    a = ABILITIES[k]
+    kind = a["kind"]
+    if lv_of(k) and kind != "passive" and "up" not in a:   # 강화가 없는 사용 능력(붕어빵)
+        return False
+    if lv_of(k) or kind == "passive":
+        return True
+    # 새 사용 능력: 같은 종류(섞기 전/고르기 전/던지기 전)를 이미 3가지 가졌으면 제외
+    return sum(ABILITIES[h]["kind"] == kind for h in s.abilities) < USE_KIND_MAX
+
+
+def weight_of(k):
+    if not can_offer(k):
+        return 0
+    if not unlocked(k):
+        return 0
+    if ABILITIES[k]["kind"] == "passive":
+        return WEIGHT_PASSIVE
+    return WEIGHT_OWNED if lv_of(k) else WEIGHT_USE
+
+
+# 특별 보상: 랜덤 훈련! (능력이 아니라 선택지로만 등장, 고르면 무작위 능력 2가지를 얻음)
+RANDOM_KEY = "random"
+RANDOM_FROM_LEVEL = 10      # 이 레벨 클리어 보상부터 등장
+RANDOM_COUNT = 2            # 얻는 능력 수
+WEIGHT_RANDOM = 4           # 선택지 등장 중요도
+
+
+def pick_offer(n, allow_random=True, owned_use_only=False):
+    """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음
+    owned_use_only: 사용 능력은 이미 가진 것(강화)만 (랜덤 훈련용, 상시 능력은 그대로 가능)"""
+    pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0
+            and not (owned_use_only and ABILITIES[k]["kind"] != "passive" and not lv_of(k))]
+    if allow_random and s.level >= RANDOM_FROM_LEVEL and pool:
+        pool.append(RANDOM_KEY)
+    out = []
+    while pool and len(out) < n:
+        k = random.choices(pool, weights=[WEIGHT_RANDOM if x == RANDOM_KEY else weight_of(x)
+                                          for x in pool])[0]
+        out.append(k)
+        pool.remove(k)
+    return out
+
+
+def gain(k):
+    """능력 하나 얻기 (이미 있으면 강화). 얻은 이름을 돌려줌"""
+    a = ABILITIES[k]
+    if k in s.ab_lv:
+        s.ab_lv[k] += 1
+        name = a.get("up_name", a["name"])
+    else:
+        s.abilities.append(k)
+        s.ab_lv[k] = 1
+        name = a["name"]
+    if k == "stamina":
+        s.my_max += 10
+    return f"{a['icon']} {name}"
+
+
+# 이전 버전 세션이면 새로 시작
+NEED_KEYS = ["level", "ab_lv", "endless", "sel", "swap_from", "throw_pending", "queue", "my_delta"]
+if "best" not in s:
+    s.best = 0                            # 무한모드 최고기록 (게임을 다시 시작해도 유지)
+    s.new_record = False
+if "rec_step" not in s:
+    s.rec_step, s.over_reason, s.my_record, s.confirm_quit = "ask", "lose", None, False
+    s.quit_cleared = None
+if "fx_icons" not in s:
+    s.fx_icons = []
+if "ambi_used" not in s:
+    s.ambi_used = False
+if "curses" not in s:
+    s.curses, s.curse_offer, s.pile_used = {}, [], False
+if "turn" not in s:
+    s.turn = 1                            # 하던 게임은 그대로 두고 턴 수만 새로 셈
+if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
+    reset_game()
+# 없어진 능력·눈덩이 정리 (쿠키 드롭, 쿠키)
+if any(k not in ABILITIES for k in s.abilities):
+    keep = [i for i, k in enumerate(s.abilities) if k in ABILITIES]
+    s.cd = [s.cd[i] for i in keep]
+    s.abilities = [s.abilities[i] for i in keep]
+    s.ab_lv = {k: v for k, v in s.ab_lv.items() if k in ABILITIES}
+    s.active, s.mode, s.mode_idx, s.sel = set(), None, None, []
+if any(b["t"] == "cookie" for b in s.balls):
+    s.balls = [draw_ball() if b["t"] == "cookie" else b for b in s.balls]
+
+# ---------------------------------------------------------------- 리더보드 (기록 저장)
+# 저장 위치 2가지 (자동 선택)
+#   1) 구글 스프레드시트: .streamlit/secrets.toml 에 [gcp_service_account] 와 [leaderboard] sheet_id 가 있으면 사용
+#      (requirements.txt 에 gspread 추가 필요). 앱을 다시 배포해도 기록이 유지됨
+#   2) 그 외: 앱 폴더의 leaderboard.json 파일 (설정 없이 바로 동작, 대신 서버가 재시작·재배포되면 지워질 수 있음)
+BOARD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leaderboard.json")
+BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜"]
+NAME_MAX = 20
+KST = timezone(timedelta(hours=9))
+
+
+BOARD_TTL = 30                            # 기록을 다시 불러오는 간격(초)
+
+
+def _sheet_conf():
+    """구글 시트 설정 (키 정보, 시트 ID). 설정이 없으면 None"""
+    try:
+        if "gcp_service_account" not in st.secrets or "leaderboard" not in st.secrets:
+            return None
+        return dict(st.secrets["gcp_service_account"]), st.secrets["leaderboard"]["sheet_id"]
+    except Exception:                     # secrets.toml 자체가 없을 때
+        return None
+
+
+@st.cache_resource(show_spinner=False)
+def _store():
+    """서버 전체가 함께 쓰는 리더보드 보관함 (시트 연결은 한 번만 하고, 기록은 여기 저장해 둠)"""
+    return {"ws": None, "rows": None, "t": 0.0, "tried": 0.0, "busy": False, "err": None,
+            "lock": threading.Lock()}
+
+
+def _sheet(conf):
+    """구글 시트 워크시트 (처음 한 번만 로그인·연결하고 그 뒤로는 재사용)"""
+    box = _store()
+    if box["ws"] is None:
+        import gspread                    # 구글 시트를 쓸 때만 필요
+        gc = gspread.service_account_from_dict(
+            conf[0], scopes=["https://www.googleapis.com/auth/spreadsheets"])
+        ws = gc.open_by_key(conf[1]).sheet1
+        if not ws.row_values(1):          # 빈 시트면 머리글 줄부터
+            ws.append_row(BOARD_HEADER)
+        box["ws"] = ws
+    return box["ws"]
+
+
+def _fetch_rows(conf):
+    """시트(또는 파일)에서 기록을 읽어 정리. st 함수를 쓰지 않아서 백그라운드에서도 실행 가능"""
+    if conf is not None:
+        rows = _sheet(conf).get_all_records()
+    else:
+        try:
+            with open(BOARD_FILE, encoding="utf-8") as f:
+                rows = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            rows = []
+    out = []
+    for r in rows:
+        try:
+            out.append({"닉네임": str(r["닉네임"]), "클리어 레벨": int(r["클리어 레벨"]),
+                        "무한모드": str(r.get("무한모드", "")), "날짜": str(r.get("날짜", ""))})
+        except (KeyError, ValueError, TypeError):
+            continue                      # 형식이 틀린 줄은 건너뜀
+    return out
+
+
+def _refresh(conf):
+    box = _store()
+    box["tried"] = time.time()
+    try:
+        rows = _fetch_rows(conf)
+        with box["lock"]:
+            box["rows"], box["t"], box["err"] = rows, time.time(), None
+    except Exception as e:
+        box["err"] = e
+        box["ws"] = None                  # 연결이 끊겼을 수 있으니 다음에 다시 연결
+        if box["rows"] is None:
+            raise
+    finally:
+        box["busy"] = False
+
+
+def load_board(wait=True):
+    """기록 목록: [{"닉네임", "클리어 레벨", "무한모드", "날짜"}, ...]
+    wait=False: 게임 화면용. 가지고 있는 기록을 바로 돌려주고, 오래됐으면 뒤에서 몰래 새로 불러옴
+    (구글 시트를 기다리느라 게임이 멈추지 않게). 아직 하나도 없으면 None"""
+    box = _store()
+    fresh = box["rows"] is not None and time.time() - box["t"] < BOARD_TTL
+    if fresh:
+        return list(box["rows"])
+    if not wait and box["err"] is not None and time.time() - box["tried"] < BOARD_TTL:
+        return list(box["rows"]) if box["rows"] is not None else None   # 실패 직후엔 잠시 쉼
+    conf = _sheet_conf()
+    if wait:
+        if box["busy"] and box["rows"] is not None:
+            return list(box["rows"])      # 이미 뒤에서 불러오는 중이면 기다리지 않음
+        box["busy"] = True
+        _refresh(conf)
+        return list(box["rows"] or [])
+    if not box["busy"]:
+        box["busy"] = True
+        threading.Thread(target=_refresh, args=(conf,), daemon=True).start()
+    return list(box["rows"]) if box["rows"] is not None else None
+
+
+def clean_name(name):
+    """닉네임 정리: 앞뒤 공백·줄바꿈 제거, 20자 제한, 시트 수식으로 읽히지 않게"""
+    name = " ".join(name.split())[:NAME_MAX]
+    if name[:1] in ("=", "+", "-", "@"):
+        name = "'" + name[:NAME_MAX - 1]
+    return name
+
+
+def board_error(e):
+    """구글 시트 오류를 원인과 해결 방법이 보이는 문장으로"""
+    name = type(e).__name__
+    detail = str(e).strip()
+    cause = e.__cause__ or e.__context__   # gspread는 403을 내용 없는 PermissionError로 감싸요
+    if cause is not None and str(cause).strip():
+        detail = (detail + " " + str(cause).strip()).strip()
+    if name == "SpreadsheetNotFound":
+        hint = ("시트를 찾지 못했어요. Secrets의 sheet_id가 시트 주소의 /d/ 와 /edit 사이 글자와 "
+                "똑같은지, 그 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요.")
+    elif "has not been used" in detail or "SERVICE_DISABLED" in detail or "it is disabled" in detail:
+        hint = ("Google Sheets API가 꺼져 있어요. Google Cloud 콘솔에서 이 프로젝트의 "
+                "'Google Sheets API'를 '사용'으로 켠 뒤 몇 분 기다렸다가 다시 시도해 주세요.")
+    elif "not supported for this document" in detail:
+        hint = ("이 파일은 엑셀(.xlsx) 파일이라 쓸 수 없어요. 구글 드라이브에서 '새로 만들기 → "
+                "Google 스프레드시트'로 만든 시트를 써 주세요.")
+    elif name == "PermissionError" or "PERMISSION_DENIED" in detail or "403" in detail:
+        hint = "권한이 없어요. 시트를 서비스 계정 이메일과 '편집자'로 공유했는지 확인해 주세요."
+    elif name == "ModuleNotFoundError":
+        hint = "gspread가 설치되지 않았어요. requirements.txt에 gspread>=6 줄이 있는지 확인해 주세요."
+    elif "private key" in detail.lower() or "PEM" in detail or "deserialize" in detail:
+        hint = "Secrets의 private_key 값이 잘못 붙여 넣어졌어요. 줄바꿈(\\n)까지 그대로 들어갔는지 확인해 주세요."
+    else:
+        hint = "아래 오류 내용을 알려 주세요."
+    return f"{hint}\n\n오류 내용: {name}" + (f" — {detail[:400]}" if detail else "")
+
+
+def save_record(name, level, endless):
+    entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
+             "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M")}
+    conf = _sheet_conf()
+    box = _store()
+    if conf is not None:
+        try:
+            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+        except Exception:
+            box["ws"] = None              # 연결이 오래돼 끊겼으면 한 번 다시 연결해서 시도
+            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+    else:
+        rows = _fetch_rows(None)
+        rows.append(entry)
+        with open(BOARD_FILE, "w", encoding="utf-8") as f:
+            json.dump(rows, f, ensure_ascii=False, indent=1)
+    # 다시 불러오지 않고 가지고 있는 목록에 바로 추가 (리더보드에 곧바로 보이게)
+    with box["lock"]:
+        if box["rows"] is not None:
+            box["rows"] = box["rows"] + [entry]
+        else:
+            box["t"] = 0.0
+    return entry
+
+
+def ranked(rows):
+    """클리어 레벨 높은 순, 같으면 먼저 등록한 순"""
+    return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
+
+
+def show_board(mine=None, top=20):
+    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌)"""
+    try:
+        rows = ranked(load_board())
+    except Exception as e:
+        st.error("기록을 불러오지 못했어요. " + board_error(e))
+        return
+    if not rows:
+        st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
+        return
+    if mine is not None:
+        rank = next((i + 1 for i, r in enumerate(rows)
+                     if r["닉네임"] == mine["닉네임"] and r["날짜"] == mine["날짜"]
+                     and r["클리어 레벨"] == mine["클리어 레벨"]), None)
+        if rank:
+            st.success(f"🏅 {mine['닉네임']} 님은 전체 {len(rows)}명 중 {rank}위예요!")
+    medal = {1: "🥇", 2: "🥈", 3: "🥉"}
+    table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
+              "클리어 레벨": r["클리어 레벨"],
+              "클리어 여부": "✅ 클리어" if r["클리어 레벨"] >= FINAL_LEVEL else "-",
+              "무한모드": r["무한모드"], "날짜": r["날짜"]}
+             for i, r in enumerate(rows[:top], start=1)]
+    st.dataframe(table, hide_index=True, use_container_width=True)
+
+
+SIDE_BOARD_CSS = """
+<style>
+.lb-side { position: fixed; top: 5.5rem; right: 1.5rem; width: 15rem; z-index: 50;
+    padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
+    background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
+    backdrop-filter: blur(4px); font-size: 0.9rem;
+    max-height: calc(100vh - 7rem); overflow-y: auto; }
+.lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
+.lb-side table { width: 100%; border-collapse: collapse; }
+.lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
+.lb-side td { padding: 0.28rem 0.2rem; border-top: 1px solid rgba(128, 128, 128, 0.18) !important;
+    white-space: nowrap; }
+.lb-side td.r { width: 2.1rem; text-align: center; }
+.lb-side td.n { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; }
+.lb-side td.l { text-align: right; font-weight: 600; }
+.lb-side .empty { opacity: 0.7; font-size: 0.85rem; }
+/* 오른쪽 빈 공간이 충분한 넓은 화면에서만 보여줌 (게임 화면을 가리지 않게) */
+@media (max-width: 1499px) { .lb-side { display: none; } }
+</style>
+"""
+
+
+def side_board(top=50):
+    """게임 화면 오른쪽 빈 공간에 고정되는 작은 리더보드 (50위까지, 길면 패널 안에서 스크롤)"""
+    from html import escape
+    try:
+        rows = load_board(wait=False)         # 기다리지 않음: 게임이 멈추지 않게
+    except Exception:
+        return                                # 불러오지 못하면 조용히 생략 (게임 진행이 우선)
+    medal = {1: "🥇", 2: "🥈", 3: "🥉"}
+    if rows is None:
+        inner = '<div class="empty">기록을 불러오는 중…</div>'
+    elif rows:
+        rows = ranked(rows)[:top]
+        body = "".join(
+            f'<tr><td class="r">{medal.get(i, i)}</td>'
+            f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
+            f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
+            f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+            for i, r in enumerate(rows, start=1))
+        inner = f"<table>{body}</table>"
+    else:
+        inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
+    st.markdown(SIDE_BOARD_CSS + f'<div class="lb-side"><h4>🏆 리더보드</h4>{inner}</div>',
+                unsafe_allow_html=True)
+
+
+def board_screen():
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
+                unsafe_allow_html=True)
+    st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
+    show_board()
+
+
+# ---------------------------------------------------------------- 시작 화면
+TITLE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
+.tt-hero { text-align: center; padding: 8px 0 4px; word-break: keep-all; }
+.tt-eyebrow { font-size: 1rem; font-weight: 700; letter-spacing: 0.18em; color: #12263F; }
+.tt-title { font-family: 'Black Han Sans', sans-serif; font-size: 5.2rem; line-height: 1.1;
+            color: #1565C0; margin: 4px 0; }
+.tt-tag { font-size: 1.6rem; font-weight: 800; color: #1E88E5; }
+.tt-balls { display: flex; justify-content: center; align-items: flex-end; gap: 22px; margin: 28px 0 34px; }
+.tt-ball { width: 150px; height: 165px; box-sizing: border-box; border-radius: 18px; border: 6px solid;
+           background: #fff; display: flex; flex-direction: column; align-items: center;
+           justify-content: center; gap: 6px; }
+.tt-ball .n { font-family: 'Black Han Sans', sans-serif; font-size: 4.2rem; line-height: 1; color: #12263F; }
+.tt-ball .l { font-size: 0.9rem; font-weight: 700; }
+.tt-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 22px 0 6px;
+            word-break: keep-all; }
+.tt-step { background: #EAF3FA; border-radius: 16px; padding: 18px 18px 20px; }
+.tt-step .num { width: 38px; height: 38px; border-radius: 50%; background: #12263F; color: #fff;
+                font-family: 'Black Han Sans', sans-serif; font-size: 1.3rem; display: flex;
+                align-items: center; justify-content: center; }
+.tt-step .h { font-size: 1.35rem; font-weight: 900; color: #12263F; margin: 10px 0 4px; }
+.tt-step .d { font-size: 0.98rem; line-height: 1.55; color: #2E4560; }
+.tt-best { text-align: center; font-size: 1.15rem; font-weight: 800; color: #12263F;
+           background: #FFF8E1; border-radius: 14px; padding: 14px; margin: 10px 0 4px; }
+[class*="st-key-bigbtn_"] button { height: 60px; border-radius: 8px; }
+[class*="st-key-bigbtn_"] button p { font-size: 1.25rem; font-weight: 800; }
+@media (max-width: 640px) {
+  .tt-title { font-size: 3.4rem; }
+  .tt-steps { grid-template-columns: minmax(0, 1fr); }
+  .tt-ball { width: 100px; height: 120px; }
+  .tt-ball .n { font-size: 3rem; }
+}
+</style>
+"""
+
+
+def title_screen():
+    """게임 시작 전 첫 화면"""
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="tt-hero">'
+        '<div class="tt-eyebrow">운과 기억력의 한 판 승부</div>'
+        '<div class="tt-title">랜덤 눈싸움</div>'
+        '<div class="tt-tag">섞고, 고르고, 던져라!</div>'
+        '<div class="tt-balls">'
+        '<div class="tt-ball" style="border-color:#E53935;transform:rotate(-4deg)">'
+        '<div class="n">9</div><div class="l" style="color:#C62828">내가 고른 눈덩이</div></div>'
+        '<div class="tt-ball" style="border-color:#90A4AE;background:#F4F8FB;height:185px">'
+        '<div class="n" style="color:#90A4AE">?</div><div class="l" style="color:#546E7A">피해는 비밀!</div></div>'
+        '<div class="tt-ball" style="border-color:#1E88E5;transform:rotate(4deg)">'
+        '<div class="n">5</div><div class="l" style="color:#1565C0">상대가 고른 눈덩이</div></div>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if s.best:
+        st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
+                    unsafe_allow_html=True)
+
+    # 게임 시작: 항상 레벨 1부터 새로 시작
+    if st.button("🎮 게임 시작", key="bigbtn_start", use_container_width=True, type="primary"):
+        reset_game()
+        s.screen = "game"
+        st.rerun()
+
+    st.markdown(
+        '<div class="tt-steps">'
+        '<div class="tt-step"><div class="num">1</div><div class="h">섞기</div>'
+        '<div class="d">눈덩이 3개의 피해량을<br>잘 봐 두고 섞어요</div></div>'
+        '<div class="tt-step"><div class="num">2</div><div class="h">고르기</div>'
+        '<div class="d">섞인 눈덩이 중 하나를 골라요<br>남은 건 상대의 몫!</div></div>'
+        '<div class="tt-step"><div class="num">3</div><div class="h">던지기</div>'
+        '<div class="d">상대 HP를 먼저 0으로 만들면<br>레벨 클리어!</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(f"레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 {FINAL_LEVEL}를 클리어하면 무한모드에 도전할 수 있어요.")
+
+
+# ---------------------------------------------------------------- 능력 도감
+DEX_CSS = """
+<style>
+.dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
+.dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
+.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; }
+/* 게임 화면과 같은 크기: 본문 폭에서 한 줄에 3장, 카드 모양도 게임 카드(ab-card)와 같게 */
+.dx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+           word-break: keep-all; }
+.dx-card { min-height: 250px; box-sizing: border-box; border-radius: 14px; border: 5px solid #b0bec5;
+           background: #fff; padding: 12px; text-align: center; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; }
+.dx-card.still { min-height: 210px; }
+.dx-card.passive { border-color: #43a047; } .dx-card.passive .tag { color: #43a047; }
+.dx-card.act { border-color: #fb8c00; } .dx-card.act .tag { color: #fb8c00; }
+.dx-card.rnd { border-color: #fbc02d; background: #fffde7; } .dx-card.rnd .tag { color: #f9a825; }
+.dx-card.upg { border-color: #8e24aa; background: #f3e5f5; } .dx-card.upg .tag { color: #8e24aa; }
+.dx-card.ready { border-color: #43a047; } .dx-card.ready .tag { color: #43a047; }
+.dx-card.curse { border-color: #4a148c; background: #ede7f6; } .dx-card.curse .tag { color: #c62828; }
+.dx-card .icon { font-size: 2.6rem; line-height: 1.1; }
+.dx-card .name { font-size: 1.4rem; font-weight: 800; color: #000; margin-top: 6px; }
+.dx-card .tag { font-size: 0.95rem; font-weight: 700; margin: 4px 0 8px; }
+.dx-card .desc { font-size: 1rem; font-weight: 600; color: #000; }
+.dx-card .up { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 6px 8px; border-radius: 10px;
+               background: #E8F5E9; color: #1B5E20; font-size: 0.85rem; font-weight: 600; line-height: 1.45; }
+.dx-card .up b { display: block; }
+.dx-lbl { font-size: 0.85rem; font-weight: 800; color: #546E7A; text-align: center; margin-bottom: 6px; }
+.dx-cast { margin-bottom: 18px; }
+@media (max-width: 640px) { .dx-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+"""
+
+
+def _br(t):
+    return t.replace("\n", "<br>")
+
+
+def _dx(cls, icon, name, tag, desc, extra=""):
+    return (f'<div class="dx-card {cls}"><div class="icon">{icon}</div>'
+            f'<div class="name">{name}</div><div class="tag">[{tag}]</div>'
+            f'<div class="desc">{_br(desc)}</div>{extra}</div>')
+
+
+def dex_card(k):
+    """처음 얻을 때 카드 (상시 능력은 '다시 얻으면' 안내 포함)"""
+    a = ABILITIES[k]
+    if a["kind"] == "passive":
+        return _dx("passive", a["icon"], a["name"], kind_tag(k), desc_of(k, 1),
+                   '<div class="up"><b>다시 얻으면</b>효과가 더해져요</div>')
+    return _dx("act", a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+
+
+def dex_up_card(k):
+    """강화 카드 (이미 가진 능력을 다시 얻을 때 나오는 보라색 카드)"""
+    a = ABILITIES[k]
+    return _dx("upg", a["icon"], a["up_name"], "강화", up_desc_of(k, 1))
+
+
+def dex_cast_pair(k):
+    """시전 모습: 게임 중 능력 카드 강화 전 → 강화 카드 → 1단계 강화 후 (한 줄에 3장)"""
+    a = ABILITIES[k]
+    card = lambda lv: _dx("ready still", a["icon"], a["name"], "클릭으로 사용 가능", desc_of(k, lv))
+    return ('<div class="dx-grid dx-cast">'
+            f'<div><div class="dx-lbl">강화 전</div>{card(1)}</div>'
+            f'<div><div class="dx-lbl">강화 카드</div>{dex_up_card(k)}</div>'
+            f'<div><div class="dx-lbl">1단계 강화 후</div>{card(2)}</div>'
+            '</div>')
+
+
+def dex_screen():
+    """모든 능력의 설명을 보여주는 도감"""
+    st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="dx-head">📖 능력 도감</div>'
+                '<div class="dx-sub">레벨을 클리어하면 이 중에서 능력을 하나 고를 수 있어요</div>',
+                unsafe_allow_html=True)
+    passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
+    use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
+    rnd = ('<div class="dx-card rnd"><div class="icon">🎲</div><div class="name">랜덤 훈련!</div>'
+           f'<div class="tag">[특별]</div><div class="desc">무작위 능력을<br>{RANDOM_COUNT}가지 얻습니다</div></div>')
+    st.markdown(
+        f'<div class="dx-sec">상시 능력 ({len(passive)})</div>'
+        f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
+        f'<div class="dx-sec">사용 능력 ({len(use)})</div>'
+        f'<div class="dx-grid">{"".join(dex_card(k) for k in use)}</div>'
+        f'<div class="dx-sec">사용 능력 강화</div>'
+        f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
+        f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
+        f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
+        f'<div class="dx-sub">레벨 {CURSE_EVERY}, {CURSE_EVERY * 2}, {CURSE_EVERY * 3} ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", c["desc"]) for c in CURSES.values())}</div>'
+        f'<div class="dx-sec">시전 모습</div>'
+        f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
+        f'{"".join(dex_cast_pair(k) for k in use)}',
+        unsafe_allow_html=True,
+    )
+
+
+if "screen" not in s:
+    s.screen = "title"                    # 처음 접속하면 시작 화면부터
+if s.screen in ("title", "dex", "board"):
+    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 능력 도감 / 리더보드
+        if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
+                     disabled=s.screen == "title"):
+            s.screen = "title"
+            st.rerun()
+        if st.button("📖 능력 도감", key="side_dex", use_container_width=True,
+                     disabled=s.screen == "dex"):
+            s.screen = "dex"
+            st.rerun()
+        if st.button("🏆 리더보드", key="side_board", use_container_width=True,
+                     disabled=s.screen == "board"):
+            s.screen = "board"
+            st.rerun()
+    if s.screen == "title":
+        title_screen()
+    elif s.screen == "dex":
+        dex_screen()
+    else:
+        board_screen()
+    st.stop()
+
+# ---------------------------------------------------------------- 화면 상단
+st.title("❄️ 랜덤 눈싸움")
+st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
+           + (f" · 🏆 최고기록 레벨 {s.best}" if s.best else ""))
+if s.get("gain_msg"):
+    st.success(s.gain_msg)
+    s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
+side_board()                                  # 오른쪽 빈 공간 리더보드
+
+with st.sidebar:
+    if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
+        s.screen = "title"                # 처음 화면으로 (다시 시작하면 레벨 1부터)
+        st.rerun()
+    if s.phase != "lose":                 # 포기: 한 번 더 물어본 뒤 기록 등록 화면으로
+        if not s.get("confirm_quit"):
+            if st.button("🏳️ 포기", key="quit", use_container_width=True):
+                s.confirm_quit = True
+                st.rerun()
+        else:
+            st.warning("정말 포기할까요?")
+            q1, q2 = st.columns(2)
+            if q1.button("포기", key="quit_yes", use_container_width=True, type="primary"):
+                s.confirm_quit = False
+                s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+                s.over_reason = "quit"
+                if s.phase in ("clear", "victory", "curse"):   # 방금 깬 레벨까지 클리어로 인정
+                    s.quit_cleared = s.level
+                s.phase = "lose"
+                st.rerun()
+            if q2.button("계속", key="quit_no", use_container_width=True):
+                s.confirm_quit = False
+                st.rerun()
+    st.header("내 능력")
+    st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
+    if not s.abilities:
+        st.write("아직 능력이 없어요.")
+    for idx, k in enumerate(s.abilities):
+        a = ABILITIES[k]
+        lv = lv_of(k)
+        badge = ""
+        if lv > 1:
+            badge = f" `강화 {lv - 1}`" if "up" in a else f" `x{lv}`"
+        tag = f" `{KIND_LABEL[a['kind']]}`"
+        line = f"{a['icon']} **{a['name']}**{badge}{tag}  \n{desc_of(k).replace(chr(10), ' ')}"
+        if a["kind"] != "passive":
+            line += f"  \n쿨타임 {cd_of(k)}라운드" + (
+                f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능")
+        st.markdown(line)
+    if s.curses:
+        st.header("내 저주")
+        for k, n in s.curses.items():
+            c = CURSES[k]
+            st.markdown(f"{c['icon']} **{c['name']}**{f' `x{n}`' if n > 1 else ''} `저주`  \n"
+                        f"{c['desc'].replace(chr(10), ' ')}")
+
+CARD_CSS = """
+<style>
+.sb-card {
+    height: 150px; border-radius: 14px; border: 5px solid #b0bec5;
+    background: #eceff1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; position: relative;
+}
+.sb-card .big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: #000; }
+.sb-card .tag { font-size: 0.95rem; font-weight: 700; margin-top: 4px; }
+.sb-card.flip { animation: sbflip 0.8s ease; background: #fff; }
+.sb-card.still { animation: none; }
+.sb-card.mine { border-color: #e53935; }
+.sb-card.mine .tag { color: #e53935; }
+.sb-card.opp { border-color: #1e88e5; }
+.sb-card.opp .tag { color: #1e88e5; }
+.sb-card.rest .tag { color: #78909c; }
+.sb-card.show .tag { color: #78909c; }
+/* 이번 라운드의 눈덩이: 얼음덩이는 하늘색, 거대 눈덩이는 보라색 테두리 */
+.sb-card.show.ice { border-color: #4fc3f7; } .sb-card.show.ice .tag { color: #039be5; }
+.sb-card.show.giant { border-color: #8e24aa; } .sb-card.show.giant .tag { color: #8e24aa; }
+.sb-card.show.giant_ice { border-color: #0D47A1; } .sb-card.show.giant_ice .tag { color: #0D47A1; }
+.sb-card.show.sel { border-color: #fb8c00; background: #fff3e0; }
+.ab-card {
+    min-height: 250px; border-radius: 14px; border: 5px solid #b0bec5;
+    background: #fff; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 12px; animation: sbflip 0.8s ease; margin-bottom: 8px;
+}
+.ab-card .icon { font-size: 2.6rem; line-height: 1.1; }
+.ab-card .name { font-size: 1.4rem; font-weight: 800; color: #000; margin-top: 6px; }
+.ab-card .tag { font-size: 0.95rem; font-weight: 700; margin: 4px 0 8px; }
+.ab-card .desc { font-size: 1rem; font-weight: 600; color: #000; }
+.ab-card .own { font-size: 0.85rem; font-weight: 700; color: #78909c; margin-top: 8px; }
+.ab-card.passive { border-color: #43a047; } .ab-card.passive .tag { color: #43a047; }
+.ab-card.act { border-color: #fb8c00; } .ab-card.act .tag { color: #fb8c00; }
+.ab-card.upg { border-color: #8e24aa; background: #f3e5f5; }
+.ab-card.upg .tag { color: #8e24aa; }
+.ab-card.rnd { border-color: #fbc02d; background: #fffde7; }
+.ab-card.rnd .tag { color: #f9a825; }
+.ab-card.dim { opacity: 0.45; }
+.ab-card.curse { border-color: #4a148c; background: #ede7f6; } .ab-card.curse .tag { color: #c62828; }
+.ab-card.curse .own { color: #4a148c; }
+/* 사용 가능: 초록 / 적용중: 진한 초록 / 쿨타임: 회색 */
+.ab-card.s-ready { border-color: #43a047; } .ab-card.s-ready .tag { color: #43a047; }
+.ab-card.s-active { border-color: #1b5e20; background: #e8f5e9; }
+.ab-card.s-active .tag { color: #1b5e20; }
+.ab-card.s-cool { border-color: #b0bec5; } .ab-card.s-cool .tag { color: #78909c; }
+.ab-card.s-off { border-color: #e53935; } .ab-card.s-off .tag { color: #e53935; }
+/* 카드 전체가 버튼: 투명한 버튼을 카드 위에 덮어 씌움
+   (Streamlit이 버튼 영역을 fit-content 폭으로 잡아서 강제로 카드 크기에 맞춤) */
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) { position: relative; gap: 0; }
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) [data-testid="stElementContainer"]:has(button) {
+    position: absolute !important; inset: 0 !important; margin: 0 !important;
+    width: 100% !important; height: 100% !important; max-width: none !important;
+    z-index: 2;
+}
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) [data-testid="stButton"],
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) button {
+    width: 100% !important; height: 100% !important; min-height: 0 !important;
+}
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) button { opacity: 0; cursor: pointer; }
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]) button:disabled { cursor: default; }
+:is([class*="st-key-abcard_"], [class*="st-key-ballcard_"]):has(button:not(:disabled)):hover
+    :is(.ab-card, .sb-card) { transform: translateY(-3px); transition: transform 0.15s; }
+.ab-card.still { animation: none; min-height: 210px; }
+/* 섞기 / 던지기: 가로로 긴 직사각형 버튼 */
+[class*="st-key-bigbtn_"] button {
+    height: 60px; border-radius: 8px;
+}
+[class*="st-key-bigbtn_"] button p { font-size: 1.25rem; font-weight: 800; }
+@keyframes sbflip {
+    0%   { transform: rotateY(90deg) scale(0.9); }
+    100% { transform: rotateY(0deg) scale(1); }
+}
+</style>
+"""
+st.markdown(CARD_CSS, unsafe_allow_html=True)
+
+
+def ball_text(b):
+    """카드 가운데 숫자"""
+    return str(b["v"])
+
+
+def ball_name(b, i):
+    if b["t"] == "ice":
+        return "얼음덩이"
+    if b["t"] == "giant":
+        return "거대 눈덩이"
+    if b["t"] == "giant_ice":
+        return "거대 얼음덩이"
+    return f"눈덩이 {i + 1}"
+
+
+def card_html(i, value=None, who=None, tag=None, extra_cls=""):
+    """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp' / 'rest' / 'show'"""
+    if value is None:
+        return (f'<div class="sb-card"><div class="big">❄️</div>'
+                f'<div class="tag">눈덩이 {i + 1}</div></div>')
+    tag = tag or {"mine": "내가 고른 눈덩이", "opp": "상대가 고른 눈덩이",
+                  "show": f"눈덩이 {i + 1}"}.get(who, "아무도 안 고른 눈덩이")
+    return (f'<div class="sb-card flip {who} {extra_cls}"><div class="big">{value}</div>'
+            f'<div class="tag">{tag}</div></div>')
+
+
+def _card(cls, icon, name, tag, desc, extra=""):
+    return (f'<div class="ab-card {cls}"><div class="icon">{icon}</div>'
+            f'<div class="name">{name}</div>'
+            f'<div class="tag">[{tag}]</div>'
+            f'<div class="desc">{desc.replace(chr(10), "<br>")}</div>{extra}</div>')
+
+
+def offer_card(k):
+    # 레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화) / 랜덤 훈련
+    if k == RANDOM_KEY:
+        return _card("rnd", "🎲", "랜덤 훈련!", "특별",
+                     f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다")
+    a = ABILITIES[k]
+    cls = "passive" if a["kind"] == "passive" else "act"
+    owned = lv_of(k)
+    if not owned:                                  # 처음 얻는 능력
+        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+    if "up" in a:                                  # 강화
+        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k))
+    # 상시 능력: 같은 설명, 효과만 더해짐
+    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+
+
+def curse_card(k):
+    """저주 선택 카드"""
+    c = CURSES[k]
+    return _card("curse", c["icon"], c["name"], "저주", c["desc"])
+
+
+def use_card(k, state, cd_left):
+    """state: 'active'(적용중) / 'ready'(사용 가능) / 'cool'(쿨타임 중) / 'off'(사용 불가)"""
+    a = ABILITIES[k]
+    tag = {"active": "적용중 · 다시 누르면 취소", "ready": "클릭으로 사용 가능",
+           "cool": f"남은 쿨타임 : {cd_left}", "off": "사용 불가"}[state]
+    return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
+
+
+def ability_use_cards(idxs, lock_others=False, blocked=(), frozen=False):
+    """능력 카드를 그린다. 카드 자체를 누르면 사용 / 적용중이면 취소.
+    lock_others: 적용중이 아닌 카드는 누를 수 없게 함
+    blocked: 지금 상황에서 쓸 수 없는 능력(보유 슬롯 번호). 눌린 능력의 번호를 돌려준다."""
+    clicked = None
+    for row in range(0, len(idxs), 3):
+        cols = st.columns(3)
+        for c, idx in zip(cols, idxs[row:row + 3]):
+            k = s.abilities[idx]
+            used = idx in s.active or idx == s.mode_idx   # 선택 중인 능력도 적용중으로 표시
+            ready = s.cd[idx] == 0 and not used
+            if used:
+                state = "active"
+            elif not ready:
+                state = "cool"
+            else:                                         # 쓸 수 있는 차례지만 지금 상황에서 불가
+                state = "off" if idx in blocked else "ready"
+            with c.container(key=f"abcard_{idx}"):
+                st.markdown(use_card(k, state, s.cd[idx]), unsafe_allow_html=True)
+                clickable = not frozen and (used or (ready and not lock_others and idx not in blocked))
+                if st.button(" ", key=f"use_{idx}", disabled=not clickable):
+                    clicked = idx
+    return clicked
+
+
+def rest_idx():
+    """아무도 고르지 않은 눈덩이 번호 (없으면 None)"""
+    rest = [j for j in range(len(s.balls)) if j not in s.my_idxs and j != s.ai_idx]
+    return rest[0] if rest else None
+
+
+def toggle_post(clicked):
+    """'던지기 전' 능력 켜기/끄기 (끄면 쿨타임도 되돌림)"""
+    k = s.abilities[clicked]
+    if clicked in s.active:
+        s.active.discard(clicked)
+        s.cd[clicked] = 0
+        if k == "swap":                       # 교체 취소: 원래 눈덩이로
+            s.my_idxs = [s.swap_from]
+            s.swap_from = None
+    else:
+        s.active.add(clicked)
+        use_ability(clicked)
+        if k == "swap":                       # 아무도 안 고른 눈덩이와 바꿈
+            s.swap_from = s.my_idxs[0]
+            s.my_idxs = [rest_idx()]
+
+
+def bless_mult():
+    """눈의 축복을 켜 뒀으면 눈덩이 수치 배율"""
+    on = any(s.abilities[i] == "bless" for i in s.active)
+    return 1 + eff("bless") // 100 if on else 1
+
+
+def on_shuffle():
+    """섞기 버튼: 섞기 화면일 때 한 번만 동작 (여러 번 눌러도 효과 없음)"""
+    if s.phase != "show" or s.mode is not None:
+        return
+    m = bless_mult()
+    if m > 1:                                     # 축복을 눈덩이에 확정 반영
+        s.balls = [{"v": b["v"] * m, "t": b["t"]} for b in s.balls]
+        s.active = {i for i in s.active if s.abilities[i] != "bless"}
+    random.shuffle(s.balls)
+    s.phase = "pick"
+
+
+def on_throw():
+    """던지기 버튼: 던지기 화면에서 한 번만 접수 (여러 번 눌러도 효과 없음)"""
+    if s.phase == "throw" and not s.throw_pending:
+        s.throw_pending = True
+        s.queue += resolve_throw()                # 결과를 바로 계산해서 순서대로 쌓아 둠
+
+
+hp_ph = st.empty()
+scene_ph = st.empty()                     # HP 아래 눈싸움 장면 (나 vs 상대)
+
+SCENE_CSS = """
+<style>
+.sc { position: relative; height: 150px; margin: 4px 0 6px; border-radius: 16px; overflow: hidden;
+      background: linear-gradient(#EAF3FA, #EAF3FA 62%, #FFFFFF 62%); }
+.sc.s1 { background: linear-gradient(#C9DCEC, #C9DCEC 62%, #EEF4F9 62%); }
+.sc.s2 { background: linear-gradient(#9FB8CF, #9FB8CF 62%, #DCE6EF 62%); }
+.sc .flake { position: absolute; top: -10px; border-radius: 50%; background: #fff; z-index: 0;
+             box-shadow: 0 0 0 1px rgba(144,164,174,0.35); animation-timing-function: linear;
+             animation-iteration-count: infinite; }
+.sc .f0 { animation-name: sc-fall0; } .sc .f1 { animation-name: sc-fall1; } .sc .f2 { animation-name: sc-fall2; }
+@keyframes sc-fall0 { to { transform: translate(8px, 170px); } }
+@keyframes sc-fall1 { to { transform: translate(220px, 170px); } }
+@keyframes sc-fall2 { to { transform: translate(520px, 170px); } }
+.sc .who, .sc .ball, .sc .pop { z-index: 1; }
+.sc .who { position: absolute; top: 34px; width: 74px; height: 74px; border-radius: 50%;
+           display: flex; align-items: center; justify-content: center; color: #fff;
+           font-weight: 900; font-size: 1.05rem; box-shadow: 0 6px 0 rgba(18,38,63,0.12); }
+.sc .me { left: 8%; background: #E53935; animation: sc-bob 1.6s ease-in-out infinite; }
+.sc .op { right: 8%; background: #1E88E5; animation: sc-bob 1.6s ease-in-out 0.8s infinite; }
+/* 빙결: 상대가 네모난 하늘색 얼음 안에 갇힘, 위아래로 흔들리는 동작 멈춤 (맞으면 얼음째 흔들림) */
+.sc .op.frozen { animation: none; }
+.sc .op .ice { position: absolute; inset: -12px; border-radius: 10px; border: 3px solid #4FC3F7;
+               background: rgba(179, 229, 252, 0.55);
+               box-shadow: inset 6px 6px 0 rgba(255, 255, 255, 0.55), 0 4px 0 rgba(18, 38, 63, 0.10); }
+.sc .ball { position: absolute; top: 52px; width: 26px; height: 26px; opacity: 0; }
+.sc .ball i { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fff;
+              border: 3px solid #90A4AE; box-sizing: border-box; }
+.sc .to-op { animation: sc-to-op 0.5s linear forwards; }
+.sc .to-me { animation: sc-to-me 0.5s linear forwards; }
+.sc .ball i { animation: sc-arc 0.5s ease-in-out; }
+/* 던지는 눈덩이 모양: 얼음은 하늘색, 거대는 큰 원 (작은 원 = 지금 눈덩이 크기 26px) */
+.sc .ball.ice i, .sc .ball.giant_ice i { background: #B3E5FC; border-color: #4FC3F7; }
+.sc .ball.giant, .sc .ball.giant_ice { top: 43px; width: 44px; height: 44px; }
+.sc .ball.giant i, .sc .ball.giant_ice i { width: 44px; height: 44px; border-width: 4px; }
+.sc .late, .sc .late i { animation-delay: 0.5s; }
+.sc .op.hit { animation: sc-shake 0.4s 0.45s; }
+.sc .me.hit { animation: sc-shake 0.4s 0.45s; }
+.sc .me.hop { animation: sc-hop 0.5s 0.15s; }
+.sc .me.heal, .sc .op.heal { animation: sc-heal 0.8s; }
+.sc .op.zap, .sc .me.zap { animation: sc-shake 0.4s; }
+.sc .ball.over { top: 6px; }
+.sc .op.hit.late { animation: sc-shake 0.4s 0.95s; }
+/* 양손잡이: 눈덩이 2개가 차례로 날아가고, 상대는 두 번 맞음 */
+.sc .ball.second { margin-top: 14px; }
+.sc .second, .sc .second i { animation-delay: 0.25s; }
+.sc .op.hit2 { animation: sc-shake 0.3s 0.45s, sc-shake 0.3s 0.75s; }
+@keyframes sc-bob { 50% { transform: translateY(-6px); } }
+@keyframes sc-to-op { 0% { left: calc(8% + 70px); opacity: 1; } 96% { opacity: 1; }
+                      100% { left: calc(92% - 96px); opacity: 0; } }
+@keyframes sc-to-me { 0% { left: calc(92% - 96px); opacity: 1; } 96% { opacity: 1; }
+                      100% { left: calc(8% + 70px); opacity: 0; } }
+@keyframes sc-arc { 50% { transform: translateY(-46px); } }
+@keyframes sc-shake { 20% { transform: translateX(-9px); } 40% { transform: translateX(9px); }
+                      60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
+@keyframes sc-hop { 50% { transform: translateY(-34px); } }
+@keyframes sc-heal { 50% { box-shadow: 0 0 0 12px rgba(67,160,71,0.35); } }
+.sc .skull { position: absolute; top: 42px; font-size: 38px; line-height: 1; opacity: 0; z-index: 3;
+             transform: translateX(-50%); animation: sc-skull 1.4s ease-out forwards; pointer-events: none;
+             }
+.sc .skull.sk-me { left: calc(8% + 37px); } .sc .skull.sk-op { left: calc(92% - 37px); }
+@keyframes sc-skull { 0% { opacity: 1; transform: translateX(-50%) scale(0.6); }
+                      25% { opacity: 1; transform: translateX(-50%) translateY(-6px) scale(1.1); }
+                      100% { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(2.4); } }
+.sc .pop { position: absolute; left: 50%; top: 50%; font-size: 39px; line-height: 1; opacity: 0;
+           transform: translate(-50%, -50%); animation: sc-pop 1s ease-out forwards; pointer-events: none; }
+@keyframes sc-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
+                    25% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+                    100% { opacity: 0; transform: translate(-50%, -50%) scale(2.6); } }
+@media (prefers-reduced-motion: reduce) { .sc * { animation: none !important; } .sc .ball, .sc .pop, .sc .flake, .sc .skull { display: none; } }
+</style>
+"""
+
+
+def draw_scene(fx=None, ball="snow"):
+    """나(빨강) vs 상대(파랑) 눈싸움 장면. fx: 이번에 보여줄 동작
+    me: 내가 던져 맞힘 / opp: 상대가 던져 맞음 / dodge: 상대 눈덩이 피함 / reflect: 반사
+    zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
+    me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal", "hurt": "zap"}.get(fx, "")
+    op_cls = {"me": "hit", "me2": "hit2", "reflect": "hit", "zap": "zap"}.get(fx, "")
+    frozen = (s.phase in ("show", "pick", "throw")
+              and any(s.abilities[i] == "freeze" for i in s.active))   # 빙결이 켜져 있는 동안
+    if frozen:
+        op_cls += " frozen"
+    # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
+    b = ball or "snow"
+    b1, _, b2 = b.partition("|")              # 양손잡이: "snow|ice"처럼 두 개
+    balls = {
+        "me2": (f'<div class="ball {b1} to-op"><i></i></div>'
+                f'<div class="ball {b2 or b1} to-op second"><i></i></div>'),
+        "me": f'<div class="ball {b} to-op"><i></i></div>',
+        # 빗나감(저주 '적중률 감소'): 상대 위로 날아가 맞지 않음
+        "miss": (f'<div class="ball {b1} to-op over"><i></i></div>'
+                 + (f'<div class="ball {b2} to-op over second"><i></i></div>' if b2 else "")),
+        "opp": f'<div class="ball {b} to-me"><i></i></div>',
+        "dodge": f'<div class="ball {b} to-me"><i></i></div>',
+        "reflect": f'<div class="ball {b} to-me"><i></i></div><div class="ball {b} to-op late"><i></i></div>',
+    }.get(fx, "")
+    if fx == "reflect":
+        op_cls = "hit late"
+    # 방금 사용한 능력이 있으면 가운데에 이모티콘이 커지며 사라지는 이펙트 (한 번만)
+    # 이모티콘 이펙트: 화면이 다시 그려져도 시작한 시점부터 이어서 재생 (끝난 건 지움)
+    now = time.time()
+    s.fx_icons = [p for p in s.get("fx_icons", []) if now - p[1] < POP_TIME]
+    for icon, t0 in s.fx_icons:
+        balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
+    ice = '<span class="ice"></span>' if frozen else ""
+    # 사망 모션: 죽은 쪽 위에 해골이 떠서 커지며 사라짐 (화면이 다시 그려져도 이어서 재생)
+    death = s.get("death")
+    if death and now - death[1] < DEATH_TIME:
+        balls += (f'<div class="skull sk-{death[0]}" style="animation-delay: -{now - death[1]:.2f}s">'
+                  '💀</div>')
+    # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
+    stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
+    # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
+    count, speed, start, sizes = {0: (14, 1.0, 0, (3, 4, 4, 5, 6)),
+                                  1: (60, 0.45, -40, (3, 4, 5, 5, 6)),
+                                  2: (120, 0.25, -80, (4, 5, 5, 6, 7))}[stage]
+    rng = random.Random(7)                    # 같은 자리에 같은 눈 (화면이 다시 그려져도 이어서 내림)
+    flakes = ""
+    for _ in range(count):
+        size = rng.choice(sizes)
+        dur = rng.uniform(4.0, 7.0) * speed
+        delay = -((now + rng.uniform(0, 10)) % dur)    # 지금 시각 기준으로 이어서 재생
+        left = rng.uniform(start, 100)          # 바람이 셀수록 왼쪽 밖에서부터 날아 들어옴
+        flakes += (f'<i class="flake f{stage}" style="left:{left:.1f}%;width:{size}px;height:{size}px;'
+                   f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
+    # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
+    scene_ph.markdown(
+        f'{SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
+        f'<div class="who me {me_cls}">나</div>'
+        f'<div class="who op {op_cls}">상대{ice}</div>{balls}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def hp_row(label, hp, max_hp, color, track):
+    pct = max(hp, 0) / max_hp * 100
+    return (
+        '<div style="display:flex;align-items:center;margin-bottom:10px;">'
+        f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
+        f'<div style="flex:1;position:relative;height:34px;border-radius:17px;background:{track};overflow:hidden;">'
+        f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
+        '<div style="position:absolute;inset:0;display:flex;align-items:center;'
+        'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
+        f'{max(hp, 0)} / {max_hp}</div></div></div>'
+    )
+
+
+def draw_hp():
+    # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
+    hp_ph.markdown(
+        hp_row("내 HP", s.my_hp, s.my_max, "#e53935", "#ffcdd2")
+        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb"),
+        unsafe_allow_html=True,
+    )
+
+
+def max_of(who):
+    return s.my_max if who == "my" else opp_max_hp(s.level)
+
+
+def logical_hp(who):
+    """실제 체력 = 화면의 HP + 체력 변화량 + 아직 순서를 기다리는 변화"""
+    queued = sum(step.get(who, 0) for step in s.queue)
+    return s[f"{who}_hp"] + s[f"{who}_delta"] + queued
+
+
+class Plan:
+    """체력 변화와 로그를 순서대로 계획 (실제 체력 기준으로 0~최대 범위 안에서만 변화)"""
+
+    def __init__(self):
+        self.hp = {"my": logical_hp("my"), "opp": logical_hp("opp")}
+        self.steps = []
+        self.my_max = max(1, s.my_max + sum(st_.get("mx", 0) for st_ in s.queue))
+
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow"):
+        ch = {}
+        for who, n in (("my", my), ("opp", opp)):
+            top = self.my_max if who == "my" else max_of(who)
+            new = min(max(self.hp[who] + n, 0), top)
+            ch[who] = new - self.hp[who]
+            self.hp[who] = new
+        mx = 0
+        if ch["my"] < 0 and ccount("shock") and self.my_max > 1:   # 저주 '충격': 최대 체력 감소
+            mx = -min(SHOCK_MAX * ccount("shock"), self.my_max - 1)
+            self.my_max += mx
+            self.hp["my"] = min(self.hp["my"], self.my_max)
+            msg = f"{msg} · ⚡ 최대 체력 {mx}"
+        self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
+                           "ball": ball, "mx": mx})
+
+    def do(self, what):                       # "end" / "clear" / "lose"
+        self.steps.append({"do": what})
+
+    def dead(self, who):
+        return self.hp[who] <= 0
+
+
+BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 번에 반영 (큰 피해를 빨리)
+BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
+
+
+def animate():
+    """체력 변화량을 현재 HP에 반영. 변화량이 클수록 빠르게.
+    100 미만: 1씩 (약 DRAIN_TIME초), 100 이상: 여러 칸씩 BIG_DRAIN_FRAMES번에 (화면을 덜 그려서 더 빠름)"""
+    big = max(abs(s.my_delta), abs(s.opp_delta))
+    if big == 0:
+        return
+    frames = big if big < BIG_DRAIN else BIG_DRAIN_FRAMES
+    chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
+    interval = DRAIN_TIME / frames
+    while s.my_delta or s.opp_delta:
+        for who in ("my", "opp"):
+            d = s[f"{who}_delta"]
+            if d:
+                step = min(abs(d), chunk[who]) * (1 if d > 0 else -1)
+                s[f"{who}_hp"] += step
+                s[f"{who}_delta"] -= step
+                if s[f"{who}_hp"] <= 0:           # HP가 0이 된 순간 바로 사망 모션
+                    start_death("me" if who == "my" else "op")
+        draw_hp()
+        time.sleep(interval)
+
+
+def start_death(who):
+    """사망 모션 시작 (이미 재생 중이면 다시 시작하지 않음)"""
+    d = s.get("death")
+    if d and d[0] == who and time.time() - d[1] < DEATH_TIME:
+        return
+    s.death = (who, time.time())
+    draw_scene()
+
+
+def run_queue(head, default):
+    """쌓아 둔 로그·체력 변화를 순서대로 처리 (버튼을 눌러 화면이 다시 그려져도 이어서 진행)"""
+    animate()                                 # 끊겼던 변화가 있으면 마저 반영
+    while s.queue:
+        st_ = s.queue.pop(0)
+        if "do" in st_:
+            s.head_msg = None
+            if st_["do"] == "end":
+                end_round()
+            elif st_["do"] == "clear":
+                start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
+                clear_level()
+            else:
+                start_death("me")                 # 사망 모션: 내 위에 해골
+                s.over_reason = "lose"
+                s.phase = "lose"
+            st.rerun()
+        s.my_delta += st_["my"]
+        s.opp_delta += st_["opp"]
+        if st_.get("mx"):                         # 저주 '충격': 최대 체력이 줄어듦
+            s.my_max = max(1, s.my_max + st_["mx"])
+        s.head_msg = st_["msg"]
+        head.subheader(st_["msg"])
+        fx = st_.get("fx")
+        if fx:
+            draw_scene(fx, st_.get("ball"))   # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
+            time.sleep({"me": 0.5, "me2": 0.75, "miss": 0.6, "opp": 0.5, "dodge": 0.5,
+                        "reflect": 1.0}.get(fx, 0.25))
+        else:
+            time.sleep(0.25)
+        animate()
+        if s.my_hp > s.my_max:                    # 최대 체력이 줄어 넘친 체력은 잘라냄
+            s.my_hp = s.my_max
+            draw_hp()
+        time.sleep(st_["pause"])
+    if s.head_msg:
+        s.head_msg = None
+        head.subheader(default)
+
+
+def compute_throw():
+    """던지기 화면의 피해 계산 (화면 표시와 실제 던지기에 같이 사용)"""
+    c = {}
+    act = {s.abilities[i] for i in s.active}
+    c["act"] = act
+    pebble = eff("pebble")                                     # 상시
+    rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
+    padding = eff("padding") if "padding" in act else 0
+    reflect = "reflect" in act
+    swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
+    c["padding"], c["reflect"] = padding, reflect
+
+    # 내 눈덩이: 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
+    my_text, my_final, my_base = {}, [], []
+    first = True
+    for i in s.my_idxs:
+        b = s.balls[i]
+        # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
+        plus = storm_val(b["v"]) - b["v"] + pebble + (rock if first else 0) + swap_bonus
+        # 양손잡이 강화: 사용한 턴 눈덩이 피해 증가 (지금 피해 기준으로 + 에 더해서 표시)
+        if s.ambi_used and eff("ambi"):
+            plus = int((b["v"] + plus) * (100 + eff("ambi")) / 100 + 0.5) - b["v"]
+        first = False
+        my_base.append(b["v"])
+        my_final.append(b["v"] + plus)
+        my_text[i] = f"{b['v']}+{plus}" if plus else f"{b['v']}"
+    c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
+    c["total"] = sum(my_final)
+    # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
+    # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
+    raw = eff("precision") + (eff("focus") if "focus" in act else 0)
+    c["crit_p"] = min(raw, 100) / 100
+    c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
+    # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
+    c["freeze_mult"] = (100 + eff("freeze")) / 100 if "freeze" in act else 1
+
+    ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
+    ai_attack = ai_b is not None
+    ai_final, ai_text = 0, ""
+    if ai_attack:
+        sv = storm_val(ai_b["v"], opp=True)      # 눈보라 적용 (저주 '눈보라의 축복'이면 더 강함)
+        ai_final = max(0, sv - padding)
+        if padding:
+            ai_text = str(ai_final)               # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
+        elif sv != ai_b["v"]:
+            ai_text = f"{ai_b['v']}+{sv - ai_b['v']}"   # 눈보라: 3 → 3+5 → 3+13
+        else:
+            ai_text = str(ai_b["v"])
+        if reflect and eff("reflect"):            # 강화된 반사: 추가 피해를 + 형태로 표시
+            ai_text = f"{ai_b['v']}+{storm_val(ai_b['v']) - ai_b['v'] + eff('reflect')}"
+    c["ai_b"], c["ai_attack"], c["ai_final"], c["ai_text"] = ai_b, ai_attack, ai_final, ai_text
+
+    agile_p = eff("agile") / 100
+    roll_p = eff("roll") / 100 if "roll" in act else 0
+    c["ai_giant"] = ai_attack and ai_b["t"] in ("giant", "giant_ice")   # 회피 불가
+    # 거대 눈덩이는 회피 불가
+    c["dodge_p"] = 0 if c["ai_giant"] else 1 - (1 - agile_p) * (1 - roll_p)
+    return c
+
+
+def resolve_throw():
+    """던지기 결과를 계산해서 로그·체력 변화 순서를 만듦"""
+    c = compute_throw()
+    p = Plan()
+    my_ts = [s.balls[i]["t"] for i in s.my_idxs]
+    miss_p = 1 - (1 - MISS_P) ** ccount("miss")              # 저주 '적중률 감소' (각각 20%)
+    if c["my_final"] and random.random() < miss_p:
+        p.step("나의 눈덩이! 저주! 빗나갔어요! 총 피해 0", pause=0.8, fx="miss", ball="|".join(my_ts[:2]))
+    elif c["my_final"]:
+        total = c["total"]
+        crit = random.random() < c["crit_p"]                 # 치명타: 2배 (+ 초과 확률만큼)
+        fz = c["freeze_mult"] > 1                            # 빙결 강화: 받는 피해 증가
+        # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
+        m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
+        if m != 1:
+            total = int(total * m + 0.5)
+        total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
+        if cursed:
+            parts = ["저주"] + (["치명타"] if crit else []) + (["빙결"] if fz else [])
+            msg = "나의 눈덩이! " + hit_tail(parts, m * cm, total)
+        elif crit or fz:
+            label = "빙결 & 치명타!" if crit and fz else "빙결!" if fz else "치명타!"
+            msg = f"나의 눈덩이! {label} {m:g}배 피해! 총 피해 {total}"
+        else:
+            # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
+            my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
+            msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
+        if len(my_ts) > 1:                                 # 양손잡이: 눈덩이 2개를 차례로 던짐
+            p.step(msg, opp=-total, fx="me2", ball="|".join(my_ts[:2]))
+        else:
+            p.step(msg, opp=-total, fx="me", ball=my_ts[0])
+        if p.dead("opp"):
+            p.do("clear")
+            return p.steps
+
+    # 상대의 눈덩이
+    ai_b = c["ai_b"]
+    if c["ai_attack"] and c["reflect"]:
+        # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
+        n = storm_val(ai_b["v"]) + eff("reflect")
+        n2, cm, cursed = curse_hit(n)
+        msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
+               else f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}")
+        p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
+        if p.dead("opp"):
+            p.do("clear")
+            return p.steps
+    elif c["ai_attack"]:
+        if random.random() < c["dodge_p"]:
+            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+        else:
+            n = c["ai_final"]
+            p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
+                   my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"])
+            if p.dead("my"):
+                p.do("lose")
+                return p.steps
+    p.do("end")
+    return p.steps
+
+
+draw_hp()
+draw_scene()                              # 게임을 시작한 뒤에는 능력 선택·무한모드·패배 화면에서도 계속
+st.divider()
+
+# 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
+if s.phase in ("show", "pick", "throw") and storm_stage():
+    _b = 1 + ccount("stormup")
+    st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
+               + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else "")
+               + (f" (상대 눈덩이 +{STORM_PLUS * _b}" + (f" 그리고 {1 + (STORM_MULT - 1) * _b}배" if storm_stage() == 2 else "")
+                  + ")" if _b > 1 else ""), icon="🌨️")
+
+# 거대 눈덩이가 이번 판에서 처음 나온 턴에만: 피할 수 없다는 안내 (눈보라 알림과 같은 자리)
+if s.phase in ("show", "pick", "throw") and any(b["t"] in ("giant", "giant_ice") for b in s.balls):
+    if s.get("giant_tip") is None:
+        s.giant_tip = (s.level, s.turn)
+    if s.giant_tip == (s.level, s.turn):
+        st.warning("거대 눈덩이 등장! 거대 눈덩이는 피할 수 없어요", icon="⚠️")
+
+# ---------------------------------------------------------------- 레벨 클리어: 능력 선택
+if s.phase == "victory":
+    st.success(f"🏆 클리어! 레벨 {FINAL_LEVEL}까지 모두 이겼어요!")
+    st.subheader("무한모드에 도전할까요?")
+    st.write(f"지금 가진 능력을 그대로 가지고 레벨 {FINAL_LEVEL + 1}부터 계속 싸워요. "
+             "상대 HP는 레벨이 오를수록 점점 더 많이 늘어나요.")
+    c1, c2 = st.columns(2)
+    if c1.button("♾️ 무한모드 도전", key="bigbtn_endless", use_container_width=True):
+        s.endless = True
+        s.phase = "clear"                 # 평소처럼 능력을 하나 고른 뒤 레벨 11 시작
+        st.rerun()
+    if c2.button("🏳️ 포기하기", key="bigbtn_restart", use_container_width=True):
+        s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+        s.over_reason = "quit"
+        s.quit_cleared = FINAL_LEVEL      # 마지막 레벨까지 모두 깬 상태에서 포기
+        s.phase = "lose"                  # 기록 등록 화면으로
+        st.rerun()
+    st.stop()
+
+if s.phase == "curse":
+    st.success(f"🎉 레벨 {s.level} 클리어!")
+    st.subheader("저주를 하나 고르세요 (3가지 중 1)")
+    cols = st.columns(3)
+    for c, k in zip(cols, s.curse_offer):
+        c.markdown(curse_card(k), unsafe_allow_html=True)
+        if c.button("선택", key=f"cu_{k}", use_container_width=True):
+            s.curses[k] = s.curses.get(k, 0) + 1
+            s.curse_offer = []
+            s.phase = "clear"                     # 이어서 능력 선택
+            st.rerun()
+    if s.endless:
+        st.write("")
+        if st.button("🏳️ 포기하기", key="bigbtn_curse_quit", use_container_width=True):
+            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+            s.over_reason = "quit"
+            s.quit_cleared = s.level              # 방금 깬 레벨까지 클리어
+            s.confirm_quit = False
+            s.phase = "lose"
+            st.rerun()
+    st.stop()
+
+if s.phase == "clear":
+    if s.new_record:
+        if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
+            st.balloons()
+            s.balloons_done = True
+        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!")
+        s.new_record = False                  # 한 번만 축하
+    else:
+        st.success(f"🎉 레벨 {s.level} 클리어!")
+    st.subheader("능력을 하나 고르세요 (3가지 중 1)")
+    cols = st.columns(3)
+    for c, k in zip(cols, s.offer):
+        c.markdown(offer_card(k), unsafe_allow_html=True)
+        if c.button("선택", key=f"ab_{k}", use_container_width=True):
+            if k == RANDOM_KEY:
+                # 랜덤 훈련: 하나씩 뽑아서 얻음 (얻을 때마다 종류별 제한·강화 상태를 다시 반영)
+                got = []
+                for _ in range(RANDOM_COUNT):
+                    pick = pick_offer(1, allow_random=False, owned_use_only=True)
+                    if pick:
+                        got.append(gain(pick[0]))
+                s.gain_msg = "🎲 랜덤 훈련! 얻은 능력: " + ", ".join(got) if got else None
+            else:
+                gain(k)                       # 이미 가진 능력이면 강화
+            start_level(s.level + 1)
+            st.rerun()
+    if s.endless:                             # 무한모드: 능력을 고르지 않고 여기서 끝낼 수 있음
+        st.write("")
+        if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
+            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+            s.over_reason = "quit"
+            s.quit_cleared = s.level          # 방금 깬 레벨까지 클리어
+            s.confirm_quit = False
+            s.phase = "lose"                  # 기록 등록 화면으로
+            st.rerun()
+    st.stop()
+
+if s.phase == "lose":
+    # 지금 레벨은 못 깼으니 그 전 레벨까지 클리어 (무한모드 질문에서 포기했으면 마지막 레벨)
+    cleared = s.get("quit_cleared") or s.level - 1
+    if s.get("over_reason") == "quit":
+        st.warning(f"🏳️ 포기했어요. 레벨 {cleared}까지 클리어!")
+    else:
+        st.error("💀 눈덩이에 맞아 쓰러졌어요... 능력을 모두 잃었어요.")
+    if s.best:
+        st.info("🏆 최고기록 갱신에 도전해보세요!")
+
+    step = s.get("rec_step", "ask")
+    if step == "ask":
+        # 무한모드 도전 화면처럼: 기록을 등록할지 물어봄
+        st.subheader("기록을 등록하시겠습니까?")
+        st.write(f"이번 기록: **레벨 {cleared} 클리어**" + (" · ♾️ 무한모드" if s.endless else ""))
+        c1, c2 = st.columns(2)
+        if c1.button("📝 기록 등록", key="bigbtn_rec_yes", use_container_width=True, type="primary"):
+            s.rec_step = "name"
+            st.rerun()
+        if c2.button("등록 안 함", key="bigbtn_rec_no", use_container_width=True):
+            s.rec_step = "skip"
+            st.rerun()
+        st.stop()
+
+    if step == "name":
+        st.subheader("닉네임을 입력하세요")
+        with st.form("rec_form"):
+            name = st.text_input(f"닉네임 (최대 {NAME_MAX}자)", max_chars=NAME_MAX,
+                                 placeholder="리더보드에 보일 이름")
+            ok = st.form_submit_button("등록", type="primary", use_container_width=True)
+        if ok:
+            name = clean_name(name)
+            if not name:
+                st.error("닉네임을 입력해 주세요.")
+            else:
+                try:
+                    s.my_record = save_record(name, cleared, s.endless)
+                    s.rec_step = "done"
+                    st.rerun()
+                except Exception as e:
+                    st.error("기록을 저장하지 못했어요. " + board_error(e))
+        if st.button("취소", key="rec_cancel"):
+            s.rec_step = "ask"
+            st.rerun()
+        st.stop()
+
+    # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
+    st.subheader("🏆 리더보드")
+    show_board(mine=s.my_record if step == "done" else None)
+    c1, c2 = st.columns(2)
+    if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
+        reset_game()
+        st.rerun()
+    if c2.button("🏠 처음 화면으로", key="bigbtn_home", use_container_width=True):
+        s.screen = "title"
+        st.rerun()
+    st.stop()
+
+# ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
+if s.phase == "show":
+    # 눈의 축복: 켜 두면 섞을 때 모든 눈덩이 수치가 (1 + 증가율) 배가 됨
+    mult = bless_mult()
+    bless_on = mult > 1
+
+    def shown(b):
+        return {"v": b["v"] * mult, "t": b["t"]}
+
+    HEAD_DEFAULT = "이번 라운드의 눈덩이"
+    head_ph = st.empty()
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+
+    if s.mode == "ignite":
+        st.info("🔥 없앨 눈덩이를 하나 선택하세요.")
+    elif s.mode == "merge":
+        st.info(f"🔗 합칠 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
+    elif s.mode == "frost":
+        st.info(f"💠 피해를 {eff('frost')}% 늘릴 눈덩이를 하나 선택하세요.")
+
+    cols = st.columns(3)
+    for i, b in enumerate(s.balls):
+        with cols[i].container(key=f"ballcard_{i}"):
+            cls = f"{b['t']} still" + (" sel" if i in s.sel else "")
+            name = ("✨ " if bless_on else "") + ball_name(shown(b), i)
+            st.markdown(card_html(i, ball_text(shown(b)), "show", name, cls),
+                        unsafe_allow_html=True)
+            if s.mode == "ignite":
+                can = True
+            elif s.mode == "merge":
+                can = i not in s.sel
+            elif s.mode == "frost":
+                can = True
+            else:
+                can = False
+            if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
+                if s.mode == "ignite":
+                    s.balls.pop(i)
+                    use_ability(s.mode_idx)
+                    cancel_mode()
+                    p = Plan()                        # 점화: 상대에게 즉시 피해
+                    if not p.dead("my"):              # 스킬의 무게로 쓰러졌으면 생략
+                        n, cm, cursed = curse_hit(eff("ignite"))
+                        p.step("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
+                               else f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6, fx="zap")
+                        if p.dead("opp"):
+                            p.do("clear")
+                        s.queue += p.steps
+                elif s.mode == "frost":
+                    # 동결: 고른 눈덩이 피해 x (1 + 증가율), 소수점은 반올림
+                    # 눈덩이·얼음덩이 → 얼음덩이, 거대 눈덩이·거대 얼음덩이 → 거대 얼음덩이
+                    b = s.balls[i]
+                    t = "giant_ice" if b["t"] in ("giant", "giant_ice") else "ice"
+                    s.balls[i] = {"v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t}
+                    use_ability(s.mode_idx)
+                    cancel_mode()
+                else:
+                    s.sel.append(i)
+                    if len(s.sel) == 2:
+                        a_, b_ = (s.balls[j] for j in s.sel)
+                        kinds = (a_["t"], b_["t"])
+                        # 두 눈덩이 피해의 합 x (1 + 증가율), 소수점은 반올림
+                        total_v = (a_["v"] + b_["v"]) * (100 + eff("merge")) / 100
+                        merged = {"v": int(total_v + 0.5),
+                                  "t": "giant_ice" if "giant_ice" in kinds
+                                  else "giant" if "giant" in kinds
+                                  else "ice" if "ice" in kinds else "snow"}
+                        first = min(s.sel)
+                        rest = [x for j, x in enumerate(s.balls) if j not in s.sel]
+                        rest.insert(first, merged)
+                        s.balls = rest + [draw_ball()]    # 새 눈덩이 하나 뽑기
+                        use_ability(s.mode_idx)
+                        cancel_mode()
+                st.rerun()
+
+    st.button("🔀 섞기!", key="bigbtn_shuffle", use_container_width=True,
+              disabled=s.mode is not None, on_click=on_shuffle)
+
+    # 섞기 버튼 아래에 '섞기 전' 능력 카드 (적용중인 카드를 다시 누르면 취소)
+    shuf = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "shuffle"]
+    if shuf:
+        st.markdown("**능력**")
+        snow_cnt = len(s.balls)
+        blocked = {i for i in shuf
+                   if (s.abilities[i] == "ignite" and len(s.balls) < 3)
+                   or (s.abilities[i] == "merge" and snow_cnt < 2)}
+        clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
+        if clicked is not None:
+            if s.abilities[clicked] == "bless":
+                toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
+            elif clicked == s.mode_idx:
+                cancel_mode()
+            else:
+                s.mode_idx = clicked
+                s.sel = []
+                s.mode = s.abilities[clicked]        # "ignite" / "merge" / "frost"
+            st.rerun()
+
+
+# ---------------------------------------------------------------- 2단계: 고르기
+elif s.phase == "pick":
+    n_balls = len(s.balls)
+    HEAD_DEFAULT = "눈덩이를 하나 고르세요"
+    head_ph = st.empty()
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+    st.markdown(
+        "<style>.st-key-ballrow button {height: 150px; font-size: 1.4rem; "
+        "font-weight: 700; border-radius: 14px;} "
+        ".st-key-ballrow button p {font-size: 1.4rem; font-weight: 700; line-height: 1.5;}</style>",
+        unsafe_allow_html=True,
+    )
+
+    if s.mode == "detect":
+        st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
+    elif s.mode == "double":
+        st.info(f"🙌 던질 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
+    elif s.mode == "trap":
+        st.info("🌵 가시 함정을 설치할 눈덩이를 하나 선택하세요.")
+    if s.trap_idx is not None:
+        st.caption(f"🌵 눈덩이 {s.trap_idx + 1}에 가시 함정이 설치돼 있어요. 이 눈덩이는 내가 고를 수 없어요.")
+    if s.radar_msg:
+        st.success(s.radar_msg)
+
+    def go_throw():
+        """던지기 화면 시작 때 바로 처리할 일(가시 함정)을 쌓아 둠"""
+        # 눈을 고르자마자: 가시 함정 → 재생력 회복
+        p = Plan()
+        if p.dead("my"):                      # 스킬의 무게로 쓰러졌으면 생략
+            s.phase = "throw"
+            return
+        if s.trap_idx is not None and s.ai_idx == s.trap_idx:
+            n, cm, cursed = curse_hit(eff("trap"))
+            p.step("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
+                   else f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5, fx="zap")
+            if p.dead("opp"):
+                p.do("clear")
+                s.queue += p.steps
+                s.phase = "throw"
+                return
+        # 재생력 (체력이 가득이면 생략)
+        regen = eff("regen") if p.hp["my"] < p.my_max else 0
+        if regen:
+            regen, cursed = curse_heal(regen, p.hp["my"])   # 저주 '부담감'
+            p.step(f"🌱 재생력! {'저주! ' if cursed else ''}체력 {regen} 회복", my=regen, fx="heal")
+        s.queue += p.steps
+        s.phase = "throw"
+
+    def label_of(i):
+        label = f"❄️ 눈덩이 {i + 1}"
+        if i in s.detected:
+            # 감지 레이더로 조사한 눈덩이: 종류와 피해를 두 줄로
+            b = s.balls[i]
+            kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
+                    "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
+            label = f"❄️ {kind}  \n피해 {b['v']}"
+        if i in s.sel:
+            label += " ✅"
+        if i == s.trap_idx:
+            label += " 🌵"
+        return label
+
+    with st.container(key="ballrow"):
+        cols = st.columns(3)
+        for i in range(n_balls):
+            if s.mode == "detect":
+                off = i in s.detected
+            elif s.mode == "trap":
+                off = False
+            else:                                 # 내 눈덩이 고르기: 함정 눈덩이는 못 고름
+                off = i in s.sel or i == s.trap_idx
+            if cols[i].button(label_of(i), key=f"pick{i}", use_container_width=True, disabled=off):
+                if s.mode == "detect":
+                    s.detected.append(i)
+                    use_ability(s.mode_idx)
+                    # 감지 레이더 강화: 확률적으로 다른 눈덩이 하나도 공개
+                    others = [j for j in range(n_balls) if j not in s.detected]
+                    if others and random.random() < eff("radar") / 100:
+                        j = random.choice(others)
+                        s.detected.append(j)
+                        s.radar_msg = f"🔍 감지 레이더 강화! 눈덩이 {j + 1}의 정보도 알아냈어요."
+                    cancel_mode()
+                elif s.mode == "trap":
+                    s.trap_idx = i
+                    use_ability(s.mode_idx)
+                    cancel_mode()
+                else:
+                    if s.mode == "double":
+                        s.sel.append(i)
+                        if len(s.sel) < 2:
+                            st.rerun()
+                        use_ability(s.mode_idx)
+                        s.ambi_used = True            # 양손잡이 강화 피해 증가용
+                        s.my_idxs = list(s.sel)
+                    else:
+                        s.my_idxs = [i]
+                    rest = [j for j in range(n_balls) if j not in s.my_idxs]
+                    frozen = any(s.abilities[j] == "freeze" for j in s.active)
+                    s.ai_idx = random.choice(rest) if rest and not frozen else None   # 빙결: 상대는 안 고름
+                    cancel_mode()
+                    go_throw()
+                st.rerun()
+
+    # 눈덩이 선택 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
+    pre = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "pre"]
+    if pre:
+        st.markdown("**능력**")
+        blocked = {i for i in pre
+                   if (s.abilities[i] == "radar" and len(s.detected) == n_balls)
+                   or (s.abilities[i] == "trap" and s.trap_idx is not None)
+                   or (s.abilities[i] == "trap" and any(s.abilities[j] == "freeze" for j in s.active))
+                   or (s.abilities[i] == "ambi" and n_balls < 3)}
+        clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
+        if clicked is not None:
+            if s.abilities[clicked] == "freeze":
+                toggle_post(clicked)                  # 빙결: 바로 켜기/끄기 (끄면 쿨타임 되돌림)
+            elif clicked == s.mode_idx:               # 취소
+                cancel_mode()
+            else:
+                k = s.abilities[clicked]
+                s.mode_idx = clicked
+                s.sel = []
+                s.mode = {"radar": "detect", "ambi": "double", "trap": "trap"}[k]
+            st.rerun()
+
+# ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
+elif s.phase == "throw":
+    c = compute_throw()
+    act, reflect = c["act"], c["reflect"]
+    my_text, my_final = c["my_text"], c["my_final"]
+    ai_text, ai_attack, ai_giant = c["ai_text"], c["ai_attack"], c["ai_giant"]
+
+    # 제목 자리: 던지기 전에는 "준비 완료!", 던지는 동안에는 가장 최근 로그로 바뀜
+    HEAD_DEFAULT = "준비 완료!"
+    head_ph = st.empty()
+    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+    cols = st.columns(3)
+    for i, b in enumerate(s.balls):
+        if i in s.my_idxs:
+            swapped = "내가 고른 눈덩이 · 🔄 교체" if s.swap_from is not None else None
+            cols[i].markdown(card_html(i, my_text[i], "mine", swapped), unsafe_allow_html=True)
+        elif i == s.ai_idx:
+            tag = "상대가 고른 눈덩이"
+            if i == s.trap_idx:
+                tag += " · 🌵 함정!"
+            if reflect:
+                tag += " · 🪞 반사"
+            cols[i].markdown(card_html(i, ai_text, "opp", tag), unsafe_allow_html=True)
+        else:
+            cols[i].markdown(card_html(i, ball_text(b), "rest"), unsafe_allow_html=True)
+
+    # 눈덩이와 능력 사이에 던지기 버튼
+    # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
+    st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
+              disabled=s.throw_pending, on_click=on_throw)
+
+    # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
+    post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
+    if post:
+        st.markdown("**능력**")
+        # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있을 때만
+        r = rest_idx()
+        can_swap = len(s.my_idxs) == 1 and r is not None
+        # 상대가 던질 눈덩이가 없으면 패딩 착용·구르기·반사 불가
+        blocked = {i for i in post
+                   if (s.abilities[i] in ("padding", "roll") and not ai_attack)
+                   or (s.abilities[i] == "roll" and ai_giant)
+                   or (s.abilities[i] == "rock" and not my_final)
+                   or (s.abilities[i] == "reflect" and not ai_attack)
+                   or (s.abilities[i] == "swap" and not can_swap)
+                   or (s.abilities[i] == "fishbread" and logical_hp("my") >= s.my_max)
+                   # 패딩 착용과 반사는 함께 쓸 수 없음
+                   or (s.abilities[i] == "padding" and "reflect" in act)
+                   or (s.abilities[i] == "reflect" and "padding" in act)
+                   or (s.abilities[i] == "focus" and not my_final)}
+        clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
+        if clicked is not None:
+            if s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
+                use_ability(clicked)
+                p = Plan()
+                if not p.dead("my"):                  # 스킬의 무게로 쓰러졌으면 회복 없음
+                    n, cursed = curse_heal(eff("fishbread"), p.hp["my"])   # 저주 '부담감'
+                    p.step(f"🐟 붕어빵! {'저주! ' if cursed else ''}체력 {n} 회복", my=n, fx="heal")
+                    s.queue += p.steps
+            else:
+                toggle_post(clicked)
+            st.rerun()
+
+
+# ---------------------------------------------------------------- 체력 변화 처리
+# 화면을 다 그린 뒤, 쌓아 둔 로그와 체력 변화량을 순서대로 HP에 반영
+# (도중에 버튼을 눌러도 변화량이 저장돼 있어서 다음 화면에서 이어서 반영됨)
+run_queue(head_ph, HEAD_DEFAULT)
