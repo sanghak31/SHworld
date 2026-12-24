@@ -484,7 +484,7 @@ CURSES = {
     "dawnfog": {"name": "새벽 안개", "icon": "🌫️", "stack": False,
                 "desc": "첫 턴의 경우\n모든 눈덩이의 데미지 정보를\n알 수 없습니다"},
     "brainsmog": {"name": "브레인 스모그", "icon": "🧠", "stack": True,
-                  "desc": "능력 사용시\n다른 사용 능력의 레벨이\n이번 라운드 동안 1 감소합니다"},
+                  "desc": "능력 사용시\n다른 사용 능력의 레벨이\n이번 라운드 동안\n1 감소합니다"},
     "armor":   {"name": "방어 무장", "icon": "🪖", "stack": True,
                 "desc": "첫턴의 경우\n적이 최대체력의 300%만큼\n보호막을 얻습니다"},
     "suddenfog": {"name": "돌발안개", "icon": "🌁", "stack": True, "max": 4,
@@ -526,7 +526,7 @@ CURSE_STACK_TEXT = {
     "oppregen": ("5%만큼", "{v}만큼", lambda n: f"{5 * n}%"),
     "confuse": ("20%확률로", "{v}확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
     "breath":  ("최대체력을 1 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{n}"),
-    "brainsmog": ("동안 1 감소합니다", "동안 {v} 감소합니다", lambda n: f"{n}"),
+    "brainsmog": ("동안\n1 감소합니다", "동안\n{v} 감소합니다", lambda n: f"{n}"),
     "armor":   ("300%만큼", "{v}만큼", lambda n: f"{300 * n}%"),
     "suddenfog": ("25% 확률로", "25% 확률로 {v}번", lambda n: f"{n}"),
     "snipe":   ("50%확률로", "50%확률로 {v}번", lambda n: f"{n}"),
@@ -1453,8 +1453,8 @@ GOLD_CSS = """
     border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
 .curse-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(106, 27, 154, 0.08);
     border: 1px solid rgba(106, 27, 154, 0.40); backdrop-filter: blur(4px); }
-.curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; }
-.curse-side div { font-size: 0.9rem; font-weight: 700; color: #4a148c; line-height: 1.6; white-space: nowrap; }
+.curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #6a4a8a; }
+.curse-side div { font-size: 0.9rem; font-weight: 700; color: #8a68b0; line-height: 1.6; white-space: nowrap; }
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
 .gold-side .amt { font-size: 1.6rem; font-weight: 900; color: #b26a00; line-height: 1.2; }
 .gold-side .note { font-size: 0.78rem; opacity: 0.75; margin-top: 0.3rem; }
@@ -2649,10 +2649,9 @@ if s.phase == "lose":
         st.stop()
 
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
+    # 순서: 리더보드 → 다시 시작 / 처음 화면 버튼 → (구)리더보드
     st.subheader("🏆 리더보드")
     show_board(mine=s.my_record if step == "done" else None)
-    st.subheader("🏆 (구)리더보드")
-    show_board(old=True)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
@@ -2660,6 +2659,8 @@ if s.phase == "lose":
     if c2.button("🏠 처음 화면으로", key="bigbtn_home", use_container_width=True):
         s.screen = "title"
         st.rerun()
+    st.subheader("🏆 (구)리더보드")
+    show_board(old=True)
     st.stop()
 
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
