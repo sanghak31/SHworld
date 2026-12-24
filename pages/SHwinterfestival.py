@@ -475,7 +475,7 @@ CURSES = {
     "brainsmog": {"name": "브레인 스모그", "icon": "🧠", "stack": True,
                   "desc": "능력 사용시\n다른 사용 능력의 레벨이\n이번 라운드 동안 1 감소합니다"},
     "armor":   {"name": "방어 무장", "icon": "🪖", "stack": True,
-                "desc": "첫턴의 경우\n적이 최대체력의 300%만큼의\n보호막을 얻습니다"},
+                "desc": "첫턴의 경우\n적이 최대체력의 300%만큼\n보호막을 얻습니다"},
     "suddenfog": {"name": "돌발안개", "icon": "🌁", "stack": True, "max": 4,
                   "desc": "턴 시작시\n25% 확률로 눈덩이 하나의\n데미지 정보를 알 수 없습니다"},
     "snipe":   {"name": "헤더 저격", "icon": "🎯", "stack": True, "max": 2,
