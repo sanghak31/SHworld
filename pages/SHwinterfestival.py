@@ -1036,7 +1036,7 @@ def gold_note():
 
 GOLD_CSS = """
 <style>
-.gold-side { position: fixed; top: 5.5rem; left: calc(300px + 1.5rem); width: 11rem; z-index: 50;
+.gold-side { position: fixed; top: 5.5rem; left: calc(300px + 1.2rem); width: 13rem; z-index: 50;
     padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
     border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
 [data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .gold-side {
@@ -1044,6 +1044,8 @@ GOLD_CSS = """
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
 .gold-side .amt { font-size: 1.6rem; font-weight: 900; color: #b26a00; line-height: 1.2; }
 .gold-side .note { font-size: 0.78rem; opacity: 0.75; margin-top: 0.3rem; }
+.gold-side .curse-left { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid rgba(255, 179, 0, 0.45);
+    font-size: 0.78rem; font-weight: 800; color: #6a1b9a; white-space: nowrap; }
 .gold-inline { display: none; font-weight: 800; color: #b26a00; }
 /* 좁은 화면: 왼쪽 패널 대신 제목 아래에 한 줄로 */
 @media (max-width: 1499px) { .gold-side { display: none; } .gold-inline { display: block; } }
@@ -1053,9 +1055,16 @@ GOLD_CSS = """
 
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
+    curse_txt = ""
+    if s.endless:                             # 무한모드: 저주를 고르기까지 남은 라운드
+        lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory") else 0)   # 지금 싸우는(다음) 레벨
+        left = (CURSE_EVERY - lv % CURSE_EVERY) % CURSE_EVERY + 1
+        curse_txt = "😈 이번 라운드 처치시 저주" if left == 1 else f"😈 저주까지 {left}라운드"
+    note = f'<div class="curse-left">{curse_txt}</div>' if curse_txt else ""
     st.markdown(GOLD_CSS + f'<div class="gold-side"><h4>💰 나의 골드</h4>'
-                f'<div class="amt">{s.gold:,}</div></div>'
-                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}</div>', unsafe_allow_html=True)
+                f'<div class="amt">{s.gold:,}</div>{note}</div>'
+                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}'
+                + (f' · {curse_txt}' if curse_txt else "") + '</div>', unsafe_allow_html=True)
 
 
 def board_screen():
