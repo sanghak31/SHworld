@@ -361,7 +361,7 @@ CURSES = {
     "cold":    {"name": "저체온증", "icon": "🥶", "stack": False,
                 "desc": "눈보라 오면\n나의 피해가 40% 감소합니다"},
     "burden":  {"name": "부담감", "icon": "😰", "stack": False,
-                "desc": "나의 체력이 50%이상일때\n받는 회복량이 50% 감소합니다"},
+                "desc": "나의 체력이 50%이상일때\n회복량이 50% 감소합니다"},
     "shield":  {"name": "생체보호막", "icon": "🛡️", "stack": False,
                 "desc": "상대방은 한번에\n최대체력의 80%보다 많이\n체력을 잃을 수 없습니다"},
     "vital":   {"name": "활력 저하", "icon": "😮‍💨", "stack": False,
