@@ -243,10 +243,11 @@ def desc_of(k, lv=None):
     return a["desc"].format(v=eff(k, lv))
 
 
-def up_desc_of(k, lv=None):
-    """이미 가진 능력을 다시 얻을 때(강화) 설명. lv: 지금 단계 (없으면 보유 단계)"""
+def up_desc_of(k, lv=None, step=1):
+    """이미 가진 능력을 다시 얻을 때(강화) 설명. lv: 지금 단계 (없으면 보유 단계)
+    step: 몇 단계 오르는지 (골드 강화를 쓰면 2)"""
     lv = lv_of(k) if lv is None else lv
-    a_, b_ = eff(k, lv), eff(k, lv + 1)
+    a_, b_ = eff(k, lv), eff(k, lv + step)
     if k == "radar" and a_ == 0:
         return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나\n눈덩이의 정보도 알려줍니다"
     if k == "ambi" and a_ == 0:
@@ -341,6 +342,14 @@ CURSES = {
                 "desc": "적이 얻는\n눈보라의 효과 +100%"},
     "pile":    {"name": "눈더미", "icon": "⛄", "stack": False,
                 "desc": "상대방이 처음 받는\n피해를 80% 감소합니다"},
+    "holes":   {"name": "구멍 뚫린 주머니", "icon": "🕳️", "stack": True,
+                "desc": "매턴 시작시\n골드를 1% 잃습니다"},
+    "pricey":  {"name": "바가지", "icon": "🏷️", "stack": True,
+                "desc": "모든 상품의\n가격이 50% 증가합니다"},
+    "grudge":  {"name": "원한", "icon": "😠", "stack": True,
+                "desc": "적을 처치시\n최대 체력을 2 잃습니다"},
+    "blood":   {"name": "피의 돈", "icon": "🩸", "stack": True,
+                "desc": "골드 사용시\n최대 체력을 3 잃습니다"},
 }
 MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
@@ -353,6 +362,28 @@ SMOG_HP = 4                 # 대기 오염: 턴 시작마다 잃는 체력
 SHOCK_MAX = 1               # 충격: 체력을 잃을 때마다 줄어드는 최대 체력
 COST_HP = 10                # 시작 비용: 레벨(라운드) 시작마다 잃는 체력
 PILE_MULT = 0.2             # 눈더미: 상대가 처음 받는 피해 x0.2
+HOLES_RATE = 0.01           # 구멍 뚫린 주머니: 턴 시작마다 골드 1% 잃음
+PRICEY_UP = 0.5             # 바가지: 가격 +50%
+GRUDGE_MAX = 2              # 원한: 적 처치마다 최대 체력 -2
+BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -3
+
+
+def lose_max_hp(n):
+    """최대 체력 감소 (최소 1, 넘친 체력은 잘라냄). 실제로 줄어든 양을 돌려줌"""
+    n = min(n, s.my_max - 1)
+    if n <= 0:
+        return 0
+    s.my_max -= n
+    s.my_hp = min(s.my_hp, s.my_max)
+    return n
+
+
+def lose_gold_holes(p):
+    """저주 '구멍 뚫린 주머니': 턴 시작마다 골드 1%씩 (여러 개면 개수만큼)"""
+    n = int(s.get("gold", 0) * HOLES_RATE * ccount("holes"))
+    if n > 0:
+        s.gold -= n
+        p.step(f"🕳️ 구멍 뚫린 주머니! 골드 {n:,} 잃음", pause=0.5)
 
 
 def ccount(k):
@@ -435,6 +466,7 @@ def start_level(level):
     s.level = level
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
+    s.grudge_msg = s.shop_msg = None
     if level > 1 and ccount("vital"):     # 저주 '활력 저하': 잃은 체력의 50%만 회복
         prev_hp = min(max(prev_hp, 1), s.my_max)
         s.my_hp = min(s.my_max, prev_hp + int((s.my_max - prev_hp) * VITAL_RATE + 0.5))
@@ -451,6 +483,8 @@ def start_level(level):
         p = Plan()
         curse_hp_loss(p, "💸", "시작 비용", COST_HP * ccount("cost"))
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+        if not p.dead("my"):
+            lose_gold_holes(p)
         s.queue += p.steps
 
 
@@ -467,6 +501,9 @@ def reset_game():
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
     s.giant_tip = None                    # 거대 눈덩이 첫 등장 안내를 보여준 턴 (레벨, 턴)
     s.curses = {}                         # 가진 저주 {저주: 개수}
+    s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
+    s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
+    s.offer_boost = False
     s.curse_offer = []
     start_level(1)
 
@@ -532,12 +569,20 @@ def end_round():
         msg = (f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS}" if after == 1
                else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
         s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
-    p = Plan()                                # 저주: 대기 오염 (턴 시작마다)
+    p = Plan()                                # 저주: 대기 오염·구멍 뚫린 주머니 (턴 시작마다)
     curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"))
+    if not p.dead("my"):
+        lose_gold_holes(p)
     s.queue += p.steps
 
 
 def clear_level():
+    s.gold_gain = gold_reward(s.level)                 # 적 처치 보상 골드
+    s.gold = s.get("gold", 0) + s.gold_gain
+    s.offer_boost = False                              # 이번 선택지를 골드로 강화했는지
+    s.shop_msg = None
+    lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
+    s.grudge_msg = f"😠 원한! 최대 체력 -{lost}" if lost else None
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
     s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
     # 최고기록: 무한모드에서 클리어한 가장 높은 레벨
@@ -580,6 +625,26 @@ RANDOM_KEY = "random"
 RANDOM_FROM_LEVEL = 10      # 이 레벨 클리어 보상부터 등장
 RANDOM_COUNT = 2            # 얻는 능력 수
 WEIGHT_RANDOM = 4           # 선택지 등장 중요도
+# 특별 보상: 벼락부자(골드), 정화(저주 하나 제거). 랜덤 훈련과 같은 레벨부터 등장
+RICH_KEY, PURIFY_KEY = "rich", "purify"
+SPECIAL_WEIGHT = {RANDOM_KEY: WEIGHT_RANDOM, RICH_KEY: 2, PURIFY_KEY: 1}
+SPECIALS = {
+    RANDOM_KEY: {"icon": "🎲", "name": "랜덤 훈련!", "desc": f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다"},
+    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +1000n + 100 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
+    PURIFY_KEY: {"icon": "🕊️", "name": "정화", "desc": "내가 가진\n저주 하나를 제거합니다"},
+}
+
+
+def rich_gold(level):
+    """벼락부자: n^2 + 1000n + 100 골드 (n = 이번에 클리어한 레벨)"""
+    return level ** 2 + 1000 * level + 100
+
+
+def special_desc(k):
+    """선택 화면 카드 설명 (벼락부자는 이번에 받을 골드를 바로 보여줌)"""
+    if k == RICH_KEY:
+        return f"{rich_gold(s.level):,} 골드를\n얻습니다"
+    return SPECIALS[k]["desc"]
 
 
 def pick_offer(n, allow_random=True, owned_use_only=False):
@@ -587,15 +652,64 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
     owned_use_only: 사용 능력은 이미 가진 것(강화)만 (랜덤 훈련용, 상시 능력은 그대로 가능)"""
     pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0
             and not (owned_use_only and ABILITIES[k]["kind"] != "passive" and not lv_of(k))]
-    if allow_random and s.level >= RANDOM_FROM_LEVEL and pool:
-        pool.append(RANDOM_KEY)
+    if allow_random and s.level >= RANDOM_FROM_LEVEL:
+        if pool:
+            pool.append(RANDOM_KEY)
+        pool.append(RICH_KEY)
+        if s.get("curses"):                       # 가진 저주가 없으면 정화는 안 나옴
+            pool.append(PURIFY_KEY)
     out = []
     while pool and len(out) < n:
-        k = random.choices(pool, weights=[WEIGHT_RANDOM if x == RANDOM_KEY else weight_of(x)
+        k = random.choices(pool, weights=[SPECIAL_WEIGHT[x] if x in SPECIAL_WEIGHT else weight_of(x)
                                           for x in pool])[0]
         out.append(k)
         pool.remove(k)
     return out
+
+
+# ---------------------------------------------------------------- 골드
+REROLL_BASE, REROLL_UP = 100, 1.10     # 리롤: 100골드에서 한 번 할 때마다 10%씩 비싸짐
+BOOST_BASE, BOOST_UP = 500, 1.20       # 강화: 500골드에서 한 번 할 때마다 20%씩 비싸짐
+
+
+def gold_reward(level):
+    """레벨 n을 클리어하면 받는 골드: (n-1)^2 + 100"""
+    return (level - 1) ** 2 + 100
+
+
+def price_mult():
+    """저주 '바가지': 1개마다 가격 +50%"""
+    return 1 + PRICEY_UP * ccount("pricey")
+
+
+def reroll_cost():
+    return int(REROLL_BASE * REROLL_UP ** s.get("reroll_n", 0) * price_mult() + 0.5)
+
+
+def boost_cost():
+    return int(BOOST_BASE * BOOST_UP ** s.get("boost_n", 0) * price_mult() + 0.5)
+
+
+def spend_gold(n):
+    """골드 사용 (저주 '피의 돈': 쓸 때마다 최대 체력 감소)"""
+    s.gold -= n
+    lost = lose_max_hp(BLOOD_MAX * ccount("blood"))
+    s.shop_msg = f"🩸 피의 돈! 최대 체력 -{lost}" if lost else None
+
+
+def boostable(k):
+    """강화로 효과가 2배가 되는 선택지인지 (처음 얻는 사용 능력은 제외)"""
+    if k in SPECIALS:                     # 특별 보상(랜덤 훈련·벼락부자·정화)은 강화되지 않음
+        return False
+    return ABILITIES[k]["kind"] == "passive" or lv_of(k) > 0
+
+
+def gain_boosted(k):
+    """강화된 선택지: 증가 효과 2배 = 두 단계 얻기 (더 강해지지 않으면 한 단계에서 멈춤)"""
+    name = gain(k)
+    if boostable(k) and not is_maxed(k):
+        gain(k)
+    return name
 
 
 def gain(k):
@@ -625,6 +739,8 @@ if "fx_icons" not in s:
     s.fx_icons = []
 if "ambi_used" not in s:
     s.ambi_used = False
+if "gold" not in s:
+    s.gold, s.gold_gain, s.reroll_n, s.boost_n, s.offer_boost = 0, 0, 0, 0, False
 if "curses" not in s:
     s.curses, s.curse_offer, s.pile_used = {}, [], False
 if "turn" not in s:
@@ -882,6 +998,39 @@ def side_board(top=50):
                 unsafe_allow_html=True)
 
 
+def gold_note():
+    """클리어 메시지 뒤에 붙는 골드 보상 문구 (+ 원한으로 줄어든 최대 체력)"""
+    out = f" 💰 +{s.gold_gain:,}골드" if s.get("gold_gain") else ""
+    if s.get("grudge_msg"):
+        out += f" · {s.grudge_msg}"
+    return out
+
+
+GOLD_CSS = """
+<style>
+.gold-side { position: fixed; top: 5.5rem; left: calc(300px + 1.5rem); width: 11rem; z-index: 50;
+    padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(255, 193, 7, 0.12);
+    border: 1px solid rgba(255, 179, 0, 0.55); backdrop-filter: blur(4px); }
+[data-testid="stAppViewContainer"]:has([data-testid="stSidebar"][data-collapsed="true"]) .gold-side {
+    left: 1.5rem; }
+.gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
+.gold-side .amt { font-size: 1.6rem; font-weight: 900; color: #b26a00; line-height: 1.2; }
+.gold-side .note { font-size: 0.78rem; opacity: 0.75; margin-top: 0.3rem; }
+.gold-inline { display: none; font-weight: 800; color: #b26a00; }
+/* 좁은 화면: 왼쪽 패널 대신 제목 아래에 한 줄로 */
+@media (max-width: 1499px) { .gold-side { display: none; } .gold-inline { display: block; } }
+</style>
+"""
+
+
+def gold_panel():
+    """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
+    note = "" if s.endless else '<div class="note">무한모드부터 사용할 수 있어요</div>'
+    st.markdown(GOLD_CSS + f'<div class="gold-side"><h4>💰 나의 골드</h4>'
+                f'<div class="amt">{s.gold:,}</div>{note}</div>'
+                f'<div class="gold-inline">💰 나의 골드: {s.gold:,}</div>', unsafe_allow_html=True)
+
+
 def board_screen():
     st.markdown(TITLE_CSS, unsafe_allow_html=True)
     st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
@@ -1047,8 +1196,7 @@ def dex_screen():
                 unsafe_allow_html=True)
     passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
     use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
-    rnd = ('<div class="dx-card rnd"><div class="icon">🎲</div><div class="name">랜덤 훈련!</div>'
-           f'<div class="tag">[특별]</div><div class="desc">무작위 능력을<br>{RANDOM_COUNT}가지 얻습니다</div></div>')
+    rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
     st.markdown(
         f'<div class="dx-sec">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
@@ -1099,6 +1247,7 @@ if s.get("gain_msg"):
     st.success(s.gain_msg)
     s.gain_msg = None                         # 다음 레벨 첫 화면에서 한 번만 보여줌
 side_board()                                  # 오른쪽 빈 공간 리더보드
+gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
 with st.sidebar:
     if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
@@ -1116,7 +1265,7 @@ with st.sidebar:
                 s.confirm_quit = False
                 s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
                 s.over_reason = "quit"
-                if s.phase in ("clear", "victory", "curse"):   # 방금 깬 레벨까지 클리어로 인정
+                if s.phase in ("clear", "victory", "curse", "purify"):   # 방금 깬 레벨까지 클리어로 인정
                     s.quit_cleared = s.level
                 s.phase = "lose"
                 st.rerun()
@@ -1186,6 +1335,8 @@ CARD_CSS = """
 .ab-card.rnd { border-color: #fbc02d; background: #fffde7; }
 .ab-card.rnd .tag { color: #f9a825; }
 .ab-card.dim { opacity: 0.45; }
+.ab-card .boost { font-size: 0.9rem; font-weight: 800; color: #e65100; margin-top: 8px;
+                  padding: 2px 10px; border-radius: 999px; background: #fff3e0; }
 .ab-card.curse { border-color: #4a148c; background: #ede7f6; } .ab-card.curse .tag { color: #c62828; }
 .ab-card.curse .own { color: #4a148c; }
 /* 사용 가능: 초록 / 적용중: 진한 초록 / 쿨타임: 회색 */
@@ -1260,18 +1411,22 @@ def _card(cls, icon, name, tag, desc, extra=""):
 
 def offer_card(k):
     # 레벨 클리어 후 선택 화면 카드: 처음 얻는 능력 / 이미 가진 능력(강화) / 랜덤 훈련
-    if k == RANDOM_KEY:
-        return _card("rnd", "🎲", "랜덤 훈련!", "특별",
-                     f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다")
+    # 골드로 강화한 선택지는 증가 효과 2배 (처음 얻는 사용 능력은 그대로)
+    boost = s.get("offer_boost") and boostable(k)
+    mark = '<div class="boost">✨ 효과 2배</div>' if boost else ""
+    st_ = 2 if boost else 1
+    if k in SPECIALS:
+        sp = SPECIALS[k]
+        return _card("rnd", sp["icon"], sp["name"], "특별", special_desc(k))
     a = ABILITIES[k]
     cls = "passive" if a["kind"] == "passive" else "act"
     owned = lv_of(k)
     if not owned:                                  # 처음 얻는 능력
-        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+        return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, st_), mark)
     if "up" in a:                                  # 강화
-        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k))
+        return _card("upg", a["icon"], a["up_name"], "강화", up_desc_of(k, step=st_), mark)
     # 상시 능력: 같은 설명, 효과만 더해짐
-    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, 1))
+    return _card(cls, a["icon"], a["name"], kind_tag(k), desc_of(k, st_), mark)
 
 
 def curse_card(k):
@@ -1779,7 +1934,7 @@ if s.phase in ("show", "pick", "throw") and any(b["t"] in ("giant", "giant_ice")
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
 if s.phase == "victory":
-    st.success(f"🏆 클리어! 레벨 {FINAL_LEVEL}까지 모두 이겼어요!")
+    st.success(f"🏆 클리어! 레벨 {FINAL_LEVEL}까지 모두 이겼어요!" + gold_note())
     st.subheader("무한모드에 도전할까요?")
     st.write(f"지금 가진 능력을 그대로 가지고 레벨 {FINAL_LEVEL + 1}부터 계속 싸워요. "
              "상대 HP는 레벨이 오를수록 점점 더 많이 늘어나요.")
@@ -1797,7 +1952,7 @@ if s.phase == "victory":
     st.stop()
 
 if s.phase == "curse":
-    st.success(f"🎉 레벨 {s.level} 클리어!")
+    st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
     st.subheader("저주를 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
     for c, k in zip(cols, s.curse_offer):
@@ -1818,15 +1973,37 @@ if s.phase == "curse":
             st.rerun()
     st.stop()
 
+if s.phase == "purify":
+    st.subheader("🕊️ 정화: 없앨 저주를 하나 고르세요")
+    owned = list(s.curses.items())
+    for row in range(0, len(owned), 3):
+        cols = st.columns(3)
+        for c, (k, n) in zip(cols, owned[row:row + 3]):
+            cu = CURSES[k]
+            c.markdown(_card("curse", cu["icon"], cu["name"] + (f" x{n}" if n > 1 else ""), "저주", cu["desc"]),
+                       unsafe_allow_html=True)
+            if c.button("제거", key=f"pu_{k}", use_container_width=True):
+                if n > 1:
+                    s.curses[k] = n - 1
+                else:
+                    del s.curses[k]
+                s.gain_msg = f"🕊️ 정화! {cu['icon']} {cu['name']} 저주를 없앴어요"
+                start_level(s.level + 1)
+                st.rerun()
+    if not owned:                              # 혹시 저주가 없으면 그냥 다음 레벨
+        start_level(s.level + 1)
+        st.rerun()
+    st.stop()
+
 if s.phase == "clear":
     if s.new_record:
         if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
             st.balloons()
             s.balloons_done = True
-        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!")
+        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.best} 클리어!" + gold_note())
         s.new_record = False                  # 한 번만 축하
     else:
-        st.success(f"🎉 레벨 {s.level} 클리어!")
+        st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
     st.subheader("능력을 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
     for c, k in zip(cols, s.offer):
@@ -1838,14 +2015,43 @@ if s.phase == "clear":
                 for _ in range(RANDOM_COUNT):
                     pick = pick_offer(1, allow_random=False, owned_use_only=True)
                     if pick:
-                        got.append(gain(pick[0]))
+                        got.append(gain(pick[0]))     # 골드 강화를 해도 2배가 되지 않음
                 s.gain_msg = "🎲 랜덤 훈련! 얻은 능력: " + ", ".join(got) if got else None
+            elif k == RICH_KEY:
+                g = rich_gold(s.level)
+                s.gold += g
+                s.gain_msg = f"💰 벼락부자! +{g:,}골드"
+            elif k == PURIFY_KEY:
+                s.offer_boost = False
+                s.phase = "purify"            # 없앨 저주를 고르는 화면으로
+                st.rerun()
+            elif s.offer_boost:
+                gain_boosted(k)               # 골드 강화: 증가 효과 2배
             else:
                 gain(k)                       # 이미 가진 능력이면 강화
+            s.offer_boost = False
             start_level(s.level + 1)
             st.rerun()
-    if s.endless:                             # 무한모드: 능력을 고르지 않고 여기서 끝낼 수 있음
+    if s.endless:                             # 무한모드: 골드로 리롤·강화, 또는 여기서 끝내기
         st.write("")
+        st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
+        if s.get("shop_msg"):
+            st.warning(s.shop_msg)
+        rc, bc = reroll_cost(), boost_cost()
+        if st.button(f"🔄 리롤 ({rc:,}골드)", key="bigbtn_reroll", use_container_width=True,
+                     disabled=s.gold < rc):
+            spend_gold(rc)
+            s.reroll_n += 1                   # 다음 리롤은 10% 더 비쌈
+            s.offer = pick_offer(3)           # 선택지 3개를 새로
+            s.offer_boost = False
+            st.rerun()
+        can_boost = not s.offer_boost and any(boostable(k) for k in s.offer)
+        if st.button("✨ 강화 완료" if s.offer_boost else f"✨ 강화 ({bc:,}골드)", key="bigbtn_boost",
+                     use_container_width=True, disabled=s.gold < bc or not can_boost):
+            spend_gold(bc)
+            s.boost_n += 1                    # 다음 강화는 20% 더 비쌈
+            s.offer_boost = True
+            st.rerun()
         if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
