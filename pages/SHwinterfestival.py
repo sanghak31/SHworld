@@ -1844,7 +1844,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
         f'<div class="dx-sec">유물 ({len(RELICS)})</div>'
         f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
-        f'<div class="dx-grid">{"".join(dex_relic(k) for k in sorted(RELICS, key=lambda x: list(GRADES).index(RELICS[x]["grade"])))}</div>'
+        f'<div class="dx-grid">{"".join(dex_relic(k) for k in sorted(RELICS, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"])))}</div>'
         f'<div class="dx-sec">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}',
