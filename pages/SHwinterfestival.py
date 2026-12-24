@@ -2262,17 +2262,18 @@ def compute_throw():
     first = True
     for i in s.my_idxs:
         b = s.balls[i]
-        # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
-        plus = storm_val(b["v"]) - b["v"] + pebble + (rock if first else 0) + swap_bonus
-        # 양손잡이 강화: 사용한 턴 눈덩이 피해 증가 (지금 피해 기준으로 + 에 더해서 표시)
+        base = b["v"]
+        # 양손잡이 강화: 사용한 턴에는 눈덩이의 기본 피해 자체가 늘어남 (예: 9 → 11, + 로 따로 표시하지 않음)
         if s.ambi_used and eff("ambi"):
-            plus = int((b["v"] + plus) * (100 + eff("ambi")) / 100 + 0.5) - b["v"]
+            base = int(base * (100 + eff("ambi")) / 100 + 0.5)
+        # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
+        plus = storm_val(base) - base + pebble + (rock if first else 0) + swap_bonus
         if s.get("sac_n"):                    # 피의 희생: 쓴 횟수만큼 피해 증가
-            plus = int((b["v"] + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - b["v"]
+            plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - base
         first = False
-        my_base.append(b["v"])
-        my_final.append(b["v"] + plus)
-        my_text[i] = f"{b['v']}+{plus}" if plus else f"{b['v']}"
+        my_base.append(base)
+        my_final.append(base + plus)
+        my_text[i] = f"{base}+{plus}" if plus else f"{base}"
     c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
     c["total"] = sum(my_final)
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
