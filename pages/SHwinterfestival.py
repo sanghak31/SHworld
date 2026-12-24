@@ -2551,9 +2551,12 @@ def compute_throw():
     return c
 
 
-def resolve_throw():
-    """던지기 결과를 계산해서 로그·체력 변화 순서를 만듦"""
+def resolve_throw(skip_me=False):
+    """던지기 결과를 계산해서 로그·체력 변화 순서를 만듦
+    skip_me: 파밍으로 턴을 건너뛸 때 — 나는 던지지 않고 상대만 고른 눈덩이를 던짐"""
     c = compute_throw()
+    if skip_me:
+        c["my_final"], c["total"] = [], 0
     p = Plan()
     my_ts = [s.balls[i]["t"] for i in s.my_idxs]
     miss_p = 1 - (1 - MISS_P) ** ccount("miss")              # 저주 '적중률 감소' (각각 20%)
@@ -3260,9 +3263,11 @@ elif s.phase == "throw":
                 s.throw_pending = True                # 던지기 잠금
                 p = Plan()
                 if not p.dead("my"):
-                    p.step(f"🌾 파밍! +{g:,}골드 · 이번 턴은 건너뛰어요", pause=1.0)
-                    p.do("end")
-                s.queue += p.steps
+                    p.step(f"🌾 파밍! +{g:,}골드 · 나는 이번 턴에 던지지 않아요", pause=1.0)
+                    s.queue += p.steps
+                    s.queue += resolve_throw(skip_me=True)   # 상대는 고른 눈덩이를 그대로 던짐
+                else:
+                    s.queue += p.steps
             elif s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
                 use_ability(clicked)
                 s.sac_n = s.get("sac_n", 0) + 1
