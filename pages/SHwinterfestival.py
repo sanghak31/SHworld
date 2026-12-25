@@ -1674,9 +1674,9 @@ GOLD_CSS = """
 
 
 def gold_panel():
+    """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
     if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음
         return
-    """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
     curse_html, curse_inline = "", ""
     if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
         lv = s.level + (1 if s.phase in ("clear", "curse", "purify", "victory", "shop") else 0)   # 지금 싸우는(다음) 레벨
