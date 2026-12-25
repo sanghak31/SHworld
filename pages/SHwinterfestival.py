@@ -1587,13 +1587,9 @@ SIDE_BOARD_CSS = """
     white-space: nowrap; }
 .lb-side td.r { width: 2.1rem; text-align: center; }
 .lb-side td.n { max-width: 5.6rem; overflow: hidden; text-overflow: ellipsis; }
-/* 새 리더보드는 (구)리더보드 왼쪽 */
-.lb-side.new { right: calc(1.5rem + 12.5rem + 0.5rem); }
 .lb-side td.l { text-align: right; font-weight: 600; }
 .lb-side .empty { opacity: 0.7; font-size: 0.85rem; }
 /* 오른쪽 빈 공간이 충분한 넓은 화면에서만 보여줌 (게임 화면을 가리지 않게) */
-/* 두 개가 다 들어가지 않는 화면: (구)리더보드는 숨기고 새 리더보드만 맨 오른쪽에 */
-@media (max-width: 1899px) { .lb-side.old { display: none; } .lb-side.new { right: 1.5rem; } }
 @media (max-width: 1499px) { .lb-side { display: none; } }
 </style>
 """
@@ -1623,12 +1619,9 @@ def side_board(top=50):
             inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
         return f'<div class="lb-side {cls}"><h4>🏆 {title}</h4>{inner}</div>'
 
-    mode = game_mode()
-    other = CLASSIC if mode == DUAL else DUAL
+    mode = game_mode()                        # 게임 중에는 지금 모드의 리더보드만
     mine = board_of(rows, mode) if rows is not None else None
-    rest = board_of(rows, other) if rows is not None else None
-    st.markdown(SIDE_BOARD_CSS + panel(mine, "new", f"{mode} 리더보드") + panel(rest, "old", f"{other} 리더보드"),
-                unsafe_allow_html=True)
+    st.markdown(SIDE_BOARD_CSS + panel(mine, "new", f"{mode} 리더보드"), unsafe_allow_html=True)
 
 
 def record_best():
@@ -1777,7 +1770,7 @@ def title_screen():
 
     # 게임 시작: 항상 레벨 1부터 새로 시작 (고른 모드로)
     classic = bool(s.get("menu_classic"))
-    if st.button("🎮 클래식 게임 시작" if classic else "🎮 게임 시작", key="bigbtn_start",
+    if st.button("🎮 게임 시작 : 클래식" if classic else "🎮 게임 시작 : 듀얼", key="bigbtn_start",
                  use_container_width=True, type="primary"):
         s.classic = classic
         reset_game()
@@ -2985,9 +2978,8 @@ if s.phase == "lose":
         st.stop()
 
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
-    # 순서: 이번 게임 모드 리더보드 → 다시 시작 / 처음 화면 버튼 → 다른 모드 리더보드
+    # 순서: 이번 게임 모드 리더보드 → 다시 시작 / 처음 화면 버튼 (다른 모드 리더보드는 안 보임)
     mode = game_mode()
-    other = CLASSIC if mode == DUAL else DUAL
     st.subheader(f"🏆 {mode} 리더보드")
     show_board(mode, mine=s.my_record if step == "done" else None)
     c1, c2 = st.columns(2)
@@ -2997,8 +2989,6 @@ if s.phase == "lose":
     if c2.button("🏠 처음 화면으로", key="bigbtn_home", use_container_width=True):
         s.screen = "title"
         st.rerun()
-    st.subheader(f"🏆 {other} 리더보드")
-    show_board(other)
     st.stop()
 
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
