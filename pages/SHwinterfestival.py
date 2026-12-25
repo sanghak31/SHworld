@@ -363,7 +363,27 @@ FINAL_LEVEL = 5    # 이 레벨을 깨면 "클리어!" → 무한모드 도전 �
 OPP_HP = [8, 10, 14, 18, 24, 30, 36, 44, 52, 60]   # 레벨 1~10 상대 HP
 
 
+def is_classic():
+    """클래식 모드 게임인지 (저주·골드·상점·유물 없음, 골드가 생기기 전의 적 체력)"""
+    return bool(s.get("classic"))
+
+
+def classic_opp_hp(level):
+    """클래식 모드 적 체력 (골드 시스템이 생기기 직전 버전)
+    1~10은 표대로, 그 뒤는 레벨 n → n+1에서 n만큼 증가 / 20~29: x2 / 30부터 5레벨마다 2배"""
+    if level <= len(OPP_HP):
+        return OPP_HP[level - 1]
+    hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
+    if level >= 30:
+        hp *= 4 * 2 ** ((level - 30) // 5)
+    elif level >= 20:
+        hp *= 2
+    return hp
+
+
 def opp_max_hp(level):
+    if is_classic():
+        return classic_opp_hp(level)
     # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 n → n+1에서 n만큼 증가
     # (10→11: +10, 11→12: +11, 12→13: +12 ...)
     return base_opp_hp(level) * (1 + 2 * ccount("bulk"))   # 저주 '거대화': 1개마다 +200%
@@ -462,8 +482,8 @@ PERFCLOAK_GOLD = 500            # 퍼포먼스 망토: 회피 성공 시 골드 
 
 
 def rcount(k):
-    """가진 유물 수 (없으면 0)"""
-    return s.get("relics", {}).get(k, 0)
+    """가진 유물 수 (없으면 0, 클래식 모드는 유물 없음)"""
+    return 0 if is_classic() else s.get("relics", {}).get(k, 0)
 
 
 def relic_price(k):
@@ -783,8 +803,8 @@ def lose_gold_holes(p):
 
 
 def ccount(k):
-    """가진 저주 수 (없으면 0)"""
-    return s.get("curses", {}).get(k, 0)
+    """가진 저주 수 (없으면 0, 클래식 모드는 저주 없음)"""
+    return 0 if is_classic() else s.get("curses", {}).get(k, 0)
 
 
 CURSE_WEIGHT_NEW = 5        # 아직 없는 저주의 등장 중요도
@@ -1092,9 +1112,12 @@ def end_round():
     s.queue += p.steps
 
 
+CLASSIC_EXCLUDE = {"greed", "farming"}            # 클래식 모드에는 나오지 않는 능력 (골드 관련)
+
+
 def clear_level():
     s.lv_down = {}                                     # 브레인 스모그는 이번 레벨까지만
-    s.gold_gain = gold_reward(s.level)                 # 적 처치 보상 골드
+    s.gold_gain = 0 if is_classic() else gold_reward(s.level)   # 적 처치 보상 골드 (클래식은 없음)
     s.gold = s.get("gold", 0) + s.gold_gain
     s.offer_boost = False                              # 이번 선택지를 골드로 강화했는지
     s.shop_msg = None
@@ -1117,12 +1140,12 @@ def clear_level():
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
     # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
-    s.shop_pending = s.phase == "clear" and s.level % SHOP_EVERY == 0
+    s.shop_pending = s.phase == "clear" and s.level % SHOP_EVERY == 0 and not is_classic()
     if s.shop_pending:
         s.shop_offer = pick_relics(3)
         s.shop_bought = []                             # 이번 진열에서 이미 산 유물 (리롤하면 초기화)
         s.phase = "shop"
-    if s.phase in ("clear", "shop") and is_curse_level(s.level):
+    if s.phase in ("clear", "shop") and is_curse_level(s.level) and not is_classic():
         s.curse_offer = pick_curses(3)
         if s.curse_offer:
             s.phase = "curse"
@@ -1189,13 +1212,15 @@ def pick_offer(n, allow_random=True, owned_use_only=False):
     """중요도에 비례한 확률로 서로 다른 능력 n개를 뽑음
     owned_use_only: 사용 능력은 이미 가진 것(강화)만 (랜덤 훈련용, 상시 능력은 그대로 가능)"""
     pool = [k for k in ABILITIES if can_offer(k) and weight_of(k) > 0
-            and not (owned_use_only and ABILITIES[k]["kind"] != "passive" and not lv_of(k))]
+            and not (owned_use_only and ABILITIES[k]["kind"] != "passive" and not lv_of(k))
+            and not (is_classic() and k in CLASSIC_EXCLUDE)]
     if allow_random and s.level >= RANDOM_FROM_LEVEL:
         if pool:
             pool.append(RANDOM_KEY)
-        pool.append(RICH_KEY)
-        if s.get("curses"):                       # 가진 저주가 없으면 정화는 안 나옴
-            pool.append(PURIFY_KEY)
+        if not is_classic():                      # 클래식: 골드·저주가 없으니 벼락부자·정화도 없음
+            pool.append(RICH_KEY)
+            if s.get("curses"):                   # 가진 저주가 없으면 정화는 안 나옴
+                pool.append(PURIFY_KEY)
     out = []
     while pool and len(out) < n:
         k = random.choices(pool, weights=[special_weight(x) if x in SPECIAL_WEIGHT else weight_of(x)
@@ -1297,6 +1322,8 @@ if "fx_icons" not in s:
     s.fx_icons = []
 if "ambi_used" not in s:
     s.ambi_used = False
+if "classic" not in s:
+    s.classic, s.menu_classic = False, False   # 클래식 모드 게임인지 / 처음 화면에서 고른 모드
 if "relics" not in s:
     s.relics, s.shop_reroll_n, s.shop_pending, s.shop_offer, s.shop_bought = {}, 0, False, [], []
 if "lv_down" not in s:
@@ -1326,20 +1353,38 @@ if any(b["t"] == "cookie" for b in s.balls):
 #      (requirements.txt 에 gspread 추가 필요). 앱을 다시 배포해도 기록이 유지됨
 #   2) 그 외: 앱 폴더의 leaderboard.json 파일 (설정 없이 바로 동작, 대신 서버가 재시작·재배포되면 지워질 수 있음)
 BOARD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leaderboard.json")
-BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜"]
+BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜", "모드"]
 NAME_MAX = 20
 KST = timezone(timedelta(hours=9))
 
 
 BOARD_TTL = 90                            # 기록을 다시 불러오는 간격(초)
-NEW_BOARD_FROM = "2026-12-24 14:00"       # 이 시각(한국 시간) 이후 기록은 새 리더보드, 그 전은 (구)리더보드
+NEW_BOARD_FROM = "2026-12-24 14:00"       # '모드' 칸이 없는 예전 기록: 이 시각 이후는 듀얼, 그 전은 클래식
+DUAL, CLASSIC = "듀얼", "클래식"
+
+
+def row_mode(r):
+    """기록의 모드 (예전 기록은 등록 시각으로 판단)"""
+    m = r.get("모드", "")
+    if m in (DUAL, CLASSIC):
+        return m
+    return DUAL if r.get("날짜", "") >= NEW_BOARD_FROM else CLASSIC
 
 
 def split_board(rows):
-    """기록을 (새 리더보드, 구 리더보드)로 나눔 (등록 날짜 기준)"""
-    new = [r for r in rows if r.get("날짜", "") >= NEW_BOARD_FROM]
-    old = [r for r in rows if r.get("날짜", "") < NEW_BOARD_FROM]
-    return new, old
+    """기록을 (듀얼 리더보드, 클래식 리더보드)로 나눔"""
+    return ([r for r in rows if row_mode(r) == DUAL], [r for r in rows if row_mode(r) == CLASSIC])
+
+
+def board_of(rows, mode):
+    """한 모드의 기록만"""
+    return [r for r in rows if row_mode(r) == mode]
+
+
+def game_mode():
+    """지금 게임(또는 처음 화면에서 고른) 모드"""
+    on_title = s.get("screen", "title") != "game"
+    return CLASSIC if (s.get("menu_classic") if on_title else s.get("classic")) else DUAL
 
 
 def _sheet_conf():
@@ -1367,8 +1412,11 @@ def _sheet(conf):
         gc = gspread.service_account_from_dict(
             conf[0], scopes=["https://www.googleapis.com/auth/spreadsheets"])
         ws = gc.open_by_key(conf[1]).sheet1
-        if not ws.row_values(1):          # 빈 시트면 머리글 줄부터
+        head = ws.row_values(1)
+        if not head:                      # 빈 시트면 머리글 줄부터
             ws.append_row(BOARD_HEADER)
+        elif "모드" not in head:          # 예전 시트: '모드' 칸 머리글 추가
+            ws.update_cell(1, len(head) + 1, "모드")
         box["ws"] = ws
     return box["ws"]
 
@@ -1387,7 +1435,8 @@ def _fetch_rows(conf):
     for r in rows:
         try:
             out.append({"닉네임": str(r["닉네임"]), "클리어 레벨": int(r["클리어 레벨"]),
-                        "무한모드": str(r.get("무한모드", "")), "날짜": str(r.get("날짜", ""))})
+                        "무한모드": str(r.get("무한모드", "")), "날짜": str(r.get("날짜", "")),
+                        "모드": str(r.get("모드", ""))})
         except (KeyError, ValueError, TypeError):
             continue                      # 형식이 틀린 줄은 건너뜀
     return out
@@ -1469,7 +1518,8 @@ def board_error(e):
 
 def save_record(name, level, endless):
     entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
-             "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M")}
+             "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+             "모드": CLASSIC if is_classic() else DUAL}
     conf = _sheet_conf()
     box = _store()
     if conf is not None:
@@ -1497,25 +1547,21 @@ def ranked(rows):
     return sorted(rows, key=lambda r: (-r["클리어 레벨"], r["날짜"]))
 
 
-def show_board(mine=None, top=50, old=False):
-    """리더보드 표. mine: 방금 등록한 기록 (순위를 따로 알려줌), old: (구)리더보드"""
+def show_board(mode, mine=None, top=50):
+    """리더보드 표 (mode: 듀얼 / 클래식). mine: 방금 등록한 기록 (순위를 따로 알려줌)"""
     try:
-        new_rows, old_rows = split_board(load_board())
+        rows = ranked(board_of(load_board(), mode))
     except Exception as e:
         st.error("기록을 불러오지 못했어요. " + board_error(e))
         return
     if mine is not None:
-        # 방금 등록한 기록이 들어간 쪽(새 / 구) 리더보드에서 순위를 셈
-        mine_rows = ranked(old_rows if mine["날짜"] < NEW_BOARD_FROM else new_rows)
-        rank = next((i + 1 for i, r in enumerate(mine_rows)
+        rank = next((i + 1 for i, r in enumerate(rows)
                      if r["닉네임"] == mine["닉네임"] and r["날짜"] == mine["날짜"]
                      and r["클리어 레벨"] == mine["클리어 레벨"]), None)
         if rank:
-            where = "(구)리더보드" if mine["날짜"] < NEW_BOARD_FROM else "리더보드"
-            st.success(f"🏅 {mine['닉네임']} 님은 {where} 전체 {len(mine_rows)}명 중 {rank}위예요!")
-    rows = ranked(old_rows if old else new_rows)
+            st.success(f"🏅 {mine['닉네임']} 님은 {mode} 리더보드 전체 {len(rows)}명 중 {rank}위예요!")
     if not rows:
-        st.info("기록이 없어요." if old else "아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
+        st.info("아직 등록된 기록이 없어요. 첫 기록의 주인공이 되어 보세요!")
         return
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
     table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
@@ -1577,8 +1623,11 @@ def side_board(top=50):
             inner = '<div class="empty">아직 등록된 기록이 없어요.</div>'
         return f'<div class="lb-side {cls}"><h4>🏆 {title}</h4>{inner}</div>'
 
-    new, old = split_board(rows) if rows is not None else (None, None)
-    st.markdown(SIDE_BOARD_CSS + panel(new, "new", "리더보드") + panel(old, "old", "(구)리더보드"),
+    mode = game_mode()
+    other = CLASSIC if mode == DUAL else DUAL
+    mine = board_of(rows, mode) if rows is not None else None
+    rest = board_of(rows, other) if rows is not None else None
+    st.markdown(SIDE_BOARD_CSS + panel(mine, "new", f"{mode} 리더보드") + panel(rest, "old", f"{other} 리더보드"),
                 unsafe_allow_html=True)
 
 
@@ -1592,7 +1641,7 @@ def record_best():
     run = s.get("run_best", 0)
     if rows is None:
         return run or None
-    top = max((r["클리어 레벨"] for r in split_board(rows)[0]), default=0)   # 새 리더보드 1등
+    top = max((r["클리어 레벨"] for r in board_of(rows, game_mode())), default=0)   # 지금 모드 리더보드 1등
     return max(top, run)
 
 
@@ -1632,6 +1681,8 @@ GOLD_CSS = """
 
 
 def gold_panel():
+    if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음
+        return
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
     curse_html, curse_inline = "", ""
     if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
@@ -1657,10 +1708,10 @@ def board_screen():
     st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🏆 리더보드</div>',
                 unsafe_allow_html=True)
     st.caption("클리어한 레벨이 높은 순서예요. 같으면 먼저 등록한 기록이 위에 있어요.")
-    st.subheader("🏆 리더보드")
-    show_board()
-    st.subheader("🏆 (구)리더보드")
-    show_board(old=True)
+    first = game_mode()
+    for mode in (first, CLASSIC if first == DUAL else DUAL):    # 고른 모드 먼저
+        st.subheader(f"🏆 {mode} 리더보드")
+        show_board(mode)
 
 
 # ---------------------------------------------------------------- 시작 화면
@@ -1706,7 +1757,8 @@ def title_screen():
     st.markdown(
         '<div class="tt-hero">'
         '<div class="tt-eyebrow">운과 기억력의 한 판 승부</div>'
-        '<div class="tt-title">랜덤 눈싸움</div>'
+        + ('<div class="tt-title" style="font-size:4.2rem">랜덤 눈싸움 : 클래식</div>' if s.get("menu_classic")
+           else '<div class="tt-title">랜덤 눈싸움</div>') +
         '<div class="tt-tag">섞고, 고르고, 던져라!</div>'
         '<div class="tt-balls">'
         '<div class="tt-ball" style="border-color:#E53935;transform:rotate(-4deg)">'
@@ -1723,10 +1775,18 @@ def title_screen():
         st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
                     unsafe_allow_html=True)
 
-    # 게임 시작: 항상 레벨 1부터 새로 시작
-    if st.button("🎮 게임 시작", key="bigbtn_start", use_container_width=True, type="primary"):
+    # 게임 시작: 항상 레벨 1부터 새로 시작 (고른 모드로)
+    classic = bool(s.get("menu_classic"))
+    if st.button("🎮 클래식 게임 시작" if classic else "🎮 게임 시작", key="bigbtn_start",
+                 use_container_width=True, type="primary"):
+        s.classic = classic
         reset_game()
         s.screen = "game"
+        st.rerun()
+    # 모드 전환: 듀얼(저주·골드·상점·유물) ↔ 클래식(골드가 생기기 전 버전)
+    if st.button("🔁 듀얼 모드로 전환" if classic else "🔁 클래식 모드로 전환", key="bigbtn_mode",
+                 use_container_width=True):
+        s.menu_classic = not classic
         st.rerun()
 
     st.markdown(
@@ -1877,7 +1937,7 @@ if s.screen in ("title", "dex", "board"):
     st.stop()
 
 # ---------------------------------------------------------------- 화면 상단
-st.title("❄️ 랜덤 눈싸움")
+st.title("❄️ 랜덤 눈싸움" + (" : 클래식" if is_classic() else ""))
 st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
            + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
 side_board()                                  # 오른쪽 빈 공간 리더보드
@@ -2835,7 +2895,7 @@ if s.phase == "clear":
             s.offer_boost = False
             start_level(s.level + 1)
             st.rerun()
-    if s.endless:                             # 무한모드: 골드로 리롤·강화, 또는 여기서 끝내기
+    if s.endless and not is_classic():        # 무한모드(듀얼): 골드로 리롤·강화
         st.write("")
         st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
         if s.get("shop_msg"):
@@ -2865,6 +2925,9 @@ if s.phase == "clear":
                 s.boost_n += 1                # 다음 강화는 50% 더 비쌈
                 s.offer_boost = True
                 st.rerun()
+    if s.endless:                             # 무한모드: 여기서 끝낼 수 있음 (클래식도)
+        if is_classic():
+            st.write("")
         if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
             s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
             s.over_reason = "quit"
@@ -2922,9 +2985,11 @@ if s.phase == "lose":
         st.stop()
 
     # 등록했거나(done) 안 하기로 한 뒤(skip): 리더보드 + 다시 시작
-    # 순서: 리더보드 → 다시 시작 / 처음 화면 버튼 → (구)리더보드
-    st.subheader("🏆 리더보드")
-    show_board(mine=s.my_record if step == "done" else None)
+    # 순서: 이번 게임 모드 리더보드 → 다시 시작 / 처음 화면 버튼 → 다른 모드 리더보드
+    mode = game_mode()
+    other = CLASSIC if mode == DUAL else DUAL
+    st.subheader(f"🏆 {mode} 리더보드")
+    show_board(mode, mine=s.my_record if step == "done" else None)
     c1, c2 = st.columns(2)
     if c1.button("🔄 레벨 1부터 다시 시작", key="bigbtn_retry", use_container_width=True):
         reset_game()
@@ -2932,8 +2997,8 @@ if s.phase == "lose":
     if c2.button("🏠 처음 화면으로", key="bigbtn_home", use_container_width=True):
         s.screen = "title"
         st.rerun()
-    st.subheader("🏆 (구)리더보드")
-    show_board(old=True)
+    st.subheader(f"🏆 {other} 리더보드")
+    show_board(other)
     st.stop()
 
 # ---------------------------------------------------------------- 1단계: 눈덩이 보여주기 (+ 섞기 전 능력)
