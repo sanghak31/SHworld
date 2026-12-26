@@ -471,9 +471,9 @@ RELICS = {
                  "desc": "랜덤 훈련을 선택시\n10000골드를 얻습니다"},
     "gheart":   {"name": "도박꾼의 심장", "icon": "💗", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "사망시 50% 확률로\n절반의 체력으로 부활합니다"},
-    "gdice":    {"name": "도박꾼의 사기 주사위", "icon": "🎰", "grade": "전설", "price": 20000, "stack": True,
+    "gdice":    {"name": "도박꾼의 사기 주사위", "icon": "🎰", "grade": "전설", "price": 25000, "stack": True,
                  "desc": "랜덤 훈련이\n1개 더 능력을 제공합니다"},
-    "purifier": {"name": "정화자의 장갑", "icon": "🧼", "grade": "전설", "price": 30000, "stack": False,
+    "purifier": {"name": "정화자의 장갑", "icon": "🧼", "grade": "전설", "price": 35000, "stack": False,
                  "desc": "5라운드마다 무작위\n저주 하나를 정화합니다"},
     "greedpouch": {"name": "탐욕의 주머니", "icon": "💰", "grade": "희귀", "price": 5000, "stack": True,
                    "desc": "탐욕을 선택시 4000골드를 얻습니다"},
@@ -497,7 +497,7 @@ RELICS = {
                  "desc": "회피 성공시\n체력을 10 회복합니다"},
     "lifeext": {"name": "생명 추출기", "icon": "🧪", "grade": "영웅", "price": 14000, "stack": True,
                  "desc": "적을 처치시\n최대 체력이 1 증가합니다"},
-    "lightcloak": {"name": "빛의 망토", "icon": "🌟", "grade": "전설", "price": 30000, "stack": True,
+    "lightcloak": {"name": "빛의 망토", "icon": "🌟", "grade": "전설", "price": 35000, "stack": True,
                  "desc": "모든 회복량이\n20% 증가합니다"},
     "topaz": {"name": "수명의 토파즈", "icon": "🟡", "grade": "신화", "price": 140000, "stack": False,
                  "desc": "사망시 1회\n절반의 체력으로 부활합니다"},
@@ -519,11 +519,11 @@ RELICS = {
                  "desc": "턴 시작시\n잃은 체력의 20%만큼\n회복합니다"},
     "weightbob": {"name": "무게 추", "icon": "⚖️", "grade": "영웅", "price": 19000, "stack": True,
                  "desc": "첫 턴에만\n나의 눈덩이의 피해량이\n20% 증가합니다"},
-    "lifesupport": {"name": "생명 유지 장치", "icon": "🏥", "grade": "전설", "price": 50000, "stack": False,
+    "lifesupport": {"name": "생명 유지 장치", "icon": "🏥", "grade": "전설", "price": 55000, "stack": False,
                  "desc": "단 한번\n죽기 직전 체력 1로\n살아남습니다"},
-    "ficklemask": {"name": "변덕쟁이 가면", "icon": "🤡", "grade": "전설", "price": 35000, "stack": False,
+    "ficklemask": {"name": "변덕쟁이 가면", "icon": "🤡", "grade": "전설", "price": 40000, "stack": False,
                  "desc": "매 라운드 종료시\n첫번째 리롤은\n무료가 됩니다"},
-    "upstone": {"name": "강화 스톤", "icon": "🔮", "grade": "전설", "price": 40000, "stack": False,
+    "upstone": {"name": "강화 스톤", "icon": "🔮", "grade": "전설", "price": 45000, "stack": False,
                  "desc": "20% 확률로\n능력 선택지가\n무료로 강화됩니다"},
     "eclock": {"name": "전자 시계", "icon": "⌚", "grade": "신화", "price": 70000, "stack": False,
                  "desc": "사용 능력 발동시\n무작위 사용 능력의\n쿨타임 1 감소"},
@@ -537,113 +537,125 @@ RELICS = {
                  "desc": "체력이 50%이하인 상태에서\n피해를 받을시\n최대체력을 1 얻습니다"},
     "blackskull": {"name": "검은 해골", "icon": "☠️", "grade": "신화", "price": 100000, "stack": False,
                  "desc": "내 체력이 50% 이하일때\n피해량이 100% 증가합니다"},
+    "execsword": {"name": "처형의 검", "icon": "🪓", "grade": "전설", "price": 44444, "stack": False,
+                 "desc": "눈덩이 적중 후\n적의 체력이 4% 이하라면\n처형시킵니다"},
+    "lotto": {"name": "로또", "icon": "🎟️", "grade": "전설", "price": 30000, "stack": True,
+                 "desc": "벼락부자 능력의\n골드량을 100% 증가시킵니다"},
+    "goldwallet": {"name": "황금 지갑", "icon": "👛", "grade": "전설", "price": 35000, "stack": True,
+                 "desc": "적 처치로 얻는\n골드량이 50% 증가합니다"},
+    "yeti": {"name": "설인의 형상", "icon": "🦍", "grade": "영웅", "price": 20000, "stack": True,
+                 "desc": "눈보라가 찾아올시\n나의 첫번째 눈덩이의\n피해량이 1000 증가합니다"},
+    "roguedagger": {"name": "도적의 단검", "icon": "🔪", "grade": "영웅", "price": 18000, "stack": False,
+                 "desc": "회피시 적에게\n최대체력의 4%만큼의\n피해를 입힙니다"},
+    "phantomsword": {"name": "환영의 검", "icon": "⚔️", "grade": "영웅", "price": 16000, "stack": False,
+                 "desc": "라운드 시작시 적에게\n최대체력의 5%만큼의\n피해를 입힙니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
     "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 2000, "stack": True,
                  "desc": "자갈돌 첨가의 피해량\n증가량이 100% 증가합니다"},
-    "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 60000, "stack": True,
+    "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 65000, "stack": True,
                  "desc": "파밍시 체력을 5 회복하고\n최대체력을 1 얻습니다"},
     "giantsword": {"name": "거인학살자의 검", "icon": "🗡️", "grade": "신화", "price": 120000, "stack": False,
                    "desc": "라운드 시작시\n적과 나의 체력 차이의\n40%만큼 피해를 줍니다"},
     "padding2": {"name": "2겹 패딩", "icon": "🥼", "grade": "영웅", "price": 12000, "stack": False,
                  "desc": "패딩 착용의\n데미지 감소량만큼\n보호막을 얻습니다"},
-    "padleather": {"name": "패딩 가죽", "icon": "🟫", "grade": "전설", "price": 25000, "stack": False,
+    "padleather": {"name": "패딩 가죽", "icon": "🟫", "grade": "전설", "price": 30000, "stack": False,
                    "desc": "패딩 착용시\n상대방의 피해량 -50%"},
     "padbounce": {"name": "탄력 패딩", "icon": "🎈", "grade": "신화", "price": 60000, "stack": False,
                   "desc": "패딩 착용으로\n감소시킨 피해만큼\n상대방에게 피해를 줍니다"},
     "rocksplit": {"name": "분열 짱돌", "icon": "✂️", "grade": "영웅", "price": 12000, "stack": False,
                   "desc": "짱돌 첨가 사용 후\n다음 두 개의 눈덩이에도\n짱돌 첨가의 20% 효과가\n적용됩니다"},
-    "rocksmash": {"name": "강타 짱돌", "icon": "💥", "grade": "전설", "price": 32000, "stack": False,
+    "rocksmash": {"name": "강타 짱돌", "icon": "💥", "grade": "전설", "price": 37000, "stack": False,
                   "desc": "짱돌 첨가된 눈덩이가\n상대방의 잃은 체력의\n10%만큼의 추가피해를 줍니다"},
     "rockgiant": {"name": "거대 짱돌", "icon": "⛰️", "grade": "신화", "price": 70000, "stack": False,
                   "desc": "짱돌 첨가된 눈덩이가\n상대방의 최대 체력의\n40%만큼의 추가피해를 줍니다"},
     "rollatk":  {"name": "공격 구르기", "icon": "🤾", "grade": "영웅", "price": 12000, "stack": False,
                  "desc": "구르기 사용시\n다음 나의 눈덩이의\n피해가 20% 증가합니다"},
-    "rollchain": {"name": "연속 구르기", "icon": "🔁", "grade": "전설", "price": 30000, "stack": False,
+    "rollchain": {"name": "연속 구르기", "icon": "🔁", "grade": "전설", "price": 35000, "stack": False,
                   "desc": "구르기로 회피 성공시\n구르기의 쿨타임이\n2 감소합니다"},
     "rolltac":  {"name": "전술 구르기", "icon": "🎖️", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "구르기 사용시\n거대 눈덩이를\n회피할 수 있습니다\n(거대 얼음덩이는 회피 불가)"},
     "radarswift": {"name": "신속 레이더", "icon": "⚡", "grade": "영웅", "price": 15000, "stack": False,
              "desc": "감지 레이더가\n조사한 눈덩이의 수만큼\n쿨타임이 감소합니다"},
-    "radaramp": {"name": "증폭 레이더", "icon": "📡", "grade": "전설", "price": 20000, "stack": False,
+    "radaramp": {"name": "증폭 레이더", "icon": "📡", "grade": "전설", "price": 25000, "stack": False,
              "desc": "감지 레이더가\n조사한 눈덩이의 피해량이\n20% 증가합니다"},
     "radarclean": {"name": "해체 레이더", "icon": "🧹", "grade": "신화", "price": 40000, "stack": False,
              "desc": "감지 레이더가\n조사한 눈덩이의\n부정적 효과를 제거합니다"},
     "ambiswift": {"name": "신속 양손잡이", "icon": "🤹", "grade": "영웅", "price": 12000, "stack": False,
              "desc": "양손잡이의 쿨타임이\n2 감소합니다"},
-    "ambicurse": {"name": "저주 양손잡이", "icon": "🪬", "grade": "전설", "price": 25000, "stack": False,
+    "ambicurse": {"name": "저주 양손잡이", "icon": "🪬", "grade": "전설", "price": 30000, "stack": False,
              "desc": "양손잡이로 고르지 않은\n눈덩이의 피해량이\n50% 감소합니다"},
     "ambismash": {"name": "강타 양손잡이", "icon": "👊", "grade": "신화", "price": 80000, "stack": False,
              "desc": "양손잡이로 던진 눈덩이가\n각각 최대체력의 10%만큼의\n추가피해를 줍니다"},
     "trapbleed": {"name": "출혈 가시", "icon": "🩸", "grade": "영웅", "price": 14000, "stack": False,
              "desc": "가시 함정이 발동시\n같은 데미지를 다음 2턴간\n턴 시작시 줍니다"},
-    "trapchain": {"name": "연쇄 가시", "icon": "⛓️", "grade": "전설", "price": 35000, "stack": False,
+    "trapchain": {"name": "연쇄 가시", "icon": "⛓️", "grade": "전설", "price": 40000, "stack": False,
              "desc": "가시 함정이 발동시\n쿨타임이 2 감소합니다"},
     "trapsmash": {"name": "강타 가시", "icon": "🌵", "grade": "신화", "price": 80000, "stack": False,
              "desc": "가시 함정이\n최대 체력의 10%만큼의\n추가피해를 줍니다"},
     "igniteswift": {"name": "신속의 불꽃", "icon": "🕯️", "grade": "영웅", "price": 12000, "stack": False,
              "desc": "점화의 쿨타임이\n1 감소합니다"},
-    "igniteburn": {"name": "소각의 불꽃", "icon": "🔥", "grade": "전설", "price": 28000, "stack": False,
+    "igniteburn": {"name": "소각의 불꽃", "icon": "🔥", "grade": "전설", "price": 33000, "stack": False,
              "desc": "점화 사용시\n같은 데미지를 다음 2턴간\n턴 시작시 줍니다"},
     "ignitesear": {"name": "작열의 불꽃", "icon": "☄️", "grade": "신화", "price": 70000, "stack": False,
              "desc": "점화가 잃은 체력의\n10%만큼의\n추가피해를 줍니다"},
     "mirroramp": {"name": "증폭의 거울", "icon": "🔆", "grade": "영웅", "price": 15000, "stack": False,
              "desc": "반사된 눈덩이의\n피해량이 20% 증가합니다"},
-    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "전설", "price": 30000, "stack": False,
+    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "전설", "price": 35000, "stack": False,
              "desc": "반사를 사용하지 않아도\n받은 피해량의 10%만큼\n반사합니다"},
     "mirrorgrudge": {"name": "원한의 거울", "icon": "🪞", "grade": "신화", "price": 130000, "stack": False,
                        "desc": "반사된 눈덩이가\n나의 눈덩이의 피해량만큼\n데미지가 증가합니다"},
     "swapamp": {"name": "증폭 교체", "icon": "🔃", "grade": "영웅", "price": 15000, "stack": False,
                  "desc": "교체된 눈덩이의\n피해량이 20% 증가합니다"},
-    "swapgreed": {"name": "욕심 교체", "icon": "🫳", "grade": "전설", "price": 25000, "stack": False,
+    "swapgreed": {"name": "욕심 교체", "icon": "🫳", "grade": "전설", "price": 30000, "stack": False,
                  "desc": "교체된 눈덩이의 피해량이\n교체 전 눈덩이의 피해량의\n절반만큼 증가합니다"},
     "swapsteal": {"name": "강탈 교체", "icon": "🦹", "grade": "신화", "price": 70000, "stack": False,
                  "desc": "상대방의 눈덩이를 뺏어\n교체할 수 있습니다"},
     "beanpaste": {"name": "팥 첨가", "icon": "🫘", "grade": "영웅", "price": 14000, "stack": False,
                  "desc": "붕어빵 사용시\n초과된 회복량이\n보호막으로 전환됩니다"},
-    "custard": {"name": "슈크림 첨가", "icon": "🍮", "grade": "전설", "price": 35000, "stack": False,
+    "custard": {"name": "슈크림 첨가", "icon": "🍮", "grade": "전설", "price": 40000, "stack": False,
                  "desc": "붕어빵 사용시\n최대체력이 2 증가합니다"},
     "pizzafish": {"name": "피자 붕어빵", "icon": "🍕", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "붕어빵 사용시\n나의 눈덩이의 피해량이\n50% 증가합니다"},
     "focussure": {"name": "확신의 사격", "icon": "✅", "grade": "영웅", "price": 15000, "stack": False,
                  "desc": "집중 사격 사용시\n반드시 치명타가 발생합니다"},
-    "focusweak": {"name": "약점 분석 사격", "icon": "🧐", "grade": "전설", "price": 28000, "stack": False,
+    "focusweak": {"name": "약점 분석 사격", "icon": "🧐", "grade": "전설", "price": 33000, "stack": False,
                  "desc": "집중 사격 사용시\n적이 받는 피해가\n20% 증가합니다"},
     "focusamp": {"name": "증폭 사격", "icon": "🔭", "grade": "신화", "price": 50000, "stack": False,
                  "desc": "집중 사격 사용시\n치명타 피해량이\n200% 증가합니다"},
     "heartguard": {"name": "심장 보호대", "icon": "🦺", "grade": "영웅", "price": 15000, "stack": False,
                  "desc": "피의 희생의\n체력 소모량이\n50% 감소합니다"},
-    "sacbleed": {"name": "집중 출혈", "icon": "💉", "grade": "전설", "price": 45000, "stack": False,
+    "sacbleed": {"name": "집중 출혈", "icon": "💉", "grade": "전설", "price": 50000, "stack": False,
                  "desc": "피의 희생 사용시\n영구적으로 치명타 확률이\n1% 증가합니다"},
     "sacamp": {"name": "희생의 증폭", "icon": "❤️‍🔥", "grade": "신화", "price": 76000, "stack": False,
                  "desc": "피의 희생을\n5번 사용시마다\n피의 희생의 레벨이\n1 증가합니다"},
     "lustcycle": {"name": "살기의 순환", "icon": "♻️", "grade": "영웅", "price": 18000, "stack": False,
                  "desc": "치명타 발생시\n살기의 축복의\n쿨타임이 1 감소합니다"},
-    "lustvamp": {"name": "흡혈의 살기", "icon": "🧛", "grade": "전설", "price": 30000, "stack": False,
+    "lustvamp": {"name": "흡혈의 살기", "icon": "🧛", "grade": "전설", "price": 35000, "stack": False,
                  "desc": "살기의 축복이 적용된\n눈덩이로 준 피해의\n10%만큼 회복합니다"},
     "lustexec": {"name": "확신의 죽음", "icon": "⚰️", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "살기의 축복이 적용된\n눈덩이 적중 후\n적의 체력이 최대체력의\n20% 이하인 경우\n턴 종료시 적을 처형합니다"},
     "blessneck": {"name": "증폭 축복의 목걸이", "icon": "📿", "grade": "영웅", "price": 16000, "stack": False,
                  "desc": "눈덩이 중 하나는\n눈의 축복의 효과를\n2배로 받습니다"},
-    "blesspure": {"name": "정화자의 축복", "icon": "🕊️", "grade": "전설", "price": 34000, "stack": False,
+    "blesspure": {"name": "정화자의 축복", "icon": "🕊️", "grade": "전설", "price": 39000, "stack": False,
                  "desc": "눈의 축복이\n해당 눈덩이의\n부정적인 효과를 제거합니다"},
     "blessinf": {"name": "무한의 축복", "icon": "♾️", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "눈의 축복의\n쿨타임이 1로 감소합니다"},
     "freezecurse": {"name": "저주의 빙결", "icon": "🥶", "grade": "영웅", "price": 16000, "stack": False,
                  "desc": "빙결 해제 후\n다음 적의 피해량이\n50% 감소합니다"},
-    "coldblood": {"name": "냉각 혈", "icon": "🩵", "grade": "전설", "price": 30000, "stack": False,
+    "coldblood": {"name": "냉각 혈", "icon": "🩵", "grade": "전설", "price": 35000, "stack": False,
                  "desc": "빙결의 지속시간 동안\n적의 회복 효과가\n50% 감소합니다"},
     "supercool": {"name": "초냉각의 장갑", "icon": "🧊", "grade": "신화", "price": 90000, "stack": False,
                  "desc": "빙결의 지속시간이\n1턴 증가합니다"},
     "frostheal": {"name": "동결 치료", "icon": "💚", "grade": "영웅", "price": 14000, "stack": False,
                  "desc": "동결된 눈덩이를 고를시\n체력을 10 회복합니다"},
-    "frostmark": {"name": "얼음 표식", "icon": "❄️", "grade": "전설", "price": 50000, "stack": False,
+    "frostmark": {"name": "얼음 표식", "icon": "❄️", "grade": "전설", "price": 55000, "stack": False,
                  "desc": "동결된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
     "refrost": {"name": "재동결", "icon": "🔂", "grade": "신화", "price": 80000, "stack": False,
                  "desc": "동결 사용시\n50% 확률로\n쿨타임이 초기화됩니다"},
     "mergegiant": {"name": "결합 강화", "icon": "🏔️", "grade": "영웅", "price": 9000, "stack": False,
                  "desc": "결합된 눈덩이는\n거대 눈덩이가 됩니다"},
-    "mergemark": {"name": "결합 표식", "icon": "🔖", "grade": "전설", "price": 60000, "stack": False,
+    "mergemark": {"name": "결합 표식", "icon": "🔖", "grade": "전설", "price": 65000, "stack": False,
                  "desc": "결합된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
     "mergeall": {"name": "초결합", "icon": "🧲", "grade": "신화", "price": 90000, "stack": False,
                  "desc": "눈덩이 결합이\n눈덩이 3개를 모두 결합하고\n새 눈덩이 2개를 뽑습니다"},
@@ -755,6 +767,12 @@ DEVIL_MULT = 1.5                # 악마의 지팡이: 나와 상대가 받는 �
 REDWINE_RATE = 0.1              # 레드 와인: 체력 50% 이하일 때 준 피해의 10% 회복
 BRAVEHEART_MAX = 1              # 강심장의 반지: 체력 50% 이하에서 피해를 받으면 최대 체력 (1개마다)
 BLACKSKULL_MULT = 2             # 검은 해골: 체력 50% 이하일 때 피해 +100%
+EXECSWORD_LINE = 0.04           # 처형의 검: 눈덩이 적중 후 적 체력 4% 이하면 처형
+LOTTO_RATE = 1.0                # 로또: 벼락부자 골드 +100% (1개마다)
+GOLDWALLET_RATE = 0.5           # 황금 지갑: 처치 골드 +50% (1개마다)
+YETI_PLUS = 1000                # 설인의 형상: 눈보라 중 첫 눈덩이 +1000 (1개마다)
+ROGUE_RATE = 0.04               # 도적의 단검: 회피시 적 최대체력의 4%
+PHANTOM_RATE = 0.05             # 환영의 검: 라운드 시작시 적 최대체력의 5%
 
 
 def rcount(k):
@@ -1357,6 +1375,7 @@ def start_level(level):
     s.lv_down = {}                        # 저주 '브레인 스모그': 이번 레벨 동안 낮아진 능력 레벨
     s.lv_up = {}                          # 빛나는 잉크: 이번 레벨 동안 올라간 능력 레벨
     s.free_reroll_used = False            # 변덕쟁이 가면: 이번 라운드 무료 리롤
+    s.yeti_used = False                   # 설인의 형상: 이번 라운드 눈보라 첫 눈덩이를 던졌는지
     s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
     s.bleed_on = False                    # 저주 '출혈': 이번 라운드에 체력을 잃었는지
     s.halfhp_used = False                 # 저주 '부담감'(절반): 이번 라운드에 발동했는지
@@ -1429,6 +1448,9 @@ def start_level(level):
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"), speed=HALF_LOG)
         if s.storm_forced:                    # 폭설: 눈보라 중인 턴
             curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
+        if not p.dead("my") and rcount("phantomsword"):   # 환영의 검: 적 최대체력의 5%
+            n2, cm, cursed = curse_hit(int(opp_max_hp(s.level) * PHANTOM_RATE))
+            p.step(f"⚔️ 환영의 검! 상대 피해 {n2:,}", opp=-n2, pause=0.6, fx="zap")
         if not p.dead("my") and rcount("giantsword"):   # 거인학살자의 검: 체력 차이의 40%
             n = int(abs(p.hp["opp"] - p.hp["my"]) * GIANTSWORD_RATE)
             if n:
@@ -1698,7 +1720,7 @@ SPECIALS = {
 
 def rich_gold(level):
     """벼락부자: n^2 + 100n + 2500 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
-    return with_greed(level ** 2 + 100 * level + 2500)
+    return with_greed((level ** 2 + 100 * level + 2500) * (1 + LOTTO_RATE * rcount("lotto")))   # 로또
 
 
 def special_weight(k):
@@ -1753,9 +1775,10 @@ def with_greed(g):
 def gold_reward(level):
     """레벨 n을 클리어하면 받는 골드 (탐욕·빈곤 반영)
     무한모드 전: (n-1)^2 + 100 / 무한모드부터: n^2 + 5n + 200"""
+    w = 1 + GOLDWALLET_RATE * rcount("goldwallet")    # 황금 지갑
     if s.get("endless"):
-        return with_greed(level ** 2 + 5 * level + 200)
-    return with_greed((level - 1) ** 2 + 100)
+        return with_greed((level ** 2 + 5 * level + 200) * w)
+    return with_greed(((level - 1) ** 2 + 100) * w)
 
 
 def price_mult():
@@ -3013,13 +3036,16 @@ class Plan:
         self.sh = {w: s.get(f"{w}_shield", 0) + sum(st_.get(f"{w}_sh", 0) for st_ in s.queue)
                    for w in ("my", "opp")}
 
-    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0):
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0, hit=False):
+        """hit: 상대방이 나에게 준 피해인지. 나의 보호막은 상대방의 피해(hit)만 막고,
+        체력을 잃는 효과(저주·피의 희생·출혈 등)는 막지 못함. 상대의 보호막은 내가 주는 피해를 모두 막음"""
         ch, shc = {}, {}
         if opp < 0 and ccount("revenge"):         # 복수심: 적이 받은 피해 기록 (보호막에 막힌 것 포함)
             s.opp_taken = s.get("opp_taken", 0) + (-opp)
+        bleed = 0
         if my < 0 and ccount("bleed") and s.get("bleed_on"):   # 출혈: 이번 라운드에 이미 체력을 잃었으면 더
-            my -= BLEED_HP * ccount("bleed")
-            msg = f"{msg} · 🩸 출혈 +{BLEED_HP * ccount('bleed')}"
+            bleed = BLEED_HP * ccount("bleed")                 # (체력을 잃는 효과라 보호막으로 못 막음)
+            msg = f"{msg} · 🩸 출혈 +{bleed}"
         tags = []
         if rcount("devilstaff"):                  # 악마의 지팡이: 받는 피해 x1.5 (나와 상대 모두)
             if my < 0:
@@ -3031,11 +3057,13 @@ class Plan:
         before_my = self.hp["my"]
         for who, n in (("my", my), ("opp", opp)):
             shc[who] = 0
-            if n < 0 and self.sh[who] > 0:        # 보호막이 먼저 막음
+            if n < 0 and self.sh[who] > 0 and (who == "opp" or hit):   # 보호막이 먼저 막음 (나는 상대 피해만)
                 absorb = min(-n, self.sh[who])
                 self.sh[who] -= absorb
                 shc[who] = -absorb
                 n += absorb
+            if who == "my":
+                n -= bleed
             top = self.my_max if who == "my" else max_of(who)
             new = min(max(self.hp[who] + n, 0), top)
             if who == "my" and n < 0 and new == 0 and self.hp["my"] > 0 and rcount("lifesupport") \
@@ -3249,6 +3277,8 @@ def compute_throw():
             base = int(base * (100 + RADARAMP_RATE) / 100 + 0.5)
         # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
         plus = storm_val(base) - base + pebble + (rock if first else 0) + swap_bonus
+        if first and rcount("yeti") and storm_stage() and not s.get("yeti_used"):   # 설인의 형상
+            plus += YETI_PLUS * rcount("yeti")
         if not (rock and first) and split_used < split_n and split_v:   # 분열 짱돌
             plus += split_v
             split_used += 1
@@ -3380,6 +3410,8 @@ def resolve_throw(skip_me=False):
             return False
         if rcount("rocksplit"):               # 분열 짱돌: 던질 때 남은 개수 갱신
             s.split_left, s.split_val = c["split"]
+        if rcount("yeti") and storm_stage():
+            s.yeti_used = True                # 설인의 형상은 눈보라 첫 눈덩이만
         if random.random() < miss_p:
             p.step("나의 눈덩이! 저주! 빗나갔어요! 총 피해 0", pause=0.8, fx="miss", ball="|".join(my_ts[:2]))
             return False
@@ -3432,6 +3464,8 @@ def resolve_throw(skip_me=False):
             p.step(msg, opp=-total, fx="me", ball=my_ts[0])
         for a_msg in after:
             p.step(a_msg, pause=0.4)
+        if rcount("execsword") and 0 < p.hp["opp"] <= opp_max_hp(s.level) * EXECSWORD_LINE:   # 처형의 검
+            p.step("🪓 처형의 검! 상대를 처형했어요", opp=-(p.hp["opp"] + p.sh["opp"]), pause=0.8, fx="zap")
         if p.dead("opp"):
             p.do("clear")
             return True
@@ -3464,6 +3498,12 @@ def resolve_throw(skip_me=False):
         elif c["ai_attack"]:
             if random.random() < c["dodge_p"]:
                 p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+                if rcount("roguedagger"):             # 도적의 단검: 회피하면 적 최대체력의 4%
+                    n2, cm, cursed = curse_hit(int(opp_max_hp(s.level) * ROGUE_RATE))
+                    p.step(f"🔪 도적의 단검! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
+                    if p.dead("opp"):
+                        p.do("clear")
+                        return True
                 if rcount("easecloak") and p.hp["my"] < p.my_max:   # 여유의 망토: 회피하면 회복
                     h, _ = curse_heal(EASECLOAK_HP * rcount("easecloak"), p.hp["my"])
                     p.step(f"🥋 여유의 망토! 체력 {h} 회복", my=h, pause=0.4, fx="heal")
@@ -3479,7 +3519,7 @@ def resolve_throw(skip_me=False):
             else:
                 n = c["ai_final"]
                 p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
-                       my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"])
+                       my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"], hit=True)
                 if p.dead("my"):
                     p.do("lose")
                     return True
