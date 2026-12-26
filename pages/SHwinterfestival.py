@@ -794,7 +794,8 @@ def pick_relics(n):
     관련 능력(RELIC_AB)을 가지고 있으면 중요도 +50% / 초월 등급은 필요한 능력이 모두 있을 때만 중요도 1"""
     pool = [k for k, r in RELICS.items()
             if ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
-            and not (r["grade"] == "초월" and not relic_ab_owned(k))]   # 초월: 필요한 능력이 없으면 0
+            and not (r["grade"] == "초월" and not relic_ab_owned(k))     # 초월: 필요한 능력이 없으면 0
+            and not (relic_kind(k) == "unique" and not relic_ab_owned(k))]   # 고유 유물: 그 사용 능력이 없으면 0
     out = []
     while pool and len(out) < n:
         w = [GRADES[RELICS[k]["grade"]][0] if RELICS[k]["grade"] == "초월"          # 초월: 중요도 1
@@ -2463,7 +2464,7 @@ def dex_unique_relics():
     """도감 맨 아래: 사용 능력별 고유 유물 → 콜라보 고유 유물 (두 능력이 모두 있어야 발동)"""
     order = relic_order
     html = ('<div class="dx-sec" id="dx-unique">고유 유물</div>'
-            '<div class="dx-sub">각 사용 능력을 강화하는 유물이에요. 그 능력을 가지고 있으면 상점에 더 잘 나와요</div>')
+            '<div class="dx-sub">각 사용 능력을 강화하는 유물이에요. 그 능력을 가지고 있을 때만 상점에 나오고, 중요도가 +50% 올라가요</div>')
     for ab, a in ABILITIES.items():
         if a["kind"] == "passive":
             continue
