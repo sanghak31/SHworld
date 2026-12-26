@@ -103,7 +103,7 @@ ABILITIES = {
         up="패딩 착용의 받는 피해 감소량이 {a}→{b}{ro} 증가합니다"),
     "pebble": dict(
         name="자갈돌 첨가", icon="🪨", kind="passive", cd=0,
-        eff=lambda lv: 1 * lv,
+        eff=lambda lv: 1 * lv * (1 + rcount("sand")),   # 모래 1개마다 증가량 +100%
         desc="나의 눈덩이의\n데미지가 {v} 증가합니다"),
     "rock": dict(
         name="짱돌 첨가", icon="🗿", kind="post", cd=4,
@@ -479,7 +479,46 @@ RELICS = {
                   "desc": "파밍의 쿨타임이\n1 감소합니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
+    "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 4000, "stack": True,
+                 "desc": "자갈돌 첨가의 피해량\n증가량이 100% 증가합니다"},
+    "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 60000, "stack": True,
+                 "desc": "파밍시 체력을 5 회복하고\n최대체력을 1 얻습니다"},
+    "giantsword": {"name": "거인학살자의 검", "icon": "🗡️", "grade": "신화", "price": 120000, "stack": False,
+                   "desc": "라운드 시작시\n적과 나의 체력 차이의\n40%만큼 피해를 줍니다"},
+    "padding2": {"name": "2겹 패딩", "icon": "🥼", "grade": "영웅", "price": 12000, "stack": False,
+                 "desc": "패딩 착용의\n데미지 감소량만큼\n보호막을 얻습니다"},
+    "padleather": {"name": "패딩 가죽", "icon": "🟫", "grade": "전설", "price": 25000, "stack": False,
+                   "desc": "패딩 착용시\n상대방의 피해량 -50%"},
+    "padbounce": {"name": "탄력 패딩", "icon": "🎈", "grade": "신화", "price": 60000, "stack": False,
+                  "desc": "패딩 착용으로\n감소시킨 피해만큼\n상대방에게 피해를 줍니다"},
+    "rocksplit": {"name": "분열 짱돌", "icon": "✂️", "grade": "영웅", "price": 12000, "stack": False,
+                  "desc": "짱돌 첨가 사용 후\n다음 두 개의 눈덩이에도\n짱돌 첨가의 20% 효과가\n적용됩니다"},
+    "rocksmash": {"name": "강타 짱돌", "icon": "💥", "grade": "전설", "price": 32000, "stack": False,
+                  "desc": "짱돌 첨가된 눈덩이가\n상대방의 잃은 체력의\n10%만큼의 추가피해를 줍니다"},
+    "rockgiant": {"name": "거대 짱돌", "icon": "⛰️", "grade": "신화", "price": 70000, "stack": False,
+                  "desc": "짱돌 첨가된 눈덩이가\n상대방의 최대 체력의\n40%만큼의 추가피해를 줍니다"},
+    "rollatk":  {"name": "공격 구르기", "icon": "🤾", "grade": "영웅", "price": 12000, "stack": False,
+                 "desc": "구르기 사용시\n다음 나의 눈덩이의\n피해가 20% 증가합니다"},
+    "rollchain": {"name": "연속 구르기", "icon": "🔁", "grade": "전설", "price": 30000, "stack": False,
+                  "desc": "구르기로 회피 성공시\n구르기의 쿨타임이\n2 감소합니다"},
+    "rolltac":  {"name": "전술 구르기", "icon": "🎖️", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "구르기 사용시\n거대 눈덩이를\n회피할 수 있습니다\n(거대 얼음덩이는 회피 불가)"},
 }
+# 유물이 강화하는 능력: 그 능력을 가지고 있으면 상점에 나올 중요도 +50%
+RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target": "precision",
+            "goldpick": "farming", "swiftpick": "farming", "greedpouch": "greed", "sand": "pebble",
+            "farmrest": "farming", "padding2": "padding", "padleather": "padding", "padbounce": "padding",
+            "rocksplit": "rock", "rocksmash": "rock", "rockgiant": "rock",
+            "rollatk": "roll", "rollchain": "roll", "rolltac": "roll"}
+RELIC_AB_BONUS = 0.5            # 관련 능력이 있으면 중요도 +50%
+FARMREST_HEAL, FARMREST_MAX = 5, 1   # 농부의 쉼터: 파밍시 회복 / 최대 체력 (1개마다)
+GIANTSWORD_RATE = 0.4           # 거인학살자의 검: 라운드 시작시 체력 차이의 40%
+PADLEATHER_RATE = 0.5           # 패딩 가죽: 패딩 착용시 상대 피해 -50%
+ROCKSPLIT_RATE, ROCKSPLIT_N = 0.2, 2   # 분열 짱돌: 다음 눈덩이 2개에 짱돌 20%
+ROCKSMASH_RATE = 0.1            # 강타 짱돌: 상대가 잃은 체력의 10% 추가피해
+ROCKGIANT_RATE = 0.4            # 거대 짱돌: 상대 최대 체력의 40% 추가피해
+ROLLATK_RATE = 20               # 공격 구르기: 구르기 사용시 내 눈덩이 피해 +20%
+ROLLCHAIN_CD = 2                # 연속 구르기: 회피 성공시 구르기 쿨타임 -2
 GPOUCH_GOLD = 10000             # 도박꾼의 주머니: 랜덤 훈련 고를 때 골드 (1개마다)
 GHEART_P = 0.5                  # 도박꾼의 심장: 부활 확률
 PURIFIER_EVERY = 5              # 정화자의 장갑: 5라운드(레벨)마다 저주 하나 정화
@@ -503,12 +542,14 @@ def shop_reroll_cost():
 
 
 def pick_relics(n):
-    """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)"""
+    """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)
+    관련 능력(RELIC_AB)을 가지고 있으면 중요도 +50%"""
     pool = [k for k, r in RELICS.items()
             if (r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k)]
     out = []
     while pool and len(out) < n:
-        w = [GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1) for k in pool]
+        w = [GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1)
+             * (1 + RELIC_AB_BONUS if RELIC_AB.get(k) in s.abilities else 1) for k in pool]
         k = random.choices(pool, weights=w)[0]
         out.append(k)
         pool.remove(k)
@@ -516,7 +557,7 @@ def pick_relics(n):
 
 
 def next_shop_level(level):
-    """다음 상점이 오는 레벨 (처음엔 10, 상점이 올 때마다 10 + 바퀴 파괴 x2 라운드 뒤)"""
+    """다음 상점이 오는 레벨 (처음엔 10, 상점이 올 때마다 10 + 상점 사보타지 x2 라운드 뒤)"""
     return s.get("next_shop") or -(-level // SHOP_EVERY) * SHOP_EVERY
 
 
@@ -680,7 +721,7 @@ CURSES = {
                 "desc": "적이 나의 눈덩이를\n20% 확률로 회피합니다"},
     "shopslam": {"name": "상점 강타", "icon": "🔨", "stack": True,
                  "desc": "상점이 올 때\n최대체력을 5 잃습니다"},
-    "wheel":   {"name": "바퀴 파괴", "icon": "🛞", "stack": True,
+    "wheel":   {"name": "상점 사보타지", "icon": "🛞", "stack": True,
                 "desc": "매번 상점이 2라운드 더\n늦게 도착합니다"},
     "firststrike": {"name": "선제 타격", "icon": "⚔️", "stack": True,
                     "desc": "20% 확률로\n적이 먼저 던집니다"},
@@ -781,7 +822,7 @@ BLEED_HP = 1                # 출혈: 이번 라운드에 체력을 잃은 뒤�
 REVENGE_RATE = 0.1          # 복수심: 적 눈덩이 피해 + 적이 받은 피해의 10% (1개마다)
 EVADE_P = 0.2               # 회피: 적이 내 눈덩이를 피할 확률 (1개마다 따로 판정)
 SHOPSLAM_MAX = 5            # 상점 강타: 상점이 올 때 최대 체력 -5 (1개마다)
-WHEEL_DELAY = 2             # 바퀴 파괴: 상점이 2라운드씩 늦게 옴 (1개마다)
+WHEEL_DELAY = 2             # 상점 사보타지: 상점이 2라운드씩 늦게 옴 (1개마다)
 FIRSTSTRIKE_P = 0.2         # 선제 타격: 적이 먼저 던질 확률 (1개마다 따로 판정)
 CONCUSSION_N = 2            # 뇌진탕: 라운드 시작마다 사용 능력 2개 쿨타임 +1 (1개마다)
 STORMUP_RATE = 2            # 눈보라의 축복: 적이 얻는 눈보라 효과 +200% (1개마다)
@@ -900,7 +941,7 @@ def take_curse(k):
     s.curses[k] = s.curses.get(k, 0) + 1
     if k == "demolish":                   # 철거: 고르는 즉시 효과
         msgs.append(demolish())
-    if k == "wheel" and s.get("next_shop"):   # 바퀴 파괴: 다음 상점도 2라운드 늦게
+    if k == "wheel" and s.get("next_shop"):   # 상점 사보타지: 다음 상점도 2라운드 늦게
         s.next_shop += WHEEL_DELAY
     held = ccount("cursed") - (1 if k == "cursed" else 0)   # 이번에 고른 저주 강화는 빼고
     if held:                              # 저주 강화: 저주를 고를 때마다 최대 체력 감소
@@ -991,12 +1032,12 @@ def turn_start_curses(p, first):
             p.step(f"🎯 헤더 저격! {a['icon']} {a['name']} 이번 턴 사용 불가", pause=0.8)
     if first and ccount("armor"):                         # 방어 무장: 첫 턴 적 보호막
         s.opp_shield = int(opp_max_hp(s.level) * ARMOR_RATE * ccount("armor"))
-        p.step(f"🪖 방어 무장! 상대가 보호막 {s.opp_shield:,}을 얻었어요", pause=0.8)
+        p.step(f"🪖 방어 무장! 상대 보호막 +{s.opp_shield:,}", pause=0.8)
     if ccount("plating"):                                 # 갑옷 무장: 매 턴 적 보호막 (방어 무장에 더해짐)
         n = int(opp_max_hp(s.level) * PLATING_RATE * ccount("plating"))
         s.opp_shield = s.get("opp_shield", 0) + n
         p.sh["opp"] += n
-        p.step(f"🛡️ 갑옷 무장! 상대가 보호막 {n:,}을 얻었어요", pause=0.6)
+        p.step(f"🛡️ 갑옷 무장! 상대 보호막 +{n:,}", pause=0.6)
     if not first and ccount("oppregen"):                  # 무한 활력: 적 회복
         n = int(opp_max_hp(s.level) * OPPREGEN_RATE * ccount("oppregen") + 0.5)
         before = p.hp["opp"]
@@ -1118,6 +1159,15 @@ def start_level(level):
         curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"), speed=HALF_LOG)
         if s.storm_forced:                    # 폭설: 눈보라 중인 턴
             curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
+        if not p.dead("my") and rcount("giantsword"):   # 거인학살자의 검: 체력 차이의 40%
+            n = int(abs(p.hp["opp"] - p.hp["my"]) * GIANTSWORD_RATE)
+            if n:
+                n2, cm, cursed = curse_hit(n)
+                p.step(f"🗡️ 거인학살자의 검! 상대 피해 {n2:,}", opp=-n2, pause=0.8, fx="me")
+                if p.dead("opp"):
+                    p.do("clear")
+                    s.queue += p.steps
+                    return
         if not p.dead("my"):
             lose_gold_holes(p)
             turn_start_curses(p, first=True)
@@ -1144,7 +1194,8 @@ def reset_game():
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
-    s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (바퀴 파괴로 늦어짐)
+    s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (상점 사보타지로 늦어짐)
+    s.split_left, s.split_val = 0, 0      # 분열 짱돌: 남은 눈덩이 수 / 추가 피해
     s.witch_next = False                  # 마녀의 장난: 다음 저주 선택지가 모두 미지의 저주
     s.offer_boost = False
     s.curse_offer = []
@@ -1273,7 +1324,7 @@ def clear_level():
     # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
     s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
     if s.shop_pending:
-        s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (바퀴 파괴면 늦게)
+        s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
         lost = lose_max_hp(SHOPSLAM_MAX * ccount("shopslam"))   # 상점 강타
         if lost:
             s.slam_msg = f"🔨 상점 강타! 최대 체력 -{lost}"
@@ -2707,6 +2758,12 @@ def compute_throw():
     reflect = "reflect" in act
     swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
     c["padding"], c["reflect"] = padding, reflect
+    # 분열 짱돌: 짱돌을 쓰면 그 뒤 눈덩이 2개에 짱돌 20% (이번에 짱돌을 쓰면 새로 2개)
+    if rcount("rocksplit") and rock:
+        split_n, split_v = ROCKSPLIT_N, int(rock * ROCKSPLIT_RATE + 0.5)
+    else:
+        split_n, split_v = s.get("split_left", 0), s.get("split_val", 0)
+    split_used = 0
 
     # 내 눈덩이: 추가/감소량은 합쳐서 하나로 표시 (예: 9+6)
     my_text, my_final, my_base = {}, [], []
@@ -2719,12 +2776,30 @@ def compute_throw():
             base = int(base * (100 + eff("ambi")) / 100 + 0.5)
         # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가 피해 (표시는 합쳐서 하나: 1+11)
         plus = storm_val(base) - base + pebble + (rock if first else 0) + swap_bonus
+        if not (rock and first) and split_used < split_n and split_v:   # 분열 짱돌
+            plus += split_v
+            split_used += 1
         if s.get("sac_n"):                    # 피의 희생: 쓴 횟수만큼 피해 증가
             plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - base
+        if "roll" in act and rcount("rollatk"):   # 공격 구르기: 구르기 사용시 피해 +20%
+            plus = int((base + plus) * (100 + ROLLATK_RATE) / 100 + 0.5) - base
         first = False
         my_base.append(base)
         my_final.append(base + plus)
         my_text[i] = f"{base}+{plus}" if plus else f"{base}"
+    c["split"] = (split_n - split_used, split_v)  # 던진 뒤 남는 분열 짱돌
+    # 추가피해 (배율·치명타·빙결의 영향을 받지 않고 마지막에 더해짐): 강타 짱돌·거대 짱돌
+    bonus = 0
+    if rock and my_final:
+        if rcount("rocksmash"):
+            bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * ROCKSMASH_RATE)
+        if rcount("rockgiant"):
+            bonus += int(opp_max_hp(s.level) * ROCKGIANT_RATE)
+    c["bonus"] = bonus
+    if bonus and s.my_idxs:                   # 화면 표시: 첫 눈덩이(짱돌)에 +로 함께
+        i0 = s.my_idxs[0]
+        b0, f0 = my_base[0], my_final[0]
+        my_text[i0] = f"{b0}+{f0 - b0 + bonus}"
     c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
     c["total"] = sum(my_final)
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
@@ -2742,11 +2817,15 @@ def compute_throw():
     ai_final, ai_text = 0, ""
     if ai_attack:
         sv = storm_val(ai_b["v"], opp=True)      # 눈보라 적용 (저주 '눈보라의 축복'이면 더 강함)
+        sv0 = sv
         if ccount("revenge"):                     # 복수심: 적이 이번 라운드에 받은 피해의 10%만큼 (1개마다)
             sv += int(s.get("opp_taken", 0) * REVENGE_RATE * ccount("revenge") + 0.5)
         if ccount("enlighten") and storm_stage():  # 눈보라의 계몽: 눈보라 중 나의 눈덩이 피해만큼 (1개마다)
             sv += c["total"] * ccount("enlighten")
+        if padding and rcount("padleather"):      # 패딩 가죽: 패딩 착용시 상대 피해 -50% (그다음 감소량)
+            sv = int(sv * (1 - PADLEATHER_RATE) + 0.5)
         ai_final = max(0, sv - padding)
+        c["pad_saved"] = sv0 - ai_final if padding else 0   # 패딩 착용으로 줄인 피해 (탄력 패딩)
         if padding:
             ai_text = str(ai_final)               # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
         elif sv != ai_b["v"]:
@@ -2760,6 +2839,8 @@ def compute_throw():
     agile_p = agile_dodge() / 100             # 민첩 훈련 (100%까지)
     roll_p = eff("roll") / 100 if "roll" in act else 0
     c["ai_giant"] = ai_attack and ai_b["t"] in ("giant", "giant_ice")   # 회피 불가
+    if c["ai_giant"] and ai_b["t"] == "giant" and roll_p and rcount("rolltac"):
+        c["ai_giant"] = False                 # 전술 구르기: 구르기로 거대 눈덩이도 회피 (거대 얼음덩이는 불가)
     # 거대 눈덩이는 회피 불가
     # 저주 '반응속도 저하': 회피 확률 -60%p (민첩 훈련이 100%를 넘은 만큼 메워짐)
     over = max(0, eff("agile") - 100) / 100
@@ -2779,11 +2860,17 @@ def resolve_throw(skip_me=False):
     miss_p = 1 - (1 - MISS_P) ** ccount("miss")              # 저주 '실명' (각각 20%)
     evade_p = 1 - (1 - EVADE_P) ** ccount("evade")           # 저주 '회피' (각각 20%)
     first_p = 1 - (1 - FIRSTSTRIKE_P) ** ccount("firststrike")   # 저주 '선제 타격' (각각 20%)
+    if c["padding"] and rcount("padding2"):      # 2겹 패딩: 패딩 감소량만큼 보호막
+        s.my_shield = s.get("my_shield", 0) + c["padding"]
+        p.sh["my"] += c["padding"]
+        p.step(f"🥼 2겹 패딩! 나의 보호막 +{c['padding']:,}", pause=0.4)
 
     def my_part():
         """나의 눈덩이 (상대가 쓰러지면 True)"""
         if not c["my_final"]:
             return False
+        if rcount("rocksplit"):               # 분열 짱돌: 던질 때 남은 개수 갱신
+            s.split_left, s.split_val = c["split"]
         if random.random() < miss_p:
             p.step("나의 눈덩이! 저주! 빗나갔어요! 총 피해 0", pause=0.8, fx="miss", ball="|".join(my_ts[:2]))
             return False
@@ -2800,6 +2887,7 @@ def resolve_throw(skip_me=False):
             m = round(m * (100 + eff("bloodlust")) / 100, 2)
         if m != 1:
             total = int(total * m + 0.5)
+        total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
         total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
         if cursed:
             parts = ["저주"] + (["치명타"] if crit else []) + (["빙결"] if fz else [])
@@ -2811,6 +2899,8 @@ def resolve_throw(skip_me=False):
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
             my_mod = len(c["my_final"]) > 1 or total != sum(c["my_base"])
             msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
+        if c["bonus"]:
+            msg += f" (추가피해 {c['bonus']:,} 포함)"
         if len(my_ts) > 1:                                 # 양손잡이: 눈덩이 2개를 차례로 던짐
             p.step(msg, opp=-total, fx="me2", ball="|".join(my_ts[:2]))
         else:
@@ -2836,6 +2926,11 @@ def resolve_throw(skip_me=False):
         elif c["ai_attack"]:
             if random.random() < c["dodge_p"]:
                 p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+                if "roll" in c["act"] and rcount("rollchain"):   # 연속 구르기: 쿨타임 -2
+                    ri = s.abilities.index("roll")
+                    if s.cd[ri]:
+                        s.cd[ri] = max(0, s.cd[ri] - ROLLCHAIN_CD)
+                        p.step(f"🔁 연속 구르기! 구르기 쿨타임 -{ROLLCHAIN_CD}", pause=0.4)
                 if rcount("perfcloak"):                   # 퍼포먼스 망토: 회피하면 골드
                     g = with_greed(PERFCLOAK_GOLD * rcount("perfcloak"))
                     s.gold = s.get("gold", 0) + g
@@ -2847,6 +2942,13 @@ def resolve_throw(skip_me=False):
                 if p.dead("my"):
                     p.do("lose")
                     return True
+                saved = c.get("pad_saved", 0)
+                if saved and rcount("padbounce"):     # 탄력 패딩: 줄인 피해만큼 상대에게
+                    n2, cm, cursed = curse_hit(saved)
+                    p.step(f"🎈 탄력 패딩! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="reflect", ball=ai_b["t"])
+                    if p.dead("opp"):
+                        p.do("clear")
+                        return True
         return False
 
     if c["ai_attack"] and random.random() < first_p:       # 선제 타격: 상대가 먼저 던짐
@@ -3471,7 +3573,8 @@ elif s.phase == "throw":
         # 상대가 던질 눈덩이가 없으면 패딩 착용·구르기·반사 불가
         blocked = {i for i in post
                    if (s.abilities[i] in ("padding", "roll") and not ai_attack)
-                   or (s.abilities[i] == "roll" and ai_giant)
+                   or (s.abilities[i] == "roll" and ai_giant
+                       and not (rcount("rolltac") and c["ai_b"]["t"] == "giant"))
                    or (s.abilities[i] == "rock" and not my_final)
                    or (s.abilities[i] == "reflect" and not ai_attack)
                    or (s.abilities[i] == "swap" and not can_swap)
@@ -3487,9 +3590,15 @@ elif s.phase == "throw":
                 use_ability(clicked)
                 s.gold = s.get("gold", 0) + g
                 s.throw_pending = True                # 던지기 잠금
+                if rcount("farmrest"):                # 농부의 쉼터: 최대 체력 +1 (회복은 아래에서)
+                    s.my_max += FARMREST_MAX * rcount("farmrest")
                 p = Plan()
                 if not p.dead("my"):
                     p.step(f"🌾 파밍! +{g:,}골드 · 나는 이번 턴에 던지지 않아요", pause=1.0)
+                    if rcount("farmrest"):
+                        h, _ = curse_heal(FARMREST_HEAL * rcount("farmrest"), p.hp["my"])
+                        p.step(f"🛖 농부의 쉼터! 최대 체력 +{FARMREST_MAX * rcount('farmrest')} · 체력 {h} 회복",
+                               my=h, pause=0.6, fx="heal")
                     s.queue += p.steps
                     s.queue += resolve_throw(skip_me=True)   # 상대는 고른 눈덩이를 그대로 던짐
                 else:
