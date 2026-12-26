@@ -249,7 +249,8 @@ def lv_of(k):
     down = s.get("lv_down", {}).get(k, 0)
     if s.get("injured") and ABILITIES[k]["kind"] != "passive":   # 저주 '부상': 첫 턴 사용 능력 레벨 감소
         down += ccount("injury")
-    return max(1, lv - down) if lv and down else lv
+    up = s.get("lv_up", {}).get(k, 0) if lv else 0      # 빛나는 잉크: 이번 라운드만 레벨 증가
+    return max(1, lv - down) + up if lv and down else lv + up
 
 
 def eff(k, lv=None):
@@ -464,7 +465,7 @@ RELICS = {
                  "desc": "민첩 훈련의 회피 확률\n증가량이 50% 증가합니다"},
     "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 3000, "stack": True,
                  "desc": "재생력의 체력\n회복량이 100% 증가합니다"},
-    "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "초월", "price": 150000, "stack": False,
+    "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "초월", "price": 200000, "stack": False,
                  "desc": "적을 빙결시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
     "gpouch":   {"name": "도박꾼의 주머니", "icon": "👝", "grade": "영웅", "price": 12000, "stack": True,
                  "desc": "랜덤 훈련을 선택시\n10000골드를 얻습니다"},
@@ -500,6 +501,42 @@ RELICS = {
                  "desc": "모든 회복량이\n20% 증가합니다"},
     "topaz": {"name": "수명의 토파즈", "icon": "🟡", "grade": "신화", "price": 140000, "stack": False,
                  "desc": "사망시 1회\n절반의 체력으로 부활합니다"},
+    "sweetpotato": {"name": "고구마", "icon": "🍠", "grade": "희귀", "price": 8000, "stack": True,
+                 "desc": "턴 시작시\n체력을 3 회복합니다"},
+    "potato": {"name": "감자", "icon": "🥔", "grade": "희귀", "price": 8000, "stack": True,
+                 "desc": "턴 종료시\n체력을 3 회복합니다"},
+    "rageclaw": {"name": "분노의 발톱", "icon": "🐾", "grade": "희귀", "price": 6000, "stack": True,
+                 "desc": "체력을 잃을시\n적에게 10 피해를 줍니다"},
+    "scatterthorn": {"name": "산란 가시", "icon": "🎋", "grade": "희귀", "price": 7000, "stack": True,
+                 "desc": "사용 능력의 쿨타임이\n초기화 될시\n적에게 10 피해를 줍니다"},
+    "guardmark": {"name": "보호의 징표", "icon": "🔱", "grade": "희귀", "price": 6000, "stack": True,
+                 "desc": "체력을 잃을시\n보호막을 5 얻습니다"},
+    "glowink": {"name": "빛나는 잉크", "icon": "🖋️", "grade": "희귀", "price": 10000, "stack": True,
+                 "desc": "라운드 시작시\n이번 라운드 동안에만\n사용 능력 2개의 레벨을\n1 증가시킵니다"},
+    "canteen": {"name": "수통", "icon": "🧴", "grade": "영웅", "price": 14000, "stack": False,
+                 "desc": "나는 턴 종료시\n보호막을 잃지 않습니다"},
+    "healring": {"name": "회복의 반지", "icon": "💍", "grade": "영웅", "price": 18000, "stack": False,
+                 "desc": "턴 시작시\n잃은 체력의 20%만큼\n회복합니다"},
+    "weightbob": {"name": "무게 추", "icon": "⚖️", "grade": "영웅", "price": 19000, "stack": True,
+                 "desc": "첫 턴에만\n나의 눈덩이의 피해량이\n20% 증가합니다"},
+    "lifesupport": {"name": "생명 유지 장치", "icon": "🏥", "grade": "전설", "price": 50000, "stack": False,
+                 "desc": "단 한번\n죽기 직전 체력 1로\n살아남습니다"},
+    "ficklemask": {"name": "변덕쟁이 가면", "icon": "🤡", "grade": "전설", "price": 35000, "stack": False,
+                 "desc": "매 라운드 종료시\n첫번째 리롤은\n무료가 됩니다"},
+    "upstone": {"name": "강화 스톤", "icon": "🔮", "grade": "전설", "price": 40000, "stack": False,
+                 "desc": "20% 확률로\n능력 선택지가\n무료로 강화됩니다"},
+    "eclock": {"name": "전자 시계", "icon": "⌚", "grade": "신화", "price": 70000, "stack": False,
+                 "desc": "사용 능력 발동시\n무작위 사용 능력의\n쿨타임 1 감소"},
+    "powercore": {"name": "파워 코어", "icon": "🔋", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "앞으로 얻는 모든\n상시 능력이 강화됩니다"},
+    "devilstaff": {"name": "악마의 지팡이", "icon": "🪄", "grade": "신화", "price": 66666, "stack": False,
+                 "desc": "나와 상대가 받는 피해\n모두 50% 증폭됩니다"},
+    "redwine": {"name": "레드 와인", "icon": "🍷", "grade": "신화", "price": 140000, "stack": False,
+                 "desc": "나의 체력이 50%이하일때\n나의 눈덩이로 준 피해의\n10%만큼 회복합니다"},
+    "braveheart": {"name": "강심장의 반지", "icon": "❣️", "grade": "신화", "price": 80000, "stack": True,
+                 "desc": "체력이 50%이하인 상태에서\n피해를 받을시\n최대체력을 1 얻습니다"},
+    "blackskull": {"name": "검은 해골", "icon": "☠️", "grade": "신화", "price": 100000, "stack": False,
+                 "desc": "내 체력이 50% 이하일때\n피해량이 100% 증가합니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
     "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 2000, "stack": True,
@@ -610,21 +647,21 @@ RELICS = {
                  "desc": "결합된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
     "mergeall": {"name": "초결합", "icon": "🧲", "grade": "신화", "price": 90000, "stack": False,
                  "desc": "눈덩이 결합이\n눈덩이 3개를 모두 결합하고\n새 눈덩이 2개를 뽑습니다"},
-    "flamebless": {"name": "불꽃의 축복", "icon": "🎇", "grade": "초월", "price": 120000, "stack": False,
+    "flamebless": {"name": "불꽃의 축복", "icon": "🎇", "grade": "초월", "price": 170000, "stack": False,
                  "desc": "축복된 눈덩이를 제거할시\n다른 모든 눈덩이에\n축복 효과를 한번 더\n적용합니다"},
-    "icetome": {"name": "얼음 마법사의 고서", "icon": "📘", "grade": "초월", "price": 170000, "stack": False,
+    "icetome": {"name": "얼음 마법사의 고서", "icon": "📘", "grade": "초월", "price": 220000, "stack": False,
                  "desc": "빙결된 적이\n동결된 눈덩이로부터\n200%만큼 더 피해를 받습니다"},
-    "lustheart": {"name": "살기의 심장", "icon": "💘", "grade": "초월", "price": 190000, "stack": False,
+    "lustheart": {"name": "살기의 심장", "icon": "💘", "grade": "초월", "price": 240000, "stack": False,
                  "desc": "피의 희생을\n3번 사용시마다\n살기의 축복의 레벨이\n1 증가합니다"},
-    "guardsuit": {"name": "절대방어자의 옷", "icon": "🛡️", "grade": "초월", "price": 120000, "stack": False,
+    "guardsuit": {"name": "절대방어자의 옷", "icon": "🛡️", "grade": "초월", "price": 170000, "stack": False,
                  "desc": "패딩 착용시 구르기가 적용되고\n구르기 사용시\n패딩 착용이 적용됩니다"},
-    "thornrock": {"name": "가시 박힌 짱돌", "icon": "🦔", "grade": "초월", "price": 180000, "stack": False,
+    "thornrock": {"name": "가시 박힌 짱돌", "icon": "🦔", "grade": "초월", "price": 230000, "stack": False,
                  "desc": "가시 함정으로부터 피해를 받은 적이\n짱돌 첨가된 눈덩이 적중시\n잃은 체력의 50%만큼의\n추가피해가 발생합니다"},
-    "blessrobe": {"name": "축복자의 옷", "icon": "👘", "grade": "초월", "price": 220000, "stack": False,
+    "blessrobe": {"name": "축복자의 옷", "icon": "👘", "grade": "초월", "price": 270000, "stack": False,
                  "desc": "눈의 축복과 살기의 축복이\n모두 적용된 상태인 경우\n피해량이 200% 증가합니다"},
-    "wealthbless": {"name": "부의 축복", "icon": "💸", "grade": "초월", "price": 130000, "stack": False,
+    "wealthbless": {"name": "부의 축복", "icon": "💸", "grade": "초월", "price": 180000, "stack": False,
                  "desc": "눈의 축복을 사용 후\n파밍할시 골드 획득량이\n1000% 증폭됩니다"},
-    "lustlens": {"name": "살기의 렌즈", "icon": "🧿", "grade": "초월", "price": 250000, "stack": False,
+    "lustlens": {"name": "살기의 렌즈", "icon": "🧿", "grade": "초월", "price": 300000, "stack": False,
                  "desc": "집중 사격과 살기의 축복이\n모두 적용된 경우\n피해량이 200% 증가합니다"},
 }
 # 유물이 강화하는 능력: 그 능력을 가지고 있으면 상점에 나올 중요도 +50%
@@ -706,6 +743,18 @@ GUARDSTONE_N = 4                # 보호 스톤: 턴 시작시 보호막 (1개�
 EASECLOAK_HP = 10               # 여유의 망토: 회피 성공시 회복 (1개마다)
 LIFEEXT_MAX = 1                 # 생명 추출기: 처치시 최대 체력 (1개마다)
 LIGHTCLOAK_RATE = 0.2           # 빛의 망토: 모든 회복량 +20% (1개마다)
+POTATO_HP = 3                   # 고구마(턴 시작)·감자(턴 종료) 회복 (1개마다)
+CLAW_DMG = 10                   # 분노의 발톱: 체력을 잃으면 적에게 피해 (1개마다)
+SCATTER_DMG = 10                # 산란 가시: 쿨타임이 다 돌면 적에게 피해 (1개마다)
+GUARDMARK_N = 5                 # 보호의 징표: 체력을 잃으면 보호막 (1개마다)
+GLOWINK_N = 2                   # 빛나는 잉크: 라운드 시작시 사용 능력 2개 레벨 +1 (1개마다 +1)
+HEALRING_RATE = 0.2             # 회복의 반지: 턴 시작시 잃은 체력의 20% 회복
+WEIGHTBOB_RATE = 20             # 무게 추: 첫 턴 내 눈덩이 피해 +20% (1개마다)
+UPSTONE_P = 0.2                 # 강화 스톤: 선택지 무료 강화 확률
+DEVIL_MULT = 1.5                # 악마의 지팡이: 나와 상대가 받는 피해 x1.5
+REDWINE_RATE = 0.1              # 레드 와인: 체력 50% 이하일 때 준 피해의 10% 회복
+BRAVEHEART_MAX = 1              # 강심장의 반지: 체력 50% 이하에서 피해를 받으면 최대 체력 (1개마다)
+BLACKSKULL_MULT = 2             # 검은 해골: 체력 50% 이하일 때 피해 +100%
 
 
 def rcount(k):
@@ -1202,6 +1251,13 @@ def turn_start_curses(p, first):
         p.sh["my"] += my_sh
         names = (["🛡 방패"] if first and rcount("shieldr") else []) + (["🔰 보호 스톤"] if rcount("guardstone") else [])
         p.step(f"{' · '.join(names)}! 나의 보호막 +{my_sh:,}", pause=0.4)
+    heal = POTATO_HP * rcount("sweetpotato")              # 고구마
+    if rcount("healring"):                                # 회복의 반지: 잃은 체력의 20%
+        heal += int((p.my_max - p.hp["my"]) * HEALRING_RATE)
+    if heal and 0 < p.hp["my"] < p.my_max:
+        h, _ = curse_heal(heal, p.hp["my"])
+        names = (["🍠 고구마"] if rcount("sweetpotato") else []) + (["💍 회복의 반지"] if rcount("healring") else [])
+        p.step(f"{' · '.join(names)}! 체력 {h} 회복", my=h, pause=0.4, fx="heal")
     if first and ccount("dawnfog"):                       # 새벽 안개: 첫 턴 모든 눈덩이 정보 숨김
         for b in s.balls:
             b["fog"] = True
@@ -1299,6 +1355,8 @@ def start_level(level):
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
     s.my_shield = s.opp_shield = 0        # 보호막
     s.lv_down = {}                        # 저주 '브레인 스모그': 이번 레벨 동안 낮아진 능력 레벨
+    s.lv_up = {}                          # 빛나는 잉크: 이번 레벨 동안 올라간 능력 레벨
+    s.free_reroll_used = False            # 변덕쟁이 가면: 이번 라운드 무료 리롤
     s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
     s.bleed_on = False                    # 저주 '출혈': 이번 라운드에 체력을 잃었는지
     s.halfhp_used = False                 # 저주 '부담감'(절반): 이번 라운드에 발동했는지
@@ -1340,6 +1398,14 @@ def start_level(level):
                 cu = CURSES[ck]
                 extra = remove_curse(ck)
                 p.step(f"🧼 정화자의 장갑! {cu['icon']} {cu['name']} 저주를 정화했어요{extra}", pause=1.0)
+        if rcount("glowink"):                 # 빛나는 잉크: 사용 능력 2개 레벨 +1 (1개마다 +1)
+            use = [k for k in s.abilities if ABILITIES[k]["kind"] != "passive"]
+            pick = random.sample(use, min(GLOWINK_N, len(use)))
+            for k in pick:
+                s.lv_up[k] = rcount("glowink")
+            if pick:
+                names = ", ".join(f"{ABILITIES[k]['icon']} {ABILITIES[k]['name']}" for k in pick)
+                p.step(f"🖋️ 빛나는 잉크! {names} 이번 라운드 레벨 +{rcount('glowink')}", pause=0.8)
         if ccount("concussion"):              # 뇌진탕: 무작위 사용 능력 2개 쿨타임 +1 (1개마다)
             use = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] != "passive"]
             hit = random.sample(use, min(CONCUSSION_N, len(use)))
@@ -1413,6 +1479,10 @@ def use_ability(idx):
     # 사용한 뒤 N라운드 동안 쓸 수 없음 (라운드가 끝날 때마다 1씩 감소)
     s.cd[idx] = max(0, cd_of(s.abilities[idx]))    # 사용 직후 남은 쿨타임 = 적힌 쿨타임
     s.turn_uses = s.get("turn_uses", 0) + 1           # 저주 '제약'용
+    if rcount("eclock"):                              # 전자 시계: 다른 사용 능력 하나 쿨타임 -1
+        cand = [j for j, c in enumerate(s.cd) if j != idx and c > 0]
+        if cand:
+            s.cd[random.choice(cand)] -= 1
     add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
     p = Plan()
     if ccount("weight"):                              # 저주: 스킬의 무게
@@ -1474,8 +1544,11 @@ def storm_val(v, opp=False):
 
 
 def end_round():
-    s.my_shield = s.opp_shield = 0            # 턴이 끝나면 보호막은 모두 사라짐
+    s.opp_shield = 0                          # 턴이 끝나면 보호막은 모두 사라짐
+    if not rcount("canteen"):                 # 수통: 나는 보호막을 잃지 않음
+        s.my_shield = 0
     s.injured = False                         # 저주 '부상'은 첫 턴만
+    ready = sum(1 for i, c in enumerate(s.cd) if c == 1 and ABILITIES[s.abilities[i]]["kind"] != "passive")
     s.cd = [max(0, c - 1) for c in s.cd]
     was_frozen = frozen()
     carry = rcount("supercool") > 0 and any(s.abilities[i] == "freeze" for i in s.active)   # 초냉각의 장갑
@@ -1499,6 +1572,13 @@ def end_round():
     curse_hp_loss(p, "🏭", "대기 오염", SMOG_HP * ccount("smog"), speed=HALF_LOG)
     if after >= 1:                            # 저주 '폭설': 눈보라 중 매 턴
         curse_hp_loss(p, "🌨️", "폭설", HEAVYSNOW_HP * ccount("heavysnow"))
+    if not p.dead("my") and ready and rcount("scatterthorn"):   # 산란 가시: 쿨타임이 다 돈 능력마다
+        n2, cm, cursed = curse_hit(SCATTER_DMG * rcount("scatterthorn") * ready)
+        p.step(f"🎋 산란 가시! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
+        if p.dead("opp"):
+            p.do("clear")
+            s.queue += p.steps
+            return
     if not p.dead("my") and dot_tick(p):      # 출혈 가시·소각의 불꽃
         s.queue += p.steps
         return
@@ -1557,6 +1637,10 @@ def clear_level():
     if s.new_record:
         s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
+    if rcount("upstone") and random.random() < UPSTONE_P and any(boostable(k) for k in s.offer):
+        s.offer_boost, s.boost_paid, s.boost_blood = True, 0, 0   # 강화 스톤: 무료 강화
+        msgs.append("🔮 강화 스톤! 선택지가 무료로 강화됐어요")
+        s.grudge_msg = " · ".join(msgs)
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
     # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
     s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
@@ -1680,6 +1764,8 @@ def price_mult():
 
 
 def reroll_cost():
+    if rcount("ficklemask") and not s.get("free_reroll_used"):   # 변덕쟁이 가면: 라운드마다 첫 리롤 무료
+        return 0
     return int(REROLL_BASE * REROLL_UP ** s.get("reroll_n", 0) * price_mult() + 0.5)
 
 
@@ -1718,9 +1804,15 @@ def gain_boosted(k):
     return name
 
 
-def gain(k):
-    """능력 하나 얻기 (이미 있으면 강화). 얻은 이름을 돌려줌"""
+def gain(k, core=True):
+    """능력 하나 얻기 (이미 있으면 강화). 얻은 이름을 돌려줌
+    파워 코어: 상시 능력은 한 단계 더 (강화된 선택지처럼)"""
     a = ABILITIES[k]
+    if core and a["kind"] == "passive" and rcount("powercore"):
+        name = gain(k, core=False)
+        if not is_maxed(k):
+            gain(k, core=False)
+        return name
     if k in s.ab_lv:
         s.ab_lv[k] += 1
         name = a.get("up_name", a["name"])
@@ -2928,6 +3020,14 @@ class Plan:
         if my < 0 and ccount("bleed") and s.get("bleed_on"):   # 출혈: 이번 라운드에 이미 체력을 잃었으면 더
             my -= BLEED_HP * ccount("bleed")
             msg = f"{msg} · 🩸 출혈 +{BLEED_HP * ccount('bleed')}"
+        tags = []
+        if rcount("devilstaff"):                  # 악마의 지팡이: 받는 피해 x1.5 (나와 상대 모두)
+            if my < 0:
+                my = -int(-my * DEVIL_MULT + 0.5)
+            if opp < 0:
+                opp = -int(-opp * DEVIL_MULT + 0.5)
+            if my < 0 or opp < 0:
+                tags.append("🪄 x1.5")
         before_my = self.hp["my"]
         for who, n in (("my", my), ("opp", opp)):
             shc[who] = 0
@@ -2938,6 +3038,11 @@ class Plan:
                 n += absorb
             top = self.my_max if who == "my" else max_of(who)
             new = min(max(self.hp[who] + n, 0), top)
+            if who == "my" and n < 0 and new == 0 and self.hp["my"] > 0 and rcount("lifesupport") \
+                    and not s.get("lifesup_used"):    # 생명 유지 장치: 한 번 체력 1로 버팀
+                new = 1
+                s.lifesup_used = True
+                tags.append("🏥 생명 유지 장치! 체력 1로 버텼어요")
             ch[who] = new - self.hp[who]
             self.hp[who] = new
         mx = 0
@@ -2950,6 +3055,18 @@ class Plan:
             self.my_max += mx
             self.hp["my"] = min(self.hp["my"], self.my_max)
             msg = f"{msg} · ⚡ 최대 체력 {mx}"
+        if ch["my"] < 0 and rcount("braveheart") and before_my <= self.my_max / 2:   # 강심장의 반지
+            up = BRAVEHEART_MAX * rcount("braveheart")
+            mx += up
+            self.my_max += up
+            tags.append(f"❣️ 최대 체력 +{up}")
+        if ch["my"] < 0 and rcount("guardmark"):  # 보호의 징표: 체력을 잃으면 보호막
+            g = GUARDMARK_N * rcount("guardmark")
+            s.my_shield = s.get("my_shield", 0) + g
+            self.sh["my"] += g
+            tags.append(f"🔱 보호막 +{g}")
+        if tags:
+            msg = " · ".join([msg] + tags)
         self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
                            "ball": ball, "mx": mx, "my_sh": shc["my"], "opp_sh": shc["opp"],
                            "speed": speed})
@@ -2961,6 +3078,9 @@ class Plan:
             s.halfhp_used = True
             n = HALFHP_LOSS * ccount("halfhp")
             self.step(f"😥 부담감! 체력 {n} 잃음", my=-n, pause=0.4, fx="hurt", speed=0.5)
+        if ch["my"] < 0 and rcount("rageclaw") and self.hp["opp"] > 0:   # 분노의 발톱: 체력을 잃으면 반격
+            n2, cm, cursed = curse_hit(CLAW_DMG * rcount("rageclaw"))
+            self.step(f"🐾 분노의 발톱! 상대 피해 {n2:,}", opp=-n2, pause=0.3, fx="zap", speed=0.5)
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -3022,7 +3142,10 @@ def run_queue(head, default):
         st_ = s.queue.pop(0)
         if "do" in st_:
             s.head_msg = None
-            if st_["do"] == "end":
+            if st_["do"] == "end" and s.opp_hp + s.opp_delta <= 0 and s.my_hp + s.my_delta > 0:
+                start_death("op")                 # 반격 피해 등으로 상대가 이미 쓰러짐
+                clear_level()
+            elif st_["do"] == "end":
                 end_round()
             elif st_["do"] == "clear":
                 start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
@@ -3083,6 +3206,11 @@ def run_queue(head, default):
             s.my_hp = s.my_max
             draw_hp()
         time.sleep(st_["pause"] * st_.get("speed", 1.0))
+    if (s.phase in ("show", "pick", "throw") and s.get("opp_hp", 1) + s.get("opp_delta", 0) <= 0
+            and s.my_hp + s.my_delta > 0 and not s.queue):   # 턴 시작 반격 등으로 상대가 쓰러졌으면 클리어
+        start_death("op")
+        clear_level()
+        st.rerun()
     if s.head_msg:
         s.head_msg = None
         head.subheader(default)
@@ -3133,6 +3261,8 @@ def compute_throw():
                 plus += s.balls[s.swap_from]["v"] // 2
             if rcount("swapamp"):                 # 증폭 교체: +20%
                 plus = int((base + plus) * (100 + SWAPAMP_RATE) / 100 + 0.5) - base
+        if s.turn == 1 and rcount("weightbob"):   # 무게 추: 첫 턴 +20% (1개마다)
+            plus = int((base + plus) * (100 + WEIGHTBOB_RATE * rcount("weightbob")) / 100 + 0.5) - base
         if s.get("pizza_on"):                     # 피자 붕어빵: +50%
             plus = int((base + plus) * (100 + PIZZA_RATE) / 100 + 0.5) - base
         if b.get("frost") and frozen() and rcount("icetome") and relic_ab_owned("icetome"):
@@ -3277,6 +3407,9 @@ def resolve_throw(skip_me=False):
             if s.cd[bi]:
                 s.cd[bi] -= 1
                 after.append("♻️ 살기의 순환! 살기의 축복 쿨타임 -1")
+        if rcount("blackskull") and p.hp["my"] <= p.my_max / 2:   # 검은 해골: 체력 50% 이하면 피해 +100%
+            m = round(m * BLACKSKULL_MULT, 2)
+            after.append("☠️ 검은 해골! 피해 +100%")
         if m != 1:
             total = int(total * m + 0.5)
         total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
@@ -3302,6 +3435,10 @@ def resolve_throw(skip_me=False):
         if p.dead("opp"):
             p.do("clear")
             return True
+        if rcount("redwine") and p.hp["my"] <= p.my_max / 2:   # 레드 와인: 체력 50% 이하면 흡혈
+            h, _ = curse_heal(int(total * REDWINE_RATE), p.hp["my"])
+            if h:
+                p.step(f"🍷 레드 와인! 체력 {h:,} 회복", my=h, pause=0.4, fx="heal")
         if "bloodlust" in c["act"]:
             if rcount("lustvamp"):                         # 흡혈의 살기: 준 피해의 10% 회복
                 h, _ = curse_heal(int(total * LUSTVAMP_RATE), p.hp["my"])
@@ -3370,6 +3507,9 @@ def resolve_throw(skip_me=False):
             return p.steps
     elif my_part() or opp_part():
         return p.steps
+    if rcount("potato") and 0 < p.hp["my"] < p.my_max:       # 감자: 턴 종료시 회복
+        h, _ = curse_heal(POTATO_HP * rcount("potato"), p.hp["my"])
+        p.step(f"🥔 감자! 체력 {h} 회복", my=h, pause=0.4, fx="heal")
     if exec_ready[0] and 0 < p.hp["opp"] <= opp_max_hp(s.level) * LUSTEXEC_LINE:   # 확신의 죽음: 처형
         p.step("⚰️ 확신의 죽음! 상대를 처형했어요", opp=-(p.hp["opp"] + p.sh["opp"]), pause=0.8, fx="zap")
         p.do("clear")
@@ -3584,10 +3724,13 @@ if s.phase == "clear":
         if s.get("shop_msg"):
             st.warning(s.shop_msg)
         rc, bc = reroll_cost(), boost_cost()
-        if st.button(f"🔄 리롤 ({rc:,}골드)", key="bigbtn_reroll", use_container_width=True,
+        if st.button(f"🔄 리롤 ({rc:,}골드)" if rc else "🔄 리롤 (🤡 무료)", key="bigbtn_reroll", use_container_width=True,
                      disabled=s.gold < rc):
-            spend_gold(rc)
-            s.reroll_n += 1                   # 다음 리롤은 20% 더 비쌈
+            if rc == 0 and rcount("ficklemask"):
+                s.free_reroll_used = True     # 무료 리롤은 가격을 올리지 않음
+            else:
+                spend_gold(rc)
+                s.reroll_n += 1               # 다음 리롤은 20% 더 비쌈
             s.offer = pick_offer(3)           # 선택지 3개를 새로 (강화했으면 새 선택지도 강화된 채로)
             st.rerun()
         if s.offer_boost:                     # 강화 취소: 낸 골드를 돌려받고 가격도 원래대로
