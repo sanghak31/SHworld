@@ -92,6 +92,8 @@ def farm_gold(lv=None):
     n = s.get("level", 1)
     g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
     g *= 1 + 5 * rcount("goldpick")       # 황금 곡괭이: 1개마다 +500%
+    if s.get("blessed_turn") and rcount("wealthbless") and relic_ab_owned("wealthbless"):
+        g *= WEALTH_MULT                  # 부의 축복: 눈의 축복을 쓴 턴의 파밍 +1000%
     return with_greed(g)
 
 ABILITIES = {
@@ -453,6 +455,7 @@ RELIC_PRICE_UP = 2              # 같은 유물은 살 때마다 가격 2배 (+1
 GRADES = {   # 등급: (중요도, 테두리 색)
     "일반": (32, "#9e9e9e"), "희귀": (16, "#43a047"), "영웅": (8, "#8e24aa"),
     "전설": (4, "#fbc02d"), "신화": (2, "#fb8c00"),
+    "초월": (1, "#e53935"),   # 콜라보 유물: 필요한 사용 능력이 모두 있어야 중요도 1 (없으면 나오지 않음)
 }
 RELICS = {
     "dumbbell": {"name": "덤벨", "icon": "🏋️‍♂️", "grade": "일반", "price": 4000, "stack": True,
@@ -461,7 +464,7 @@ RELICS = {
                  "desc": "민첩 훈련의 회피 확률\n증가량이 50% 증가합니다"},
     "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 5000, "stack": True,
                  "desc": "재생력의 체력\n회복량이 100% 증가합니다"},
-    "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "신화", "price": 50000, "stack": False,
+    "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "초월", "price": 150000, "stack": False,
                  "desc": "적을 빙결시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
     "gpouch":   {"name": "도박꾼의 주머니", "icon": "👝", "grade": "영웅", "price": 12000, "stack": True,
                  "desc": "랜덤 훈련을 선택시\n10000골드를 얻습니다"},
@@ -593,6 +596,22 @@ RELICS = {
                  "desc": "결합된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
     "mergeall": {"name": "초결합", "icon": "🧲", "grade": "신화", "price": 90000, "stack": False,
                  "desc": "눈덩이 결합이\n눈덩이 3개를 모두 결합하고\n새 눈덩이 2개를 뽑습니다"},
+    "flamebless": {"name": "불꽃의 축복", "icon": "🎇", "grade": "초월", "price": 120000, "stack": False,
+                 "desc": "축복된 눈덩이를 제거할시\n다른 모든 눈덩이에\n축복 효과를 한번 더\n적용합니다"},
+    "icetome": {"name": "얼음 마법사의 고서", "icon": "📘", "grade": "초월", "price": 170000, "stack": False,
+                 "desc": "빙결된 적이\n동결된 눈덩이로부터\n200%만큼 더 피해를 받습니다"},
+    "lustheart": {"name": "살기의 심장", "icon": "💘", "grade": "초월", "price": 190000, "stack": False,
+                 "desc": "피의 희생을\n3번 사용시마다\n살기의 축복의 레벨이\n1 증가합니다"},
+    "guardsuit": {"name": "절대방어자의 옷", "icon": "🛡️", "grade": "초월", "price": 120000, "stack": False,
+                 "desc": "패딩 착용시 구르기가 적용되고\n구르기 사용시\n패딩 착용이 적용됩니다"},
+    "thornrock": {"name": "가시 박힌 짱돌", "icon": "🦔", "grade": "초월", "price": 180000, "stack": False,
+                 "desc": "가시 함정으로부터 피해를 받은 적이\n짱돌 첨가된 눈덩이 적중시\n잃은 체력의 50%만큼의\n추가피해가 발생합니다"},
+    "blessrobe": {"name": "축복자의 옷", "icon": "👘", "grade": "초월", "price": 220000, "stack": False,
+                 "desc": "눈의 축복과 살기의 축복이\n모두 적용된 상태인 경우\n피해량이 200% 증가합니다"},
+    "wealthbless": {"name": "부의 축복", "icon": "💸", "grade": "초월", "price": 130000, "stack": False,
+                 "desc": "눈의 축복을 사용 후\n파밍할시 골드 획득량이\n1000% 증폭됩니다"},
+    "lustlens": {"name": "살기의 렌즈", "icon": "🧿", "grade": "초월", "price": 250000, "stack": False,
+                 "desc": "집중 사격과 살기의 축복이\n모두 적용된 경우\n피해량이 200% 증가합니다"},
 }
 # 유물이 강화하는 능력: 그 능력을 가지고 있으면 상점에 나올 중요도 +50%
 RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target": "precision",
@@ -602,7 +621,8 @@ RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target"
             "rollatk": "roll", "rollchain": "roll", "rolltac": "roll",
             "radarswift": "radar", "radaramp": "radar", "radarclean": "radar", "ambiswift": "ambi", "ambicurse": "ambi", "ambismash": "ambi", "trapbleed": "trap", "trapchain": "trap", "trapsmash": "trap", "igniteswift": "ignite", "igniteburn": "ignite", "ignitesear": "ignite", "mirroramp": "reflect", "glassshard": "reflect", "mirrorgrudge": "reflect",
             "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge",
-            "gloves": ("freeze", "ambi")}       # 콜라보 고유 유물: 두 능력을 모두 가져야 함
+            "gloves": ("freeze", "ambi"),       # 콜라보 유물(초월): 두 능력을 모두 가져야 함
+            "flamebless": ("bless", "ignite"), "icetome": ("freeze", "frost"), "lustheart": ("sacrifice", "bloodlust"), "guardsuit": ("padding", "roll"), "thornrock": ("trap", "rock"), "blessrobe": ("bless", "bloodlust"), "wealthbless": ("bless", "farming"), "lustlens": ("focus", "bloodlust")}
 RELIC_AB_BONUS = 0.5            # 관련 능력이 있으면 중요도 +50%
 FARMREST_HEAL, FARMREST_MAX = 5, 1   # 농부의 쉼터: 파밍시 회복 / 최대 체력 (1개마다)
 GIANTSWORD_RATE = 0.4           # 거인학살자의 검: 라운드 시작시 체력 차이의 40%
@@ -633,6 +653,21 @@ FREEZECURSE_RATE = 0.5          # 저주의 빙결: 빙결이 끝난 뒤 다음 
 COLDBLOOD_RATE = 0.5            # 냉각 혈: 빙결 동안 적 회복 -50%
 FROSTHEAL_HP = 10               # 동결 치료: 동결된 눈덩이를 고르면 회복
 REFROST_P = 0.5                 # 재동결: 쿨타임 초기화 확률
+ICETOME_MULT = 3                # 얼음 마법사의 고서: 빙결 중 동결된 눈덩이 피해 +200%
+LUSTHEART_EVERY = 3             # 살기의 심장: 피의 희생 3번마다 살기의 축복 레벨 +1
+THORNROCK_RATE = 0.5            # 가시 박힌 짱돌: 잃은 체력의 50% 추가피해
+COMBO_MULT = 3                  # 축복자의 옷·살기의 렌즈: 피해 +200%
+WEALTH_MULT = 11                # 부의 축복: 파밍 골드 +1000%
+
+
+def relic_kind(k):
+    """유물 분류: 'collab'(콜라보, 두 능력) / 'unique'(사용 능력 고유) / 'normal'(상시 유물)"""
+    ab = RELIC_AB.get(k)
+    if ab and not isinstance(ab, str):
+        return "collab"
+    if ab and ABILITIES[ab]["kind"] != "passive":
+        return "unique"
+    return "normal"
 
 
 def frozen():
@@ -670,12 +705,14 @@ def shop_reroll_cost():
 
 def pick_relics(n):
     """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)
-    관련 능력(RELIC_AB)을 가지고 있으면 중요도 +50%"""
+    관련 능력(RELIC_AB)을 가지고 있으면 중요도 +50% / 초월 등급은 필요한 능력이 모두 있을 때만 중요도 1"""
     pool = [k for k, r in RELICS.items()
-            if (r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k)]
+            if ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
+            and not (r["grade"] == "초월" and not relic_ab_owned(k))]   # 초월: 필요한 능력이 없으면 0
     out = []
     while pool and len(out) < n:
-        w = [GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1)
+        w = [GRADES[RELICS[k]["grade"]][0] if RELICS[k]["grade"] == "초월"          # 초월: 중요도 1
+             else GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1)
              * (1 + RELIC_AB_BONUS if relic_ab_owned(k) else 1) for k in pool]
         k = random.choices(pool, weights=w)[0]
         out.append(k)
@@ -1219,6 +1256,8 @@ def new_round():
     s.pizza_on = False                    # 피자 붕어빵: 이번 턴 내 눈덩이 피해 +50%
     s.bless_dbl = None                    # 증폭 축복의 목걸이: 축복 2배를 받는 눈덩이
     s.swap_stole = False                  # 강탈 교체: 상대 눈덩이를 뺏었는지
+    s.blessed_turn = False                # 이번 턴에 눈의 축복이 적용됐는지 (축복자의 옷·부의 축복)
+    s.trap_hit = False                    # 이번 턴 가시 함정이 발동했는지 (가시 박힌 짱돌)
     s.sniped = set()                      # 저주 '헤더 저격': 이번 턴 못 쓰는 능력
     s.halluc_on = False                   # 저주 '환각': 이번 턴 정보가 뒤바뀌어 보이는지
     s.confused = False                    # 저주 '정신 착란'이 이번 턴에 발동했는지
@@ -2195,13 +2234,14 @@ def _dx(cls, icon, name, tag, desc, extra=""):
             f'<div class="desc">{_br(desc)}</div>{extra}</div>')
 
 
-def dex_relic(k):
-    """도감 유물 카드 (테두리 = 등급 색)"""
+def dex_relic(k, note=""):
+    """도감 유물 카드 (테두리 = 등급 색). note: 카드 위쪽에 붙는 한 줄 (콜라보 유물의 필요 능력)"""
     r = RELICS[k]
     color = GRADES[r["grade"]][1]
+    note = f'<div class="tag" style="color:#12263F;">{note}</div>' if note else ""
     return (f'<div class="dx-card" style="border-color:{color};"><div class="icon">{r["icon"]}</div>'
             f'<div class="name">{r["name"]}</div>'
-            f'<div class="tag" style="color:{color};">[유물 / {r["grade"]} / {r["price"]:,}골드]</div>'
+            f'<div class="tag" style="color:{color};">[유물 / {r["grade"]} / {r["price"]:,}골드]</div>{note}'
             f'<div class="desc">{_br(r["desc"])}</div></div>')
 
 
@@ -2235,8 +2275,8 @@ def dex_screen():
     """모든 능력의 설명을 보여주는 도감"""
     st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
     nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
-           ("special", "🎲 특별"), ("curse", "😈 저주"), ("relic", "💎 유물"), ("cast", "🎬 시전 모습"),
-           ("unique", "🗝️ 고유 유물"), ("collab", "🤝 콜라보 고유 유물")]
+           ("special", "🎲 특별 능력"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
+           ("unique", "🗝️ 고유 유물"), ("collab", "🤝 콜라보 유물"), ("curse", "😈 저주")]
     st.markdown('<div class="dx-head">📖 게임 도감</div>'
                 '<div class="dx-nav">' + "".join(f'<a href="#dx-{k}">{t}</a>' for k, t in nav) + '</div>'
                 '<div class="dx-sub">레벨을 클리어하면 능력을 하나 고를 수 있어요</div>',
@@ -2244,6 +2284,7 @@ def dex_screen():
     passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
     use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
     rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
+    normal = [k for k in RELICS if relic_kind(k) == "normal"]
     st.markdown(
         f'<div class="dx-sec" id="dx-passive">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
@@ -2251,41 +2292,46 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(dex_card(k) for k in use)}</div>'
         f'<div class="dx-sec" id="dx-up">사용 능력 강화</div>'
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
-        f'<div class="dx-sec" id="dx-special">특별</div><div class="dx-grid">{rnd}</div>'
-        f'<div class="dx-sec" id="dx-curse">저주 ({len(CURSES)})</div>'
-        f'<div class="dx-sub">레벨 10, 20, 25, 30, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
-        f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
-        f'<div class="dx-sec" id="dx-relic">유물 ({len(RELICS)})</div>'
-        f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
-        f'<div class="dx-grid">{"".join(dex_relic(k) for k in sorted(RELICS, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"])))}</div>'
+        f'<div class="dx-sec" id="dx-special">특별 능력</div><div class="dx-grid">{rnd}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
-        f'{dex_unique_relics()}',
+        f'<div class="dx-sec" id="dx-relic">상시 유물 ({len(normal)})</div>'
+        f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
+        f'<div class="dx-grid">{"".join(dex_relic(k) for k in relic_order(normal))}</div>'
+        f'{dex_unique_relics()}'
+        f'<div class="dx-sec" id="dx-curse">저주 ({len(CURSES)})</div>'
+        f'<div class="dx-sub">레벨 10, 20, 25, 30, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>',
         unsafe_allow_html=True,
     )
 
 
+def relic_order(ks):
+    """등급 → 가격 순"""
+    return sorted(ks, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"]))
+
+
 def dex_unique_relics():
     """도감 맨 아래: 사용 능력별 고유 유물 → 콜라보 고유 유물 (두 능력이 모두 있어야 발동)"""
-    order = lambda ks: sorted(ks, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"]))
+    order = relic_order
     html = ('<div class="dx-sec" id="dx-unique">고유 유물</div>'
             '<div class="dx-sub">각 사용 능력을 강화하는 유물이에요. 그 능력을 가지고 있으면 상점에 더 잘 나와요</div>')
     for ab, a in ABILITIES.items():
         if a["kind"] == "passive":
             continue
-        ks = [k for k, v in RELIC_AB.items() if v == ab]
+        ks = [k for k, v in RELIC_AB.items() if v == ab and relic_kind(k) == "unique"]
         if ks:
             html += (f'<div class="dx-sub" style="font-weight:800;margin-top:10px;">{a["icon"]} {a["name"]}</div>'
                      f'<div class="dx-grid">{"".join(dex_relic(k) for k in order(ks))}</div>')
-    collab = [k for k, v in RELIC_AB.items() if not isinstance(v, str)]
+    collab = [k for k in RELIC_AB if relic_kind(k) == "collab"]
     if collab:
-        html += ('<div class="dx-sec" id="dx-collab">콜라보 고유 유물</div>'
-                 '<div class="dx-sub">두 개의 사용 능력을 모두 가지고 있어야 발동하는 유물이에요</div>')
-        for k in order(collab):
-            names = " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}' for x in RELIC_AB[k])
-            html += (f'<div class="dx-sub" style="font-weight:800;margin-top:10px;">{names}</div>'
-                     f'<div class="dx-grid">{dex_relic(k)}</div>')
+        html += ('<div class="dx-sec" id="dx-collab">콜라보 유물</div>'
+                 '<div class="dx-sub">[초월] 등급 · 두 개의 사용 능력을 모두 가지고 있어야 발동하고, '
+                 '그 능력들이 없으면 상점에 나오지 않아요</div>')
+        cards = "".join(dex_relic(k, " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}'
+                                                for x in RELIC_AB[k])) for k in order(collab))
+        html += f'<div class="dx-grid">{cards}</div>'
     return html
 
 
@@ -2636,6 +2682,7 @@ def on_shuffle():
         s.balls = blessed
         s.active = {i for i in s.active if s.abilities[i] != "bless"}
         s.bless_dbl = None
+        s.blessed_turn = True
     random.shuffle(s.balls)
     for j, b in enumerate(s.balls):               # 얼음 표식·결합 표식: 섞은 뒤 정보 공개
         if ((b.get("frost") and rcount("frostmark")) or (b.get("merged") and rcount("mergemark"))) \
@@ -2995,6 +3042,8 @@ def compute_throw():
     """던지기 화면의 피해 계산 (화면 표시와 실제 던지기에 같이 사용)"""
     c = {}
     act = {s.abilities[i] for i in s.active}
+    if rcount("guardsuit") and relic_ab_owned("guardsuit") and act & {"padding", "roll"}:
+        act |= {"padding", "roll"}            # 절대방어자의 옷: 패딩 착용 ↔ 구르기 함께 적용
     c["act"] = act
     pebble = eff("pebble")                                     # 상시
     rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
@@ -3036,6 +3085,8 @@ def compute_throw():
                 plus = int((base + plus) * (100 + SWAPAMP_RATE) / 100 + 0.5) - base
         if s.get("pizza_on"):                     # 피자 붕어빵: +50%
             plus = int((base + plus) * (100 + PIZZA_RATE) / 100 + 0.5) - base
+        if b.get("frost") and frozen() and rcount("icetome") and relic_ab_owned("icetome"):
+            plus = (base + plus) * ICETOME_MULT - base   # 얼음 마법사의 고서: 빙결 중 동결된 눈덩이 +200%
         first = False
         my_base.append(base)
         my_final.append(base + plus)
@@ -3045,6 +3096,8 @@ def compute_throw():
     bonus = 0
     if s.ambi_used and rcount("ambismash") and my_final:   # 강타 양손잡이: 던진 눈덩이마다
         bonus += int(opp_max_hp(s.level) * SMASH_MAX_RATE) * len(my_final)
+    if rock and my_final and s.get("trap_hit") and rcount("thornrock") and relic_ab_owned("thornrock"):
+        bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * THORNROCK_RATE)   # 가시 박힌 짱돌
     if rock and my_final:
         if rcount("rocksmash"):
             bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * ROCKSMASH_RATE)
@@ -3162,6 +3215,13 @@ def resolve_throw(skip_me=False):
         m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
         if crit and "bloodlust" in c["act"]:                  # 살기의 축복: 치명타면 피해 더 증가
             m = round(m * (100 + eff("bloodlust")) / 100, 2)
+        if "bloodlust" in c["act"]:
+            if s.get("blessed_turn") and rcount("blessrobe") and relic_ab_owned("blessrobe"):
+                m = round(m * COMBO_MULT, 2)                   # 축복자의 옷: 피해 +200%
+                after.append("👘 축복자의 옷! 피해 +200%")
+            if "focus" in c["act"] and rcount("lustlens") and relic_ab_owned("lustlens"):
+                m = round(m * COMBO_MULT, 2)                   # 살기의 렌즈: 피해 +200%
+                after.append("🔍 살기의 렌즈! 피해 +200%")
         if crit and rcount("lustcycle") and "bloodlust" in s.abilities:   # 살기의 순환: 쿨타임 -1
             bi = s.abilities.index("bloodlust")
             if s.cd[bi]:
@@ -3607,6 +3667,11 @@ if s.phase == "show":
             if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
                 if s.mode == "ignite":
                     s.balls.pop(i)
+                    if bless_on and rcount("flamebless") and relic_ab_owned("flamebless"):
+                        bm = 1 + eff("bless") // 100      # 불꽃의 축복: 남은 눈덩이에 축복 한 번 더
+                        s.balls = [{**x, "v": x["v"] * bm} for x in s.balls]
+                        s.head_msg = "🎇 불꽃의 축복! 남은 눈덩이에 축복이 한 번 더 적용됐어요"
+                    s.bless_dbl = None
                     use_ability(s.mode_idx)
                     cancel_mode()
                     p = Plan()                        # 점화: 상대에게 즉시 피해
@@ -3718,6 +3783,7 @@ elif s.phase == "pick":
             n, cm, cursed = curse_hit(n0)
             p.step("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
                    else f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5, fx="zap")
+            s.trap_hit = True                         # 가시 박힌 짱돌용
             if rcount("trapbleed"):                   # 출혈 가시: 다음 2턴 같은 피해
                 add_dot("🩸", "출혈 가시", n)
             if rcount("trapchain") and "trap" in s.abilities:   # 연쇄 가시: 쿨타임 -2
@@ -3952,6 +4018,11 @@ elif s.phase == "throw":
                             s.perm_crit = s.get("perm_crit", 0) + SACBLEED_CRIT
                             p.step(f"💉 집중 출혈! 치명타 확률 영구 +{SACBLEED_CRIT}% (총 +{s.perm_crit}%)",
                                    pause=0.3, speed=FAST_LOG)
+                        if rcount("lustheart") and relic_ab_owned("lustheart"):   # 살기의 심장: 3번마다 살기 +1
+                            s.sac_heart = s.get("sac_heart", 0) + 1
+                            if s.sac_heart % LUSTHEART_EVERY == 0:
+                                s.ab_lv["bloodlust"] = s.ab_lv.get("bloodlust", 1) + 1
+                                p.step(f"🫀 살기의 심장! 살기의 축복 레벨 {s.ab_lv['bloodlust']}", pause=0.5)
                         if rcount("sacamp"):          # 희생의 증폭: 5번마다 레벨 +1
                             s.sac_total = s.get("sac_total", 0) + 1
                             if s.sac_total % SACAMP_EVERY == 0:
