@@ -174,15 +174,15 @@ ABILITIES = {
     "greed": dict(
         name="탐욕", icon="🤑", kind="passive", cd=0,
         eff=lambda lv: 20 * lv,                       # 골드 획득량 증가율(%): 20 → 40 → ...
-        desc="골드 획득량이\n{v}%증가합니다"),
+        desc="골드 획득량이\n{v}% 증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: int(20 * (1 + 0.5 * rcount("target")) + 0.5) * lv,   # 20 → 40 ... (과녁이면 더)
-        desc="치명타 확률 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
+        desc="치명타 확률이 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
-        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가",
+        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가합니다",
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
@@ -194,7 +194,7 @@ ABILITIES = {
     "bloodlust": dict(
         name="살기의 축복", icon="🗡️", kind="post", cd=4,
         eff=lambda lv: 100 * lv,                      # 치명타가 나면 피해 +100% (강화: +200%)
-        desc="사용시 이번 눈덩이가\n치명타 발생시\n피해가 {v}% 증가됩니다",
+        desc="사용시 이번 눈덩이가\n치명타 발생시\n피해가 {v}% 증가합니다",
         up_name="살기의 축복 강화",
         up="살기의 축복의\n피해량 증가량 {a}%→{b}%"),
     "farming": dict(
@@ -245,6 +245,8 @@ def lv_of(k):
     """보유 단계. 없으면 0 (저주 '브레인 스모그'로 이번 레벨 동안 낮아진 만큼 빼고, 1레벨까지)"""
     lv = s.ab_lv.get(k, 0)
     down = s.get("lv_down", {}).get(k, 0)
+    if s.get("injured") and ABILITIES[k]["kind"] != "passive":   # 저주 '부상': 첫 턴 사용 능력 레벨 감소
+        down += ccount("injury")
     return max(1, lv - down) if lv and down else lv
 
 
@@ -297,7 +299,7 @@ def up_desc_of(k, lv=None, step=1):
     lv = lv_of(k) if lv is None else lv
     a_, b_ = eff(k, lv), eff(k, lv + step)
     if k == "radar" and a_ == 0:
-        return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나\n눈덩이의 정보도 알려줍니다"
+        return f"감지 레이더 사용시\n{b_}% 확률로 다른 하나의\n눈덩이 정보도 알려줍니다"
     if k == "ambi" and a_ == 0:
         return f"양손잡이 능력 사용 후\n눈덩이의 피해량 +{b_}% 증가"
     if k == "freeze" and a_ == 0:
@@ -389,10 +391,14 @@ def opp_max_hp(level):
     return base_opp_hp(level) * (1 + 2 * ccount("bulk"))   # 저주 '거대화': 1개마다 +200%
 
 
+HP_STEP_PLUS = 5         # 듀얼 모드 11라운드부터 매 레벨 체력 증가량 = 기존 n + (n+5) = 2n+5
+
+
 def base_opp_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
-    hp = OPP_HP[-1] + sum(range(len(OPP_HP), level))
+    # 11라운드부터: 레벨 n → n+1에서 기존 n에 n+5를 더해 2n+5만큼 증가 (듀얼 모드)
+    hp = OPP_HP[-1] + sum(2 * n + HP_STEP_PLUS for n in range(len(OPP_HP), level))
     return int(hp * hp_mult(level) * tier_growth(level) + 0.5)
 
 
@@ -449,7 +455,7 @@ RELICS = {
     "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 5000, "stack": True,
                  "desc": "재생력의 체력\n회복량이 100% 증가합니다"},
     "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "신화", "price": 50000, "stack": False,
-                 "desc": "적을 빙결 시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
+                 "desc": "적을 빙결시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
     "gpouch":   {"name": "도박꾼의 주머니", "icon": "👝", "grade": "영웅", "price": 12000, "stack": True,
                  "desc": "랜덤 훈련을 선택시\n10000골드를 얻습니다"},
     "gheart":   {"name": "도박꾼의 심장", "icon": "💗", "grade": "신화", "price": 80000, "stack": False,
@@ -463,7 +469,7 @@ RELICS = {
     "target":   {"name": "과녁", "icon": "🎯", "grade": "일반", "price": 6000, "stack": True,
                  "desc": "정밀 훈련의 치명타 확률\n증가량이 50% 증가합니다"},
     "magnifier": {"name": "돋보기", "icon": "🔎", "grade": "영웅", "price": 15000, "stack": True, "max": 2,
-                  "desc": "눈덩이를 섞을시 50%확률로\n눈덩이 하나의 데미지\n정보를 공개합니다"},
+                  "desc": "눈덩이를 섞을시 50% 확률로\n눈덩이 하나의 데미지\n정보를 공개합니다"},
     "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 2000, "stack": True,
                   "desc": "회피 성공시\n500골드를 얻습니다"},
     "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "희귀", "price": 10000, "stack": True,
@@ -509,8 +515,8 @@ def pick_relics(n):
 
 
 def next_shop_level(level):
-    """이 레벨 이상에서 처음으로 상점이 오는 레벨"""
-    return -(-level // SHOP_EVERY) * SHOP_EVERY
+    """다음 상점이 오는 레벨 (처음엔 10, 상점이 올 때마다 10 + 바퀴 파괴 x2 라운드 뒤)"""
+    return s.get("next_shop") or -(-level // SHOP_EVERY) * SHOP_EVERY
 
 
 def stamina_gain():
@@ -571,14 +577,14 @@ def next_curse_level(level):
         i += 1
     return lv
 CURSES = {
-    "miss":    {"name": "적중률 감소", "icon": "🥴", "stack": True,
-                "desc": "20%확률로\n적을 맞추지 못합니다"},
+    "miss":    {"name": "실명", "icon": "🥴", "stack": True,
+                "desc": "20% 확률로\n적을 맞히지 못합니다"},
     "cold":    {"name": "저체온증", "icon": "🥶", "stack": False,
-                "desc": "눈보라 오면\n나의 피해가 40% 감소합니다"},
+                "desc": "눈보라가 오면\n나의 피해가 40% 감소합니다"},
     "burden":  {"name": "부담감", "icon": "😰", "stack": False,
-                "desc": "나의 체력이 50%이상일때\n회복량이 50% 감소합니다"},
+                "desc": "나의 체력이 50% 이상일 때\n회복량이 50% 감소합니다"},
     "shield":  {"name": "생체보호막", "icon": "🛡️", "stack": False,
-                "desc": "상대방은 한번에\n최대체력의 80%보다 많이\n체력을 잃을 수 없습니다"},
+                "desc": "상대방은 한 번에\n최대체력의 80%보다 많이\n체력을 잃을 수 없습니다"},
     "vital":   {"name": "활력 저하", "icon": "😮‍💨", "stack": False,
                 "desc": "적 처치 후\n잃은 체력의 50%만\n회복합니다"},
     "weight":  {"name": "스킬의 무게", "icon": "🏋️", "stack": True,
@@ -594,7 +600,7 @@ CURSES = {
     "pile":    {"name": "눈더미", "icon": "⛄", "stack": False,
                 "desc": "상대방이 처음 받는\n피해가 80% 감소합니다"},
     "holes":   {"name": "구멍 뚫린 주머니", "icon": "🕳️", "stack": True,
-                "desc": "매턴 시작시\n골드를 1% 잃습니다"},
+                "desc": "매 턴 시작시\n골드를 1% 잃습니다"},
     "pricey":  {"name": "바가지", "icon": "🏷️", "stack": True,
                 "desc": "모든 상품의\n가격이 50% 증가합니다"},
     "grudge":  {"name": "원한", "icon": "😠", "stack": True,
@@ -608,13 +614,13 @@ CURSES = {
     "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
                 "desc": "회피 확률이\n60% 감소합니다"},
     "weather": {"name": "기상 악화", "icon": "🌩️", "stack": True, "max": 2,
-                "desc": "라운드 시작시 50%확률로\n눈보라가 즉시 시작합니다"},
+                "desc": "라운드 시작시 50% 확률로\n눈보라가 즉시 시작합니다"},
     "limit":   {"name": "제약", "icon": "🔒", "stack": False,
                 "desc": "한 턴에 최대 4개의\n스킬만 사용 가능합니다"},
     "demolish": {"name": "철거", "icon": "🏚️", "stack": True,
                  "desc": "가장 높은 레벨의 스킬을\n1레벨로 초기화합니다\n정화시 복구됩니다"},
     "deathtrap": {"name": "죽음의 덫", "icon": "☠️", "stack": True,
-                  "desc": "첫턴 눈덩이 하나에\n덫이 설치됩니다\n그 눈덩이를 고를시\n체력을 20 잃습니다"},
+                  "desc": "첫 턴 눈덩이 하나에\n덫이 설치됩니다\n그 눈덩이를 고를시\n체력을 20 잃습니다"},
     "cursed":  {"name": "저주 강화", "icon": "🔮", "stack": True,
                 "desc": "저주를 선택할시\n최대 체력이 2 감소합니다"},
     "linger":  {"name": "저주의 여한", "icon": "👻", "stack": True,
@@ -624,13 +630,13 @@ CURSES = {
     "lightning": {"name": "번개", "icon": "⛈️", "stack": True,
                   "desc": "눈보라가 올 때\n체력을 12 잃습니다"},
     "heavysnow": {"name": "폭설", "icon": "🌨️", "stack": True,
-                  "desc": "눈보라가 올 떄\n매 턴 체력을 4 잃습니다"},
+                  "desc": "눈보라가 올 때\n매 턴 체력을 4 잃습니다"},
     "bulk":    {"name": "거대화", "icon": "🗻", "stack": True,
                 "desc": "적의 최대체력이 200% 증가합니다"},
     "oppregen": {"name": "무한 활력", "icon": "♾️", "stack": True,
-                 "desc": "매턴 시작시\n적이 최대 체력의\n5%만큼 회복합니다"},
+                 "desc": "매 턴 시작시\n적이 최대 체력의\n5%만큼 회복합니다"},
     "confuse": {"name": "정신 착란", "icon": "😵‍💫", "stack": True,
-                "desc": "눈덩이를 고를시\n20%확률로 다른 눈덩이로 고릅니다"},
+                "desc": "눈덩이를 고를시\n20% 확률로 다른 눈덩이로 고릅니다"},
     "breath":  {"name": "호흡 곤란", "icon": "🫁", "stack": True,
                 "desc": "한 턴마다 능력을\n2개 사용한 후부터\n능력 사용시 최대체력을 1 잃습니다"},
     "dawnfog": {"name": "새벽 안개", "icon": "🌫️", "stack": False,
@@ -638,23 +644,53 @@ CURSES = {
     "brainsmog": {"name": "브레인 스모그", "icon": "🧠", "stack": True,
                   "desc": "능력 사용시\n다른 사용 능력의 레벨이\n이번 라운드 동안\n1 감소합니다"},
     "armor":   {"name": "방어 무장", "icon": "🪖", "stack": True,
-                "desc": "첫턴의 경우\n적이 최대체력의 300%만큼\n보호막을 얻습니다"},
+                "desc": "첫 턴의 경우\n적이 최대체력의 300%만큼\n보호막을 얻습니다"},
     "suddenfog": {"name": "돌발안개", "icon": "🌁", "stack": True, "max": 4,
                   "desc": "턴 시작시\n25% 확률로 눈덩이 하나의\n데미지 정보를 알 수 없습니다"},
     "snipe":   {"name": "헤더 저격", "icon": "🎯", "stack": True, "max": 2,
-                "desc": "턴 시작시 50%확률로\n가장 높은 레벨의\n사용 능력을 쓸 수 없습니다"},
+                "desc": "턴 시작시 50% 확률로\n가장 높은 레벨의\n사용 능력을 쓸 수 없습니다"},
     "halluc":  {"name": "환각", "icon": "🍄", "stack": False,
-                "desc": "눈덩이를 고를시 50%확률로\n상대방과 내가 고른 눈덩이의\n데미지 정보를\n반대로 알게됩니다"},
+                "desc": "눈덩이를 고를시 50% 확률로\n상대방과 내가 고른 눈덩이의\n데미지 정보를\n반대로 알게 됩니다"},
     "poverty": {"name": "빈곤", "icon": "🪙", "stack": True,
                 "desc": "얻는 골드량이\n60% 감소합니다"},
     "aftermath": {"name": "저주의 여파", "icon": "💢", "stack": True,
                   "desc": "저주 선택 후\n무작위 사용 능력의\n레벨이 1 감소합니다"},
+    "oblivion": {"name": "망각", "icon": "🫥", "stack": True, "max": 3,
+                 "desc": "저주 선택지 중 하나가\n미지의 저주가 됩니다"},
+    "unknown": {"name": "미지의 저주", "icon": "❓", "stack": True, "instant": True,
+                "desc": "무작위 저주 하나를 얻습니다"},
+    "halfhp":  {"name": "부담감", "icon": "😥", "stack": True,
+                "desc": "매 라운드마다 처음으로\n체력이 절반 이하가 되면\n체력을 12 잃습니다"},
+    "witch":   {"name": "마녀의 장난", "icon": "🧙", "stack": True, "instant": True,
+                "desc": "무작위 저주 하나를 얻습니다\n다음 저주 선택지가 모두\n미지의 저주가 됩니다"},
+    "plating": {"name": "갑옷 무장", "icon": "🛡️", "stack": True,
+                "desc": "매 턴 시작시 적이\n최대체력의 20%만큼의\n보호막을 얻습니다"},
+    "bleed":   {"name": "출혈", "icon": "🩸", "stack": True,
+                "desc": "체력을 잃을시 이번 라운드 동안\n체력을 잃을 때\n체력을 1 더 잃습니다"},
+    "injury":  {"name": "부상", "icon": "🤕", "stack": True,
+                "desc": "첫 턴에는 모든 사용능력의\n레벨이 일시적으로\n1 감소합니다"},
+    "reviveblock": {"name": "부활 차단", "icon": "🚫", "stack": True,
+                    "desc": "다음 첫 부활시\n체력을 모두 잃습니다"},
+    "revenge": {"name": "복수심", "icon": "😤", "stack": True,
+                "desc": "적의 눈덩이의 데미지가\n적이 받은 피해의\n10%만큼 증가합니다"},
+    "enlighten": {"name": "눈보라의 계몽", "icon": "🌬️", "stack": True,
+                  "desc": "눈보라가 찾아올시\n적의 눈덩이의 데미지가\n나의 눈덩이의 데미지만큼\n증가합니다"},
+    "evade":   {"name": "회피", "icon": "💨", "stack": True,
+                "desc": "적이 나의 눈덩이를\n20% 확률로 회피합니다"},
+    "shopslam": {"name": "상점 강타", "icon": "🔨", "stack": True,
+                 "desc": "상점이 올 때\n최대체력을 5 잃습니다"},
+    "wheel":   {"name": "바퀴 파괴", "icon": "🛞", "stack": True,
+                "desc": "매번 상점이 2라운드 더\n늦게 도착합니다"},
+    "firststrike": {"name": "선제 타격", "icon": "⚔️", "stack": True,
+                    "desc": "20% 확률로\n적이 먼저 던집니다"},
+    "concussion": {"name": "뇌진탕", "icon": "💫", "stack": True,
+                   "desc": "라운드 시작시\n무작위 사용능력 2개의\n쿨타임이 1 증가합니다"},
 }
 
 # 중복된 저주의 설명: 능력처럼 겹친 뒤의 효과로 보여줌 (설명 속 숫자를 개수만큼 바꿈)
 # 저주: (1개일 때 문구, 바꿀 문구 틀({v} 자리에 숫자), 개수 → 숫자)
 CURSE_STACK_TEXT = {
-    "miss":    ("20%확률로", "{v}확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
+    "miss":    ("20% 확률로", "{v} 확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
     "weight":  ("체력을 1 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{n}"),
     "smog":    ("체력을 2 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
     "shock":   ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
@@ -667,7 +703,7 @@ CURSE_STACK_TEXT = {
     "guilt":   ("최대체력을 2 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{2 * n}"),
     "tense":   ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
     "slow":    ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
-    "weather": ("50%확률로\n눈보라가 즉시 시작합니다", "50%확률로 {v}번\n눈보라가 한 단계씩\n즉시 시작합니다",
+    "weather": ("50% 확률로\n눈보라가 즉시 시작합니다", "50% 확률로 {v}번\n눈보라가 한 단계씩\n즉시 시작합니다",
                 lambda n: f"{n}"),
     "deathtrap": ("체력을 20 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{20 * n}"),
     "cursed":  ("최대 체력이 2 감소합니다", "최대 체력이 {v} 감소합니다", lambda n: f"{2 * n}"),
@@ -676,14 +712,27 @@ CURSE_STACK_TEXT = {
     "heavysnow": ("체력을 4 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{4 * n}"),
     "bulk":    ("200% 증가합니다", "{v} 증가합니다", lambda n: f"{200 * n}%"),
     "oppregen": ("5%만큼", "{v}만큼", lambda n: f"{5 * n}%"),
-    "confuse": ("20%확률로", "{v}확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
+    "confuse": ("20% 확률로", "{v} 확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
     "breath":  ("최대체력을 1 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{n}"),
     "brainsmog": ("동안\n1 감소합니다", "동안\n{v} 감소합니다", lambda n: f"{n}"),
     "armor":   ("300%만큼", "{v}만큼", lambda n: f"{300 * n}%"),
     "suddenfog": ("25% 확률로", "25% 확률로 {v}번", lambda n: f"{n}"),
-    "snipe":   ("50%확률로", "50%확률로 {v}번", lambda n: f"{n}"),
+    "snipe":   ("50% 확률로", "50% 확률로 {v}번", lambda n: f"{n}"),
     "poverty": ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
     "aftermath": ("레벨이 1 감소합니다", "레벨이 {v} 감소합니다", lambda n: f"{n}"),
+    "oblivion": ("중 하나가", "중 {v}개가", lambda n: f"{n}"),
+    "halfhp":  ("체력을 12 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{12 * n}"),
+    "plating": ("20%만큼의", "{v}만큼의", lambda n: f"{20 * n}%"),
+    "bleed":   ("체력을 1 더 잃습니다", "체력을 {v} 더 잃습니다", lambda n: f"{n}"),
+    "injury":  ("\n1 감소합니다", "\n{v} 감소합니다", lambda n: f"{n}"),
+    "reviveblock": ("다음 첫 부활시", "다음 {v}번의 부활시", lambda n: f"{n}"),
+    "revenge": ("10%만큼", "{v}만큼", lambda n: f"{10 * n}%"),
+    "enlighten": ("데미지만큼\n", "데미지의 {v}만큼\n", lambda n: f"{n}배"),
+    "evade":   ("20% 확률로", "{v} 확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
+    "shopslam": ("최대체력을 5 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{5 * n}"),
+    "wheel":   ("2라운드 더", "{v}라운드 더", lambda n: f"{2 * n}"),
+    "firststrike": ("20% 확률로", "{v} 확률로", lambda n: f"{round((1 - 0.8 ** n) * 100)}%"),
+    "concussion": ("쿨타임이 1 증가합니다", "쿨타임이 {v} 증가합니다", lambda n: f"{n}"),
 }
 
 
@@ -696,7 +745,7 @@ def curse_desc(k, n=1, before=0):
         v = f"{val(before)}→{val(n)}" if before else val(n)
         d = d.replace(old, tpl.format(v=v))
     return d
-MISS_P = 0.2                # 적중률 감소 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
+MISS_P = 0.2                # 실명 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.6             # 저체온증: 눈보라 중 내 피해 x0.6
 BURDEN_LINE = 0.5           # 부담감: 체력이 최대의 50% 이상이면
 BURDEN_MULT = 0.5           # 회복량 x0.5
@@ -725,6 +774,15 @@ SUDDENFOG_P = 0.25          # 돌발안개: 1개마다 25% 확률로 눈덩이 �
 SNIPE_P = 0.5               # 헤더 저격: 1개마다 50% 확률로 가장 높은 레벨의 사용 능력 봉인
 HALLUC_P = 0.5              # 환각: 50% 확률로 내 눈덩이·상대 눈덩이 정보가 뒤바뀌어 보임
 POVERTY_RATE = 0.6          # 빈곤: 골드 획득량 -60% (1개마다)
+HALFHP_LOSS = 12            # 부담감(절반): 라운드에서 처음 체력이 절반 이하가 되면 잃는 체력 (1개마다)
+PLATING_RATE = 0.2          # 갑옷 무장: 턴 시작마다 적 보호막 = 최대 체력의 20% (1개마다)
+BLEED_HP = 1                # 출혈: 이번 라운드에 체력을 잃은 뒤로 잃을 때마다 +1 (1개마다)
+REVENGE_RATE = 0.1          # 복수심: 적 눈덩이 피해 + 적이 받은 피해의 10% (1개마다)
+EVADE_P = 0.2               # 회피: 적이 내 눈덩이를 피할 확률 (1개마다 따로 판정)
+SHOPSLAM_MAX = 5            # 상점 강타: 상점이 올 때 최대 체력 -5 (1개마다)
+WHEEL_DELAY = 2             # 바퀴 파괴: 상점이 2라운드씩 늦게 옴 (1개마다)
+FIRSTSTRIKE_P = 0.2         # 선제 타격: 적이 먼저 던질 확률 (1개마다 따로 판정)
+CONCUSSION_N = 2            # 뇌진탕: 라운드 시작마다 사용 능력 2개 쿨타임 +1 (1개마다)
 STORMUP_RATE = 2            # 눈보라의 축복: 적이 얻는 눈보라 효과 +200% (1개마다)
 LIGHTNING_HP = 12           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
 HEAVYSNOW_HP = 4            # 폭설: 눈보라 중 매 턴 잃는 체력 (1개마다)
@@ -811,11 +869,60 @@ CURSE_WEIGHT_NEW = 5        # 아직 없는 저주의 등장 중요도
 CURSE_WEIGHT_OWNED = 2      # 이미 가진 저주(중복)의 등장 중요도
 
 
-def pick_curses(n):
+def make_curse_offer():
+    """저주 선택지 3개 (마녀의 장난: 모두 미지의 저주 / 망각: 1개마다 하나씩 미지의 저주)"""
+    if s.get("witch_next"):
+        s.witch_next = False
+        return ["unknown"] * 3
+    offer = pick_curses(3)
+    for _ in range(ccount("oblivion")):
+        idx = [i for i, k in enumerate(offer) if k != "unknown"]
+        if idx:
+            offer[random.choice(idx)] = "unknown"
+    return offer
+
+
+def take_curse(k):
+    """저주 하나 받기 (선택·미지의 저주·마녀의 장난 공통). 안내 문구 목록을 돌려줌"""
+    msgs = []
+    c = CURSES[k]
+    if k in ("unknown", "witch"):         # 즉시형: 무작위 저주를 얻음 (이 저주 자체는 남지 않음)
+        got = pick_curses(1, exclude_instant=True)
+        if got:
+            g = CURSES[got[0]]
+            msgs.append(f"{c['icon']} {c['name']}! {g['icon']} {g['name']} 저주를 얻었어요")
+            msgs += take_curse(got[0])
+        if k == "witch":
+            s.witch_next = True           # 다음 저주 선택지는 모두 미지의 저주
+            msgs.append("🧙 다음 저주 선택지는 모두 미지의 저주예요")
+        return msgs
+    s.curses[k] = s.curses.get(k, 0) + 1
+    if k == "demolish":                   # 철거: 고르는 즉시 효과
+        msgs.append(demolish())
+    if k == "wheel" and s.get("next_shop"):   # 바퀴 파괴: 다음 상점도 2라운드 늦게
+        s.next_shop += WHEEL_DELAY
+    held = ccount("cursed") - (1 if k == "cursed" else 0)   # 이번에 고른 저주 강화는 빼고
+    if held:                              # 저주 강화: 저주를 고를 때마다 최대 체력 감소
+        lost = lose_max_hp(CURSED_MAX * held)
+        if lost:
+            msgs.append(f"🔮 저주 강화! 최대 체력 -{lost}")
+    for _ in range(ccount("aftermath")):  # 저주의 여파: 무작위 사용 능력 레벨 -1 (1개마다)
+        cand = [a for a in s.abilities if ABILITIES[a]["kind"] != "passive" and s.ab_lv.get(a, 0) > 1]
+        if cand:
+            a = random.choice(cand)
+            s.ab_lv[a] -= 1
+            ab = ABILITIES[a]
+            msgs.append(f"💢 저주의 여파! {ab['icon']} {ab['name']} 레벨 {s.ab_lv[a] + 1}→{s.ab_lv[a]}")
+    s.linger_pending = True               # 저주의 여한: 다음 라운드 시작 때
+    return msgs
+
+
+def pick_curses(n, exclude_instant=False):
     """저주 n개 뽑기 (한 번만 가질 수 있는 저주는 이미 가졌으면 제외)
     중요도: 아직 없는 저주 5, 이미 가진 저주(중복) 2"""
     pool = [k for k, c in CURSES.items()
-            if (c["stack"] and ccount(k) < c.get("max", 10 ** 9)) or not ccount(k)]
+            if ((c["stack"] and ccount(k) < c.get("max", 10 ** 9)) or not ccount(k))
+            and not (exclude_instant and c.get("instant"))]
     out = []
     while pool and len(out) < n:
         k = random.choices(pool, weights=[CURSE_WEIGHT_OWNED if ccount(x) else CURSE_WEIGHT_NEW
@@ -884,6 +991,11 @@ def turn_start_curses(p, first):
     if first and ccount("armor"):                         # 방어 무장: 첫 턴 적 보호막
         s.opp_shield = int(opp_max_hp(s.level) * ARMOR_RATE * ccount("armor"))
         p.step(f"🪖 방어 무장! 상대가 보호막 {s.opp_shield:,}을 얻었어요", pause=0.8)
+    if ccount("plating"):                                 # 갑옷 무장: 매 턴 적 보호막 (방어 무장에 더해짐)
+        n = int(opp_max_hp(s.level) * PLATING_RATE * ccount("plating"))
+        s.opp_shield = s.get("opp_shield", 0) + n
+        p.sh["opp"] += n
+        p.step(f"🛡️ 갑옷 무장! 상대가 보호막 {n:,}을 얻었어요", pause=0.6)
     if not first and ccount("oppregen"):                  # 무한 활력: 적 회복
         n = int(opp_max_hp(s.level) * OPPREGEN_RATE * ccount("oppregen") + 0.5)
         before = p.hp["opp"]
@@ -945,6 +1057,11 @@ def start_level(level):
     s.my_shield = s.opp_shield = 0        # 보호막
     s.lv_down = {}                        # 저주 '브레인 스모그': 이번 레벨 동안 낮아진 능력 레벨
     s.hp_lost_lv = False                  # 저주 '죄책감': 이번 레벨에 체력을 잃었는지
+    s.bleed_on = False                    # 저주 '출혈': 이번 라운드에 체력을 잃었는지
+    s.halfhp_used = False                 # 저주 '부담감'(절반): 이번 라운드에 발동했는지
+    s.opp_taken = 0                       # 저주 '복수심': 이번 라운드에 적이 받은 피해
+    s.injured = ccount("injury") > 0      # 저주 '부상': 첫 턴만
+    s.slam_msg = None
     s.curse_msg = None
     # 저주 '기상 악화': 1개마다 50% 확률로 눈보라가 한 단계씩 바로 시작 (최대 2단계)
     s.storm_forced = sum(random.random() < WEATHER_P for _ in range(min(ccount("weather"), 2)))
@@ -977,6 +1094,16 @@ def start_level(level):
                 cu = CURSES[ck]
                 extra = remove_curse(ck)
                 p.step(f"🧼 정화자의 장갑! {cu['icon']} {cu['name']} 저주를 정화했어요{extra}", pause=1.0)
+        if ccount("concussion"):              # 뇌진탕: 무작위 사용 능력 2개 쿨타임 +1 (1개마다)
+            use = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] != "passive"]
+            hit = random.sample(use, min(CONCUSSION_N, len(use)))
+            for i in hit:
+                s.cd[i] += ccount("concussion")
+            if hit:
+                names = ", ".join(f"{ABILITIES[s.abilities[i]]['icon']} {ABILITIES[s.abilities[i]]['name']}" for i in hit)
+                p.step(f"💫 뇌진탕! {names} 쿨타임 +{ccount('concussion')}", pause=0.8)
+        if s.injured:
+            p.step(f"🤕 부상! 이번 턴 사용 능력 레벨 -{ccount('injury')}", pause=0.8)
         if ccount("deathtrap"):
             p.step("☠️ 죽음의 덫! 눈덩이 하나에 덫이 숨겨져 있어요", pause=1.0, speed=HALF_LOG)
         if s.storm_forced:
@@ -1016,6 +1143,8 @@ def reset_game():
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
+    s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (바퀴 파괴로 늦어짐)
+    s.witch_next = False                  # 마녀의 장난: 다음 저주 선택지가 모두 미지의 저주
     s.offer_boost = False
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
@@ -1088,6 +1217,7 @@ def storm_val(v, opp=False):
 
 def end_round():
     s.my_shield = s.opp_shield = 0            # 턴이 끝나면 보호막은 모두 사라짐
+    s.injured = False                         # 저주 '부상'은 첫 턴만
     s.cd = [max(0, c - 1) for c in s.cd]
     before = storm_stage()
     s.turn += 1
@@ -1140,13 +1270,17 @@ def clear_level():
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
     # 레벨 10, 20, 30 ... 클리어: 능력을 고르기 전에 저주부터 하나 고름
     # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
-    s.shop_pending = s.phase == "clear" and s.level % SHOP_EVERY == 0 and not is_classic()
+    s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
     if s.shop_pending:
+        s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (바퀴 파괴면 늦게)
+        lost = lose_max_hp(SHOPSLAM_MAX * ccount("shopslam"))   # 상점 강타
+        if lost:
+            s.slam_msg = f"🔨 상점 강타! 최대 체력 -{lost}"
         s.shop_offer = pick_relics(3)
         s.shop_bought = []                             # 이번 진열에서 이미 산 유물 (리롤하면 초기화)
         s.phase = "shop"
     if s.phase in ("clear", "shop") and is_curse_level(s.level) and not is_classic():
-        s.curse_offer = pick_curses(3)
+        s.curse_offer = make_curse_offer()
         if s.curse_offer:
             s.phase = "curse"
 
@@ -2126,6 +2260,8 @@ def offer_card(k):
 def curse_card(k):
     """저주 선택 카드"""
     c = CURSES[k]
+    if c.get("instant"):                  # 미지의 저주·마녀의 장난: 가질 수 없으니 기본 설명
+        return _card("curse", c["icon"], c["name"], "저주", c["desc"])
     return _card("curse", c["icon"], c["name"], "저주", curse_desc(k, ccount(k) + 1, ccount(k)))   # 이미 가졌으면 '전→후' 효과
 
 
@@ -2412,6 +2548,12 @@ class Plan:
 
     def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0):
         ch, shc = {}, {}
+        if opp < 0 and ccount("revenge"):         # 복수심: 적이 받은 피해 기록 (보호막에 막힌 것 포함)
+            s.opp_taken = s.get("opp_taken", 0) + (-opp)
+        if my < 0 and ccount("bleed") and s.get("bleed_on"):   # 출혈: 이번 라운드에 이미 체력을 잃었으면 더
+            my -= BLEED_HP * ccount("bleed")
+            msg = f"{msg} · 🩸 출혈 +{BLEED_HP * ccount('bleed')}"
+        before_my = self.hp["my"]
         for who, n in (("my", my), ("opp", opp)):
             shc[who] = 0
             if n < 0 and self.sh[who] > 0:        # 보호막이 먼저 막음
@@ -2434,6 +2576,14 @@ class Plan:
         self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
                            "ball": ball, "mx": mx, "my_sh": shc["my"], "opp_sh": shc["opp"],
                            "speed": speed})
+        if ch["my"] < 0 and ccount("bleed"):
+            s.bleed_on = True                     # 출혈 시작 (이번 라운드 동안)
+        # 부담감(절반): 이번 라운드에 처음으로 체력이 절반 이하가 되면 더 잃음
+        if (ch["my"] < 0 and ccount("halfhp") and not s.get("halfhp_used") and self.hp["my"] > 0
+                and before_my > self.my_max / 2 >= self.hp["my"]):
+            s.halfhp_used = True
+            n = HALFHP_LOSS * ccount("halfhp")
+            self.step(f"😥 부담감! 체력 {n} 잃음", my=-n, pause=0.4, fx="hurt", speed=0.5)
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -2489,8 +2639,17 @@ def run_queue(head, default):
             elif st_["do"] == "clear":
                 start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
                 clear_level()
-            elif (rcount("gheart") and s.my_max > 0 and not s.get("revived_now")
-                  and random.random() < GHEART_P):   # 도박꾼의 심장: 50% 확률로 절반 체력으로 부활
+            elif (rv := bool(rcount("gheart") and s.my_max > 0 and not s.get("revived_now")
+                             and random.random() < GHEART_P)) and ccount("reviveblock"):   # 저주 '부활 차단': 부활 실패
+                s.curses["reviveblock"] -= 1      # 한 번 막으면 사라짐
+                if not s.curses["reviveblock"]:
+                    del s.curses["reviveblock"]
+                head.subheader("🚫 부활 차단! 부활하지 못했어요")
+                time.sleep(1.2)
+                start_death("me")
+                s.over_reason = "lose"
+                s.phase = "lose"
+            elif rv:                              # 도박꾼의 심장: 50% 확률로 절반 체력으로 부활
                 s.queue = [x for x in s.queue if "do" not in x or x["do"] != "lose"]
                 s.my_delta = 0
                 s.my_hp = max(1, s.my_max // 2)
@@ -2582,6 +2741,10 @@ def compute_throw():
     ai_final, ai_text = 0, ""
     if ai_attack:
         sv = storm_val(ai_b["v"], opp=True)      # 눈보라 적용 (저주 '눈보라의 축복'이면 더 강함)
+        if ccount("revenge"):                     # 복수심: 적이 이번 라운드에 받은 피해의 10%만큼 (1개마다)
+            sv += int(s.get("opp_taken", 0) * REVENGE_RATE * ccount("revenge") + 0.5)
+        if ccount("enlighten") and storm_stage():  # 눈보라의 계몽: 눈보라 중 나의 눈덩이 피해만큼 (1개마다)
+            sv += c["total"] * ccount("enlighten")
         ai_final = max(0, sv - padding)
         if padding:
             ai_text = str(ai_final)               # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
@@ -2612,10 +2775,21 @@ def resolve_throw(skip_me=False):
         c["my_final"], c["total"] = [], 0
     p = Plan()
     my_ts = [s.balls[i]["t"] for i in s.my_idxs]
-    miss_p = 1 - (1 - MISS_P) ** ccount("miss")              # 저주 '적중률 감소' (각각 20%)
-    if c["my_final"] and random.random() < miss_p:
-        p.step("나의 눈덩이! 저주! 빗나갔어요! 총 피해 0", pause=0.8, fx="miss", ball="|".join(my_ts[:2]))
-    elif c["my_final"]:
+    miss_p = 1 - (1 - MISS_P) ** ccount("miss")              # 저주 '실명' (각각 20%)
+    evade_p = 1 - (1 - EVADE_P) ** ccount("evade")           # 저주 '회피' (각각 20%)
+    first_p = 1 - (1 - FIRSTSTRIKE_P) ** ccount("firststrike")   # 저주 '선제 타격' (각각 20%)
+
+    def my_part():
+        """나의 눈덩이 (상대가 쓰러지면 True)"""
+        if not c["my_final"]:
+            return False
+        if random.random() < miss_p:
+            p.step("나의 눈덩이! 저주! 빗나갔어요! 총 피해 0", pause=0.8, fx="miss", ball="|".join(my_ts[:2]))
+            return False
+        if random.random() < evade_p:
+            p.step("💨 회피! 상대가 나의 눈덩이를 피했어요! 총 피해 0", pause=0.8, fx="miss",
+                   ball="|".join(my_ts[:2]))
+            return False
         total = c["total"]
         crit = random.random() < c["crit_p"]                 # 치명타: 2배 (+ 초과 확률만큼)
         fz = c["freeze_mult"] > 1                            # 빙결 강화: 받는 피해 증가
@@ -2642,34 +2816,44 @@ def resolve_throw(skip_me=False):
             p.step(msg, opp=-total, fx="me", ball=my_ts[0])
         if p.dead("opp"):
             p.do("clear")
-            return p.steps
+            return True
+        return False
 
-    # 상대의 눈덩이
-    ai_b = c["ai_b"]
-    if c["ai_attack"] and c["reflect"]:
-        # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
-        n = storm_val(ai_b["v"]) + eff("reflect")
-        n2, cm, cursed = curse_hit(n)
-        msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
-               else f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}")
-        p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
-        if p.dead("opp"):
-            p.do("clear")
+    def opp_part():
+        """상대의 눈덩이 (누군가 쓰러지면 True)"""
+        ai_b = c["ai_b"]
+        if c["ai_attack"] and c["reflect"]:
+            # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
+            n = storm_val(ai_b["v"]) + eff("reflect")
+            n2, cm, cursed = curse_hit(n)
+            msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
+                   else f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}")
+            p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
+            if p.dead("opp"):
+                p.do("clear")
+                return True
+        elif c["ai_attack"]:
+            if random.random() < c["dodge_p"]:
+                p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+                if rcount("perfcloak"):                   # 퍼포먼스 망토: 회피하면 골드
+                    g = with_greed(PERFCLOAK_GOLD * rcount("perfcloak"))
+                    s.gold = s.get("gold", 0) + g
+                    p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
+            else:
+                n = c["ai_final"]
+                p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
+                       my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"])
+                if p.dead("my"):
+                    p.do("lose")
+                    return True
+        return False
+
+    if c["ai_attack"] and random.random() < first_p:       # 선제 타격: 상대가 먼저 던짐
+        p.step("⚔️ 선제 타격! 상대가 먼저 던져요", pause=0.6)
+        if opp_part() or my_part():
             return p.steps
-    elif c["ai_attack"]:
-        if random.random() < c["dodge_p"]:
-            p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
-            if rcount("perfcloak"):                   # 퍼포먼스 망토: 회피하면 골드
-                g = with_greed(PERFCLOAK_GOLD * rcount("perfcloak"))
-                s.gold = s.get("gold", 0) + g
-                p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
-        else:
-            n = c["ai_final"]
-            p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
-                   my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"])
-            if p.dead("my"):
-                p.do("lose")
-                return p.steps
+    elif my_part() or opp_part():
+        return p.steps
     p.do("end")
     return p.steps
 
@@ -2722,27 +2906,11 @@ if s.phase == "curse":
     st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
     st.subheader("저주를 하나 고르세요 (3가지 중 1)")
     cols = st.columns(3)
-    for c, k in zip(cols, s.curse_offer):
+    for slot, (c, k) in enumerate(zip(cols, s.curse_offer)):
         c.markdown(curse_card(k), unsafe_allow_html=True)
-        if c.button("선택", key=f"cu_{k}", use_container_width=True):
-            s.curses[k] = s.curses.get(k, 0) + 1
-            msgs = []
-            if k == "demolish":                   # 철거: 고르는 즉시 효과
-                msgs.append(demolish())
-            held = ccount("cursed") - (1 if k == "cursed" else 0)   # 이번에 고른 저주 강화는 빼고
-            if held:                              # 저주 강화: 저주를 고를 때마다 최대 체력 감소
-                lost = lose_max_hp(CURSED_MAX * held)
-                if lost:
-                    msgs.append(f"🔮 저주 강화! 최대 체력 -{lost}")
-            for _ in range(ccount("aftermath")):  # 저주의 여파: 무작위 사용 능력 레벨 -1 (1개마다)
-                cand = [a for a in s.abilities if ABILITIES[a]["kind"] != "passive" and s.ab_lv.get(a, 0) > 1]
-                if cand:
-                    a = random.choice(cand)
-                    s.ab_lv[a] -= 1
-                    ab = ABILITIES[a]
-                    msgs.append(f"💢 저주의 여파! {ab['icon']} {ab['name']} 레벨 {s.ab_lv[a] + 1}→{s.ab_lv[a]}")
-            s.curse_msg = "  \n".join(msgs) or None
-            s.linger_pending = True               # 저주의 여한: 다음 라운드 시작 때
+        if c.button("선택", key=f"cu_{k}" if s.curse_offer.count(k) == 1 else f"cu_{k}_{slot}",
+                    use_container_width=True):
+            s.curse_msg = "  \n".join(take_curse(k)) or None
             s.curse_offer = []
             s.phase = "shop" if s.get("shop_pending") else "clear"   # 이어서 상점 → 능력 선택
             st.rerun()
@@ -2755,7 +2923,7 @@ if s.phase == "curse":
                  disabled=s.gold < cr):
         spend_gold(cr)
         s.creroll_n = s.get("creroll_n", 0) + 1   # 다음 저주 리롤은 50% 더 비쌈
-        s.curse_offer = pick_curses(3)            # 저주 선택지 3개를 새로
+        s.curse_offer = make_curse_offer()        # 저주 선택지 3개를 새로
         st.rerun()
     if st.button(f"⏭️ 저주 스킵 ({cs:,}골드)", key="bigbtn_curse_skip", use_container_width=True,
                  disabled=s.gold < cs):
@@ -2776,6 +2944,8 @@ if s.phase == "curse":
 
 if s.phase == "shop":
     st.success("🛒 상점이 찾아왔어요!")
+    if s.get("slam_msg"):
+        st.error(s.slam_msg)
     if s.get("shop_msg"):
         st.warning(s.shop_msg)
     st.subheader("유물을 구매하세요")
