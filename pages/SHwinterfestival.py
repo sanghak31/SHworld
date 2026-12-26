@@ -91,7 +91,7 @@ def farm_gold(lv=None):
     """파밍으로 얻는 골드: 0.5n^2 + 10n + 100 (n = 지금 레벨) x 파밍 강화 · 탐욕 · 빈곤"""
     n = s.get("level", 1)
     g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
-    g *= 1 + rcount("goldpick")           # 황금 곡괭이: 1개마다 +100%
+    g *= 1 + 5 * rcount("goldpick")       # 황금 곡괭이: 1개마다 +500%
     return with_greed(g)
 
 ABILITIES = {
@@ -264,6 +264,8 @@ def cd_of(k):
         cd = max(1, cd - 2)
     if k == "ignite" and rcount("igniteswift"):  # 신속의 불꽃
         cd = max(1, cd - 1)
+    if k == "bless" and rcount("blessinf"):      # 무한의 축복: 쿨타임 1
+        cd = min(cd, 1)
     return cd
 
 
@@ -477,8 +479,8 @@ RELICS = {
                   "desc": "눈덩이를 섞을시 50% 확률로\n눈덩이 하나의 데미지\n정보를 공개합니다"},
     "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 2000, "stack": True,
                   "desc": "회피 성공시\n500골드를 얻습니다"},
-    "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "희귀", "price": 10000, "stack": True,
-                 "desc": "파밍의 골드 획득량이\n100% 증폭됩니다"},
+    "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "신화", "price": 60000, "stack": True,
+                 "desc": "파밍의 골드 획득량이\n500% 증폭됩니다"},
     "swiftpick": {"name": "신속 곡괭이", "icon": "⚒️", "grade": "영웅", "price": 20000, "stack": False,
                   "desc": "파밍의 쿨타임이\n1 감소합니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
@@ -536,7 +538,61 @@ RELICS = {
     "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "전설", "price": 30000, "stack": False,
              "desc": "반사를 사용하지 않아도\n받은 피해량의 10%만큼\n반사합니다"},
     "mirrorgrudge": {"name": "원한의 거울", "icon": "🪞", "grade": "신화", "price": 130000, "stack": False,
-             "desc": "반사된 눈덩이가\n나의 눈덩이의 피해량만큼\n데미지가 증가합니다"},
+                       "desc": "반사된 눈덩이가\n나의 눈덩이의 피해량만큼\n데미지가 증가합니다"},
+    "swapamp": {"name": "증폭 교체", "icon": "🔃", "grade": "영웅", "price": 15000, "stack": False,
+                 "desc": "교체된 눈덩이의\n피해량이 20% 증가합니다"},
+    "swapgreed": {"name": "욕심 교체", "icon": "🫳", "grade": "전설", "price": 25000, "stack": False,
+                 "desc": "교체된 눈덩이의 피해량이\n교체 전 눈덩이의 피해량의\n절반만큼 증가합니다"},
+    "swapsteal": {"name": "강탈 교체", "icon": "🦹", "grade": "신화", "price": 70000, "stack": False,
+                 "desc": "상대방의 눈덩이를 뺏어\n교체할 수 있습니다"},
+    "beanpaste": {"name": "팥 첨가", "icon": "🫘", "grade": "영웅", "price": 14000, "stack": False,
+                 "desc": "붕어빵 사용시\n초과된 회복량이\n보호막으로 전환됩니다"},
+    "custard": {"name": "슈크림 첨가", "icon": "🍮", "grade": "전설", "price": 35000, "stack": False,
+                 "desc": "붕어빵 사용시\n최대체력이 2 증가합니다"},
+    "pizzafish": {"name": "피자 붕어빵", "icon": "🍕", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "붕어빵 사용시\n나의 눈덩이의 피해량이\n50% 증가합니다"},
+    "focussure": {"name": "확신의 사격", "icon": "✅", "grade": "영웅", "price": 15000, "stack": False,
+                 "desc": "집중 사격 사용시\n반드시 치명타가 발생합니다"},
+    "focusweak": {"name": "약점 분석 사격", "icon": "🧐", "grade": "전설", "price": 28000, "stack": False,
+                 "desc": "집중 사격 사용시\n적이 받는 피해가\n20% 증가합니다"},
+    "focusamp": {"name": "증폭 사격", "icon": "🔭", "grade": "신화", "price": 50000, "stack": False,
+                 "desc": "집중 사격 사용시\n치명타 피해량이\n200% 증가합니다"},
+    "heartguard": {"name": "심장 보호대", "icon": "🦺", "grade": "영웅", "price": 15000, "stack": False,
+                 "desc": "피의 희생의\n체력 소모량이\n50% 감소합니다"},
+    "sacbleed": {"name": "집중 출혈", "icon": "💉", "grade": "전설", "price": 45000, "stack": False,
+                 "desc": "피의 희생 사용시\n영구적으로 치명타 확률이\n1% 증가합니다"},
+    "sacamp": {"name": "희생의 증폭", "icon": "❤️‍🔥", "grade": "신화", "price": 76000, "stack": False,
+                 "desc": "피의 희생을\n5번 사용시마다\n피의 희생의 레벨이\n1 증가합니다"},
+    "lustcycle": {"name": "살기의 순환", "icon": "♻️", "grade": "영웅", "price": 18000, "stack": False,
+                 "desc": "치명타 발생시\n살기의 축복의\n쿨타임이 1 감소합니다"},
+    "lustvamp": {"name": "흡혈의 살기", "icon": "🧛", "grade": "전설", "price": 30000, "stack": False,
+                 "desc": "살기의 축복이 적용된\n눈덩이로 준 피해의\n10%만큼 회복합니다"},
+    "lustexec": {"name": "확신의 죽음", "icon": "⚰️", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "살기의 축복이 적용된\n눈덩이 적중 후\n적의 체력이 최대체력의\n20% 이하인 경우\n턴 종료시 적을 처형합니다"},
+    "blessneck": {"name": "증폭 축복의 목걸이", "icon": "📿", "grade": "영웅", "price": 16000, "stack": False,
+                 "desc": "눈덩이 중 하나는\n눈의 축복의 효과를\n2배로 받습니다"},
+    "blesspure": {"name": "정화자의 축복", "icon": "🕊️", "grade": "전설", "price": 34000, "stack": False,
+                 "desc": "눈의 축복이\n해당 눈덩이의\n부정적인 효과를 제거합니다"},
+    "blessinf": {"name": "무한의 축복", "icon": "♾️", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "눈의 축복의\n쿨타임이 1로 감소합니다"},
+    "freezecurse": {"name": "저주의 빙결", "icon": "🥶", "grade": "영웅", "price": 16000, "stack": False,
+                 "desc": "빙결 해제 후\n다음 적의 피해량이\n50% 감소합니다"},
+    "coldblood": {"name": "냉각 혈", "icon": "🩵", "grade": "전설", "price": 30000, "stack": False,
+                 "desc": "빙결의 지속시간 동안\n적의 회복 효과가\n50% 감소합니다"},
+    "supercool": {"name": "초냉각의 장갑", "icon": "🧊", "grade": "신화", "price": 90000, "stack": False,
+                 "desc": "빙결의 지속시간이\n1턴 증가합니다"},
+    "frostheal": {"name": "동결 치료", "icon": "💚", "grade": "영웅", "price": 14000, "stack": False,
+                 "desc": "동결된 눈덩이를 고를시\n체력을 10 회복합니다"},
+    "frostmark": {"name": "얼음 표식", "icon": "❄️", "grade": "전설", "price": 50000, "stack": False,
+                 "desc": "동결된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
+    "refrost": {"name": "재동결", "icon": "🔂", "grade": "신화", "price": 80000, "stack": False,
+                 "desc": "동결 사용시\n50% 확률로\n쿨타임이 초기화됩니다"},
+    "mergegiant": {"name": "결합 강화", "icon": "🏔️", "grade": "영웅", "price": 9000, "stack": False,
+                 "desc": "결합된 눈덩이는\n거대 눈덩이가 됩니다"},
+    "mergemark": {"name": "결합 표식", "icon": "🔖", "grade": "전설", "price": 60000, "stack": False,
+                 "desc": "결합된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
+    "mergeall": {"name": "초결합", "icon": "🧲", "grade": "신화", "price": 90000, "stack": False,
+                 "desc": "눈덩이 결합이\n눈덩이 3개를 모두 결합하고\n새 눈덩이 2개를 뽑습니다"},
 }
 # 유물이 강화하는 능력: 그 능력을 가지고 있으면 상점에 나올 중요도 +50%
 RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target": "precision",
@@ -545,6 +601,7 @@ RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target"
             "rocksplit": "rock", "rocksmash": "rock", "rockgiant": "rock",
             "rollatk": "roll", "rollchain": "roll", "rolltac": "roll",
             "radarswift": "radar", "radaramp": "radar", "radarclean": "radar", "ambiswift": "ambi", "ambicurse": "ambi", "ambismash": "ambi", "trapbleed": "trap", "trapchain": "trap", "trapsmash": "trap", "igniteswift": "ignite", "igniteburn": "ignite", "ignitesear": "ignite", "mirroramp": "reflect", "glassshard": "reflect", "mirrorgrudge": "reflect",
+            "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge",
             "gloves": ("freeze", "ambi")}       # 콜라보 고유 유물: 두 능력을 모두 가져야 함
 RELIC_AB_BONUS = 0.5            # 관련 능력이 있으면 중요도 +50%
 FARMREST_HEAL, FARMREST_MAX = 5, 1   # 농부의 쉼터: 파밍시 회복 / 최대 체력 (1개마다)
@@ -563,6 +620,24 @@ DOT_TURNS = 2                   # 출혈 가시·소각의 불꽃: 다음 2턴 �
 IGNITESEAR_RATE = 0.1           # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
 MIRRORAMP_RATE = 20             # 증폭의 거울: 반사 피해 +20%
 GLASS_RATE = 0.1                # 유리 조각: 받은 피해의 10% 반사
+SWAPAMP_RATE = 20               # 증폭 교체: 교체된 눈덩이 피해 +20%
+CUSTARD_MAX = 2                 # 슈크림 첨가: 붕어빵 사용시 최대 체력 +2
+PIZZA_RATE = 50                 # 피자 붕어빵: 이번 턴 내 눈덩이 피해 +50%
+FOCUSWEAK_RATE = 1.2            # 약점 분석 사격: 적이 받는 피해 x1.2
+FOCUSAMP_CRIT = 2.0             # 증폭 사격: 치명타 피해 +200%
+SACBLEED_CRIT = 1               # 집중 출혈: 피의 희생 1번마다 치명타 확률 영구 +1%
+SACAMP_EVERY = 5                # 희생의 증폭: 5번 사용마다 피의 희생 레벨 +1
+LUSTVAMP_RATE = 0.1             # 흡혈의 살기: 준 피해의 10% 회복
+LUSTEXEC_LINE = 0.2             # 확신의 죽음: 체력이 최대의 20% 이하면 처형
+FREEZECURSE_RATE = 0.5          # 저주의 빙결: 빙결이 끝난 뒤 다음 적 피해 -50%
+COLDBLOOD_RATE = 0.5            # 냉각 혈: 빙결 동안 적 회복 -50%
+FROSTHEAL_HP = 10               # 동결 치료: 동결된 눈덩이를 고르면 회복
+REFROST_P = 0.5                 # 재동결: 쿨타임 초기화 확률
+
+
+def frozen():
+    """지금 빙결 상태인지 (빙결을 켰거나, 초냉각의 장갑으로 이어지는 턴)"""
+    return any(s.abilities[i] == "freeze" for i in s.get("active", ())) or s.get("freeze_carry", False)
 
 
 def relic_ab_owned(k):
@@ -1092,6 +1167,8 @@ def turn_start_curses(p, first):
         p.step(f"🛡️ 갑옷 무장! 상대 보호막 +{n:,}", pause=0.6)
     if not first and ccount("oppregen"):                  # 무한 활력: 적 회복
         n = int(opp_max_hp(s.level) * OPPREGEN_RATE * ccount("oppregen") + 0.5)
+        if frozen() and rcount("coldblood"):              # 냉각 혈: 빙결 동안 적 회복 -50%
+            n = int(n * (1 - COLDBLOOD_RATE) + 0.5)
         before = p.hp["opp"]
         p.step(f"♾️ 무한 활력! 상대 체력 {n:,} 회복", opp=n, pause=0.6)
         if p.hp["opp"] == before:                         # 이미 가득이면 로그 생략
@@ -1139,6 +1216,9 @@ def new_round():
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
     s.turn_uses = 0                       # 저주 '제약': 이번 턴에 쓴 능력 수
     s.sac_n = 0                           # 피의 희생: 이번 턴에 쓴 횟수
+    s.pizza_on = False                    # 피자 붕어빵: 이번 턴 내 눈덩이 피해 +50%
+    s.bless_dbl = None                    # 증폭 축복의 목걸이: 축복 2배를 받는 눈덩이
+    s.swap_stole = False                  # 강탈 교체: 상대 눈덩이를 뺏었는지
     s.sniped = set()                      # 저주 '헤더 저격': 이번 턴 못 쓰는 능력
     s.halluc_on = False                   # 저주 '환각': 이번 턴 정보가 뒤바뀌어 보이는지
     s.confused = False                    # 저주 '정신 착란'이 이번 턴에 발동했는지
@@ -1157,6 +1237,8 @@ def start_level(level):
     s.opp_taken = 0                       # 저주 '복수심': 이번 라운드에 적이 받은 피해
     s.injured = ccount("injury") > 0      # 저주 '부상': 첫 턴만
     s.dots = []                           # 출혈 가시·소각의 불꽃: 다음 턴들에 줄 피해
+    s.freeze_carry = False                # 초냉각의 장갑: 다음 턴까지 빙결
+    s.freeze_weak = False                 # 저주의 빙결: 다음 적 피해 -50%
     s.slam_msg = None
     s.curse_msg = None
     # 저주 '기상 악화': 1개마다 50% 확률로 눈보라가 한 단계씩 바로 시작 (최대 2단계)
@@ -1250,6 +1332,7 @@ def reset_game():
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
     s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (상점 사보타지로 늦어짐)
     s.split_left, s.split_val = 0, 0      # 분열 짱돌: 남은 눈덩이 수 / 추가 피해
+    s.perm_crit, s.sac_total = 0, 0       # 집중 출혈: 영구 치명타 확률 / 희생의 증폭: 피의 희생 사용 수
     s.witch_next = False                  # 마녀의 장난: 다음 저주 선택지가 모두 미지의 저주
     s.offer_boost = False
     s.curse_offer = []
@@ -1325,9 +1408,14 @@ def end_round():
     s.my_shield = s.opp_shield = 0            # 턴이 끝나면 보호막은 모두 사라짐
     s.injured = False                         # 저주 '부상'은 첫 턴만
     s.cd = [max(0, c - 1) for c in s.cd]
+    was_frozen = frozen()
+    carry = rcount("supercool") > 0 and any(s.abilities[i] == "freeze" for i in s.active)   # 초냉각의 장갑
     before = storm_stage()
     s.turn += 1
     new_round()
+    s.freeze_carry = carry
+    if was_frozen and not carry and rcount("freezecurse"):   # 저주의 빙결: 빙결이 끝나면 다음 적 피해 -50%
+        s.freeze_weak = True
     after = storm_stage()
     if after != before:                       # 눈보라 시작 / 강해짐 알림
         msg = (f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS}" if after == 1
@@ -2060,12 +2148,16 @@ def title_screen():
     st.caption(f"레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 {FINAL_LEVEL}를 클리어하면 무한모드에 도전할 수 있어요.")
 
 
-# ---------------------------------------------------------------- 능력 도감
+# ---------------------------------------------------------------- 게임 도감
 DEX_CSS = """
 <style>
 .dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
 .dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
-.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; }
+.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; scroll-margin-top: 4rem; }
+.dx-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.dx-nav a { padding: 6px 14px; border-radius: 999px; background: #E3F2FD; color: #1565C0 !important;
+            font-weight: 800; text-decoration: none !important; border: 2px solid #90CAF9; }
+.dx-nav a:hover { background: #1565C0; color: #fff !important; }
 /* 게임 화면과 같은 크기: 본문 폭에서 한 줄에 3장, 카드 모양도 게임 카드(ab-card)와 같게 */
 .dx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
            word-break: keep-all; }
@@ -2142,27 +2234,31 @@ def dex_cast_pair(k):
 def dex_screen():
     """모든 능력의 설명을 보여주는 도감"""
     st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
-    st.markdown('<div class="dx-head">📖 능력 도감</div>'
-                '<div class="dx-sub">레벨을 클리어하면 이 중에서 능력을 하나 고를 수 있어요</div>',
+    nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
+           ("special", "🎲 특별"), ("curse", "😈 저주"), ("relic", "💎 유물"), ("cast", "🎬 시전 모습"),
+           ("unique", "🗝️ 고유 유물"), ("collab", "🤝 콜라보 고유 유물")]
+    st.markdown('<div class="dx-head">📖 게임 도감</div>'
+                '<div class="dx-nav">' + "".join(f'<a href="#dx-{k}">{t}</a>' for k, t in nav) + '</div>'
+                '<div class="dx-sub">레벨을 클리어하면 능력을 하나 고를 수 있어요</div>',
                 unsafe_allow_html=True)
     passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
     use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
     rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
     st.markdown(
-        f'<div class="dx-sec">상시 능력 ({len(passive)})</div>'
+        f'<div class="dx-sec" id="dx-passive">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
-        f'<div class="dx-sec">사용 능력 ({len(use)})</div>'
+        f'<div class="dx-sec" id="dx-use">사용 능력 ({len(use)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in use)}</div>'
-        f'<div class="dx-sec">사용 능력 강화</div>'
+        f'<div class="dx-sec" id="dx-up">사용 능력 강화</div>'
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
-        f'<div class="dx-sec">특별</div><div class="dx-grid">{rnd}</div>'
-        f'<div class="dx-sec">저주 ({len(CURSES)})</div>'
+        f'<div class="dx-sec" id="dx-special">특별</div><div class="dx-grid">{rnd}</div>'
+        f'<div class="dx-sec" id="dx-curse">저주 ({len(CURSES)})</div>'
         f'<div class="dx-sub">레벨 10, 20, 25, 30, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>'
-        f'<div class="dx-sec">유물 ({len(RELICS)})</div>'
+        f'<div class="dx-sec" id="dx-relic">유물 ({len(RELICS)})</div>'
         f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
         f'<div class="dx-grid">{"".join(dex_relic(k) for k in sorted(RELICS, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"])))}</div>'
-        f'<div class="dx-sec">시전 모습</div>'
+        f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
         f'{dex_unique_relics()}',
@@ -2173,7 +2269,7 @@ def dex_screen():
 def dex_unique_relics():
     """도감 맨 아래: 사용 능력별 고유 유물 → 콜라보 고유 유물 (두 능력이 모두 있어야 발동)"""
     order = lambda ks: sorted(ks, key=lambda x: (list(GRADES).index(RELICS[x]["grade"]), RELICS[x]["price"]))
-    html = ('<div class="dx-sec">고유 유물</div>'
+    html = ('<div class="dx-sec" id="dx-unique">고유 유물</div>'
             '<div class="dx-sub">각 사용 능력을 강화하는 유물이에요. 그 능력을 가지고 있으면 상점에 더 잘 나와요</div>')
     for ab, a in ABILITIES.items():
         if a["kind"] == "passive":
@@ -2184,7 +2280,7 @@ def dex_unique_relics():
                      f'<div class="dx-grid">{"".join(dex_relic(k) for k in order(ks))}</div>')
     collab = [k for k, v in RELIC_AB.items() if not isinstance(v, str)]
     if collab:
-        html += ('<div class="dx-sec">콜라보 고유 유물</div>'
+        html += ('<div class="dx-sec" id="dx-collab">콜라보 고유 유물</div>'
                  '<div class="dx-sub">두 개의 사용 능력을 모두 가지고 있어야 발동하는 유물이에요</div>')
         for k in order(collab):
             names = " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}' for x in RELIC_AB[k])
@@ -2196,12 +2292,12 @@ def dex_unique_relics():
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
 if s.screen in ("title", "dex", "board"):
-    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 능력 도감 / 리더보드
+    with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
                      disabled=s.screen == "title"):
             s.screen = "title"
             st.rerun()
-        if st.button("📖 능력 도감", key="side_dex", use_container_width=True,
+        if st.button("📖 게임 도감", key="side_dex", use_container_width=True,
                      disabled=s.screen == "dex"):
             s.screen = "dex"
             st.rerun()
@@ -2474,6 +2570,9 @@ def toggle_post(clicked):
         s.cd[clicked] = 0
         s.turn_uses = max(0, s.get("turn_uses", 0) - 1)   # 취소하면 사용 횟수도 되돌림
         if k == "swap":                       # 교체 취소: 원래 눈덩이로
+            if s.get("swap_stole"):           # 강탈 교체 취소: 상대 눈덩이도 되돌림
+                s.ai_idx = s.my_idxs[0]
+                s.swap_stole = False
             s.my_idxs = [s.swap_from]
             s.swap_from = None
     else:
@@ -2481,24 +2580,68 @@ def toggle_post(clicked):
         use_ability(clicked)
         if k == "swap":                       # 아무도 안 고른 눈덩이와 바꿈
             s.swap_from = s.my_idxs[0]
-            s.my_idxs = [rest_idx()]
+            if rcount("swapsteal") and s.ai_idx is not None:   # 강탈 교체: 상대 눈덩이를 뺏음
+                s.my_idxs, s.ai_idx = [s.ai_idx], s.swap_from
+                s.swap_stole = True
+            else:
+                s.my_idxs = [rest_idx()]
 
 
-def bless_mult():
-    """눈의 축복을 켜 뒀으면 눈덩이 수치 배율"""
-    on = any(s.abilities[i] == "bless" for i in s.active)
-    return 1 + eff("bless") // 100 if on else 1
+def bless_mult(i=None):
+    """눈의 축복을 켜 뒀으면 눈덩이 수치 배율 (i: 눈덩이 번호, 증폭 축복의 목걸이는 효과 2배)"""
+    on = any(s.abilities[j] == "bless" for j in s.active)
+    if not on:
+        return 1
+    if i is not None and i == s.get("bless_dbl"):
+        return 1 + 2 * (eff("bless") // 100)
+    return 1 + eff("bless") // 100
+
+
+def merge_balls(idxs):
+    """눈덩이 결합: 고른 눈덩이들을 하나로 합치고 합친 수 - 1개만큼 새로 뽑음
+    결합 강화: 거대 눈덩이 / 결합 표식: 섞은 뒤 정보 공개"""
+    parts = [s.balls[j] for j in idxs]
+    kinds = [b["t"] for b in parts]
+    # 눈덩이 피해의 합 x (1 + 증가율), 소수점은 반올림
+    total_v = sum(b["v"] for b in parts) * (100 + eff("merge")) / 100
+    t = ("giant_ice" if "giant_ice" in kinds else "giant" if "giant" in kinds
+         else "ice" if "ice" in kinds else "snow")
+    if rcount("mergegiant"):                  # 결합 강화: 거대 눈덩이 (얼음이 섞이면 거대 얼음덩이)
+        t = "giant_ice" if t in ("ice", "giant_ice") else "giant"
+    merged = {"v": int(total_v + 0.5), "t": t, "merged": True}
+    if any(b.get("dtrap") for b in parts):    # 덫 눈덩이를 합치면 덫도 따라감
+        merged["dtrap"] = True
+    if any(b.get("fog") for b in parts):      # 안개도 따라감
+        merged["fog"] = True
+    if any(b.get("frost") for b in parts):
+        merged["frost"] = True
+    first = min(idxs)
+    rest = [x for j, x in enumerate(s.balls) if j not in idxs]
+    rest.insert(first, merged)
+    s.balls = rest + [draw_ball() for _ in range(len(idxs) - 1)]   # 새 눈덩이 뽑기
 
 
 def on_shuffle():
     """섞기 버튼: 섞기 화면일 때 한 번만 동작 (여러 번 눌러도 효과 없음)"""
     if s.phase != "show" or s.mode is not None:
         return
-    m = bless_mult()
-    if m > 1:                                     # 축복을 눈덩이에 확정 반영
-        s.balls = [{**b, "v": b["v"] * m} for b in s.balls]          # 덫 표시는 그대로
+    if bless_mult() > 1:                          # 축복을 눈덩이에 확정 반영
+        blessed = []
+        for i, b in enumerate(s.balls):
+            nb = {**b, "v": b["v"] * bless_mult(i)}       # 덫 표시는 그대로
+            if rcount("blesspure"):               # 정화자의 축복: 덫·안개 제거
+                nb.pop("dtrap", None)
+                nb.pop("fog", None)
+            blessed.append(nb)
+        s.balls = blessed
         s.active = {i for i in s.active if s.abilities[i] != "bless"}
+        s.bless_dbl = None
     random.shuffle(s.balls)
+    for j, b in enumerate(s.balls):               # 얼음 표식·결합 표식: 섞은 뒤 정보 공개
+        if ((b.get("frost") and rcount("frostmark")) or (b.get("merged") and rcount("mergemark"))) \
+                and j not in s.detected:
+            s.detected.append(j)
+            b.pop("fog", None)
     s.phase = "pick"
     found = []
     for _ in range(rcount("magnifier")):          # 돋보기: 1개마다 50% 확률로 눈덩이 하나 공개
@@ -2600,9 +2743,8 @@ def draw_scene(fx=None, ball="snow"):
     zap: 상대가 능력 피해(점화·함정) / heal: 내가 회복"""
     me_cls = {"opp": "hit", "dodge": "hop", "heal": "heal", "hurt": "zap"}.get(fx, "")
     op_cls = {"me": "hit", "me2": "hit2", "reflect": "hit", "zap": "zap"}.get(fx, "")
-    frozen = (s.phase in ("show", "pick", "throw")
-              and any(s.abilities[i] == "freeze" for i in s.active))   # 빙결이 켜져 있는 동안
-    if frozen:
+    frozen_on = s.phase in ("show", "pick", "throw") and frozen()   # 빙결이 켜져 있는 동안
+    if frozen_on:
         op_cls += " frozen"
     # ball: 던지는 눈덩이 종류 (snow / ice / giant / giant_ice) → 크기·색
     b = ball or "snow"
@@ -2626,7 +2768,7 @@ def draw_scene(fx=None, ball="snow"):
     s.fx_icons = [p for p in s.get("fx_icons", []) if now - p[1] < POP_TIME]
     for icon, t0 in s.fx_icons:
         balls += f'<div class="pop" style="animation-delay: -{now - t0:.2f}s">{icon}</div>'
-    ice = '<span class="ice"></span>' if frozen else ""
+    ice = '<span class="ice"></span>' if frozen_on else ""
     # 사망 모션: 죽은 쪽 위에 해골이 떠서 커지며 사라짐 (화면이 다시 그려져도 이어서 재생)
     death = s.get("death")
     if death and now - death[1] < DEATH_TIME:
@@ -2887,6 +3029,13 @@ def compute_throw():
             plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - base
         if "roll" in act and rcount("rollatk"):   # 공격 구르기: 구르기 사용시 피해 +20%
             plus = int((base + plus) * (100 + ROLLATK_RATE) / 100 + 0.5) - base
+        if s.swap_from is not None:               # 교체된 눈덩이
+            if rcount("swapgreed"):               # 욕심 교체: 교체 전 눈덩이 피해의 절반
+                plus += s.balls[s.swap_from]["v"] // 2
+            if rcount("swapamp"):                 # 증폭 교체: +20%
+                plus = int((base + plus) * (100 + SWAPAMP_RATE) / 100 + 0.5) - base
+        if s.get("pizza_on"):                     # 피자 붕어빵: +50%
+            plus = int((base + plus) * (100 + PIZZA_RATE) / 100 + 0.5) - base
         first = False
         my_base.append(base)
         my_final.append(base + plus)
@@ -2910,13 +3059,19 @@ def compute_throw():
     c["total"] = sum(my_final)
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
     # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
-    raw = eff("precision") + (eff("focus") if "focus" in act else 0)
+    raw = eff("precision") + (eff("focus") if "focus" in act else 0) + s.get("perm_crit", 0)   # 집중 출혈
     raw = max(0, raw - TENSE_P * ccount("tense"))              # 저주 '긴장'
     c["tense"] = ccount("tense") > 0
     c["crit_p"] = min(raw, 100) / 100
+    if "focus" in act and rcount("focussure"):    # 확신의 사격: 반드시 치명타
+        c["crit_p"] = 1
     c["crit_mult"] = CRIT_MULT + max(raw - 100, 0) / 100
+    if "focus" in act and rcount("focusamp"):     # 증폭 사격: 치명타 피해 +200%
+        c["crit_mult"] += FOCUSAMP_CRIT
     # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
-    c["freeze_mult"] = (100 + eff("freeze")) / 100 if "freeze" in act else 1
+    c["freeze_mult"] = (100 + eff("freeze")) / 100 if frozen() else 1
+    if "focus" in act and rcount("focusweak"):    # 약점 분석 사격: 받는 피해 +20%
+        c["freeze_mult"] = round(c["freeze_mult"] * FOCUSWEAK_RATE, 2)
 
     ai_b = s.balls[s.ai_idx] if s.ai_idx is not None else None
     ai_attack = ai_b is not None
@@ -2926,6 +3081,8 @@ def compute_throw():
         if s.ambi_used and rcount("ambicurse") and s.ai_idx not in s.my_idxs:   # 저주 양손잡이
             av = int(av * (1 - AMBICURSE_RATE) + 0.5)
         sv = storm_val(av, opp=True)             # 눈보라 적용 (저주 '눈보라의 축복'이면 더 강함)
+        if s.get("freeze_weak"):                  # 저주의 빙결: 빙결이 끝난 뒤 다음 적 피해 -50%
+            sv = int(sv * (1 - FREEZECURSE_RATE) + 0.5)
         sv0 = sv
         if ccount("revenge"):                     # 복수심: 적이 이번 라운드에 받은 피해의 10%만큼 (1개마다)
             sv += int(s.get("opp_taken", 0) * REVENGE_RATE * ccount("revenge") + 0.5)
@@ -2937,6 +3094,8 @@ def compute_throw():
         c["pad_saved"] = sv0 - ai_final if padding else 0   # 패딩 착용으로 줄인 피해 (탄력 패딩)
         if padding:
             ai_text = str(ai_final)               # 패딩 착용 시 계산된 값으로 표시 (예: 9 → 5, 3 → 0)
+        elif sv < ai_b["v"]:
+            ai_text = str(sv)                     # 줄어든 피해는 계산된 값으로 (저주 양손잡이·저주의 빙결)
         elif sv != ai_b["v"]:
             ai_text = f"{ai_b['v']}+{sv - ai_b['v']}"   # 눈보라: 3 → 3+5 → 3+13
         else:
@@ -2979,8 +3138,11 @@ def resolve_throw(skip_me=False):
         p.sh["my"] += c["padding"]
         p.step(f"🥼 2겹 패딩! 나의 보호막 +{c['padding']:,}", pause=0.4)
 
+    exec_ready = [False]                                      # 확신의 죽음
+
     def my_part():
         """나의 눈덩이 (상대가 쓰러지면 True)"""
+        after = []
         if not c["my_final"]:
             return False
         if rcount("rocksplit"):               # 분열 짱돌: 던질 때 남은 개수 갱신
@@ -2994,20 +3156,26 @@ def resolve_throw(skip_me=False):
             return False
         total = c["total"]
         crit = random.random() < c["crit_p"]                 # 치명타: 2배 (+ 초과 확률만큼)
-        fz = c["freeze_mult"] > 1                            # 빙결 강화: 받는 피해 증가
+        fz = c["freeze_mult"] > 1                            # 빙결 강화·약점 분석 사격: 받는 피해 증가
+        fz_name = "약점 분석" if not (frozen() and eff("freeze")) else "빙결"
         # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
         m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
         if crit and "bloodlust" in c["act"]:                  # 살기의 축복: 치명타면 피해 더 증가
             m = round(m * (100 + eff("bloodlust")) / 100, 2)
+        if crit and rcount("lustcycle") and "bloodlust" in s.abilities:   # 살기의 순환: 쿨타임 -1
+            bi = s.abilities.index("bloodlust")
+            if s.cd[bi]:
+                s.cd[bi] -= 1
+                after.append("♻️ 살기의 순환! 살기의 축복 쿨타임 -1")
         if m != 1:
             total = int(total * m + 0.5)
         total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
         total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
         if cursed:
-            parts = ["저주"] + (["치명타"] if crit else []) + (["빙결"] if fz else [])
+            parts = ["저주"] + (["치명타"] if crit else []) + ([fz_name] if fz else [])
             msg = "나의 눈덩이! " + hit_tail(parts, m * cm, total)
         elif crit or fz:
-            label = "빙결 & 치명타!" if crit and fz else "빙결!" if fz else "치명타!"
+            label = f"{fz_name} & 치명타!" if crit and fz else f"{fz_name}!" if fz else "치명타!"
             msg = f"나의 눈덩이! {label} {m:g}배 피해! 총 피해 {total}"
         else:
             # 보정(+/-)이 있거나 2개를 던졌으면 합계를 "총 피해"로 알려줌
@@ -3019,9 +3187,18 @@ def resolve_throw(skip_me=False):
             p.step(msg, opp=-total, fx="me2", ball="|".join(my_ts[:2]))
         else:
             p.step(msg, opp=-total, fx="me", ball=my_ts[0])
+        for a_msg in after:
+            p.step(a_msg, pause=0.4)
         if p.dead("opp"):
             p.do("clear")
             return True
+        if "bloodlust" in c["act"]:
+            if rcount("lustvamp"):                         # 흡혈의 살기: 준 피해의 10% 회복
+                h, _ = curse_heal(int(total * LUSTVAMP_RATE), p.hp["my"])
+                if h:
+                    p.step(f"🧛 흡혈의 살기! 체력 {h:,} 회복", my=h, pause=0.4, fx="heal")
+            if rcount("lustexec"):
+                exec_ready[0] = True                       # 확신의 죽음: 턴 종료시 판정
         return False
 
     def opp_part():
@@ -3072,11 +3249,17 @@ def resolve_throw(skip_me=False):
                         return True
         return False
 
+    if c["ai_attack"] and s.get("freeze_weak"):
+        s.freeze_weak = False                                 # 저주의 빙결은 한 번만
     if c["ai_attack"] and random.random() < first_p:       # 선제 타격: 상대가 먼저 던짐
         p.step("⚔️ 선제 타격! 상대가 먼저 던져요", pause=0.6)
         if opp_part() or my_part():
             return p.steps
     elif my_part() or opp_part():
+        return p.steps
+    if exec_ready[0] and 0 < p.hp["opp"] <= opp_max_hp(s.level) * LUSTEXEC_LINE:   # 확신의 죽음: 처형
+        p.step("⚰️ 확신의 죽음! 상대를 처형했어요", opp=-(p.hp["opp"] + p.sh["opp"]), pause=0.8, fx="zap")
+        p.do("clear")
         return p.steps
     p.do("end")
     return p.steps
@@ -3392,7 +3575,8 @@ if s.phase == "show":
     bless_on = mult > 1
 
     def shown(b):
-        return {**b, "v": b["v"] * mult}
+        i = next((j for j, x in enumerate(s.balls) if x is b), None)
+        return {**b, "v": b["v"] * bless_mult(i)}
 
     HEAD_DEFAULT = "이번 라운드의 눈덩이"
     head_ph = st.empty()
@@ -3443,28 +3627,16 @@ if s.phase == "show":
                     # 눈덩이·얼음덩이 → 얼음덩이, 거대 눈덩이·거대 얼음덩이 → 거대 얼음덩이
                     b = s.balls[i]
                     t = "giant_ice" if b["t"] in ("giant", "giant_ice") else "ice"
-                    s.balls[i] = {**b, "v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t}
+                    s.balls[i] = {**b, "v": int(b["v"] * (100 + eff("frost")) / 100 + 0.5), "t": t, "frost": True}
                     use_ability(s.mode_idx)
+                    if rcount("refrost") and random.random() < REFROST_P:   # 재동결: 쿨타임 초기화
+                        s.cd[s.mode_idx] = 0
+                        s.head_msg = "🔂 재동결! 동결의 쿨타임이 초기화됐어요"
                     cancel_mode()
                 else:
                     s.sel.append(i)
                     if len(s.sel) == 2:
-                        a_, b_ = (s.balls[j] for j in s.sel)
-                        kinds = (a_["t"], b_["t"])
-                        # 두 눈덩이 피해의 합 x (1 + 증가율), 소수점은 반올림
-                        total_v = (a_["v"] + b_["v"]) * (100 + eff("merge")) / 100
-                        merged = {"v": int(total_v + 0.5),
-                                  "t": "giant_ice" if "giant_ice" in kinds
-                                  else "giant" if "giant" in kinds
-                                  else "ice" if "ice" in kinds else "snow"}
-                        if a_.get("dtrap") or b_.get("dtrap"):   # 덫 눈덩이를 합치면 덫도 따라감
-                            merged["dtrap"] = True
-                        if a_.get("fog") or b_.get("fog"):       # 안개도 따라감
-                            merged["fog"] = True
-                        first = min(s.sel)
-                        rest = [x for j, x in enumerate(s.balls) if j not in s.sel]
-                        rest.insert(first, merged)
-                        s.balls = rest + [draw_ball()]    # 새 눈덩이 하나 뽑기
+                        merge_balls(s.sel)
                         use_ability(s.mode_idx)
                         cancel_mode()
                 st.rerun()
@@ -3484,6 +3656,11 @@ if s.phase == "show":
         if clicked is not None:
             if s.abilities[clicked] == "bless":
                 toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
+                if clicked in s.active and rcount("blessneck"):   # 증폭 축복의 목걸이: 하나는 2배
+                    s.bless_dbl = random.randrange(len(s.balls))
+            elif s.abilities[clicked] == "merge" and rcount("mergeall") and len(s.balls) >= 3:
+                merge_balls(list(range(len(s.balls))))   # 초결합: 3개 모두 결합 + 새 눈덩이 2개
+                use_ability(clicked)
             elif clicked == s.mode_idx:
                 cancel_mode()
             else:
@@ -3553,6 +3730,9 @@ elif s.phase == "pick":
                 s.queue += p.steps
                 s.phase = "throw"
                 return
+        if rcount("frostheal") and any(s.balls[i].get("frost") for i in s.my_idxs) and p.hp["my"] < p.my_max:
+            h, cursed = curse_heal(FROSTHEAL_HP, p.hp["my"])   # 동결 치료
+            p.step(f"💚 동결 치료! 체력 {h} 회복", my=h, fx="heal")
         # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < p.my_max else 0
         if regen:
@@ -3621,7 +3801,7 @@ elif s.phase == "pick":
                 else:
                     if s.mode == "double":
                         s.sel.append(i)
-                        frozen_now = any(s.abilities[j] == "freeze" for j in s.active)
+                        frozen_now = frozen()
                         if rcount("gloves") and frozen_now:   # 얼음 여왕의 장갑: 모든 눈덩이를 고름
                             s.sel = list(range(n_balls))
                         if len(s.sel) < 2:
@@ -3640,8 +3820,7 @@ elif s.phase == "pick":
                             s.my_idxs[n_] = random.choice(other)
                             s.confused = True
                     rest = [j for j in range(n_balls) if j not in s.my_idxs]
-                    frozen = any(s.abilities[j] == "freeze" for j in s.active)
-                    s.ai_idx = random.choice(rest) if rest and not frozen else None   # 빙결: 상대는 안 고름
+                    s.ai_idx = random.choice(rest) if rest and not frozen() else None   # 빙결: 상대는 안 고름
                     # 저주 '환각': 50% 확률로 내 눈덩이와 상대 눈덩이의 피해 정보가 뒤바뀌어 보임
                     s.halluc_on = (ccount("halluc") > 0 and s.ai_idx is not None
                                    and random.random() < HALLUC_P)
@@ -3656,7 +3835,7 @@ elif s.phase == "pick":
         blocked = {i for i in pre
                    if (s.abilities[i] == "radar" and len(s.detected) == n_balls)
                    or (s.abilities[i] == "trap" and s.trap_idx is not None)
-                   or (s.abilities[i] == "trap" and any(s.abilities[j] == "freeze" for j in s.active))
+                   or (s.abilities[i] == "trap" and frozen())
                    or (s.abilities[i] == "ambi" and n_balls < 3)}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
@@ -3724,7 +3903,7 @@ elif s.phase == "throw":
         st.markdown("**능력**")
         # 교체: 내 눈덩이 1개 + 남은 눈덩이가 있을 때만
         r = rest_idx()
-        can_swap = len(s.my_idxs) == 1 and r is not None
+        can_swap = len(s.my_idxs) == 1 and (r is not None or (rcount("swapsteal") and s.ai_idx is not None))
         # 상대가 던질 눈덩이가 없으면 패딩 착용·구르기·반사 불가
         blocked = {i for i in post
                    if (s.abilities[i] in ("padding", "roll") and not ai_attack)
@@ -3761,19 +3940,42 @@ elif s.phase == "throw":
             elif s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
                 use_ability(clicked)
                 s.sac_n = s.get("sac_n", 0) + 1
+                hp_cost = SACRIFICE_HP // 2 if rcount("heartguard") else SACRIFICE_HP   # 심장 보호대: -50%
                 p = Plan()
                 if not p.dead("my"):
-                    p.step(f"🫀 피의 희생! 체력 {SACRIFICE_HP} 잃음 · 이번 눈덩이 피해 +{s.sac_n * eff('sacrifice')}%",
-                           my=-SACRIFICE_HP, pause=0.4, fx="hurt", speed=FAST_LOG)
+                    p.step(f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 +{s.sac_n * eff('sacrifice')}%",
+                           my=-hp_cost, pause=0.4, fx="hurt", speed=FAST_LOG)
                     if p.dead("my"):
                         p.do("lose")
+                    else:
+                        if rcount("sacbleed"):        # 집중 출혈: 치명타 확률 영구 +1%
+                            s.perm_crit = s.get("perm_crit", 0) + SACBLEED_CRIT
+                            p.step(f"💉 집중 출혈! 치명타 확률 영구 +{SACBLEED_CRIT}% (총 +{s.perm_crit}%)",
+                                   pause=0.3, speed=FAST_LOG)
+                        if rcount("sacamp"):          # 희생의 증폭: 5번마다 레벨 +1
+                            s.sac_total = s.get("sac_total", 0) + 1
+                            if s.sac_total % SACAMP_EVERY == 0:
+                                s.ab_lv["sacrifice"] = s.ab_lv.get("sacrifice", 1) + 1
+                                p.step(f"❤️‍🔥 희생의 증폭! 피의 희생 레벨 {s.ab_lv['sacrifice']}", pause=0.5)
                     s.queue += p.steps
             elif s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
                 use_ability(clicked)
                 p = Plan()
                 if not p.dead("my"):                  # 스킬의 무게로 쓰러졌으면 회복 없음
+                    if rcount("custard"):             # 슈크림 첨가: 최대 체력 +2
+                        s.my_max += CUSTARD_MAX
+                        p.my_max += CUSTARD_MAX
                     n, cursed = curse_heal(eff("fishbread"), p.hp["my"])   # 저주 '부담감'
-                    p.step(f"🐟 붕어빵! {'저주! ' if cursed else ''}체력 {n} 회복", my=n, fx="heal")
+                    over = max(0, p.hp["my"] + n - p.my_max)
+                    p.step(f"🐟 붕어빵! {'저주! ' if cursed else ''}체력 {n} 회복"
+                           + (f" · 🍮 최대 체력 +{CUSTARD_MAX}" if rcount("custard") else ""), my=n, fx="heal")
+                    if over and rcount("beanpaste"):  # 팥 첨가: 넘친 회복량은 보호막
+                        s.my_shield = s.get("my_shield", 0) + over
+                        p.sh["my"] += over
+                        p.step(f"🫘 팥 첨가! 나의 보호막 +{over:,}", pause=0.4)
+                    if rcount("pizzafish"):           # 피자 붕어빵: 이번 턴 피해 +50%
+                        s.pizza_on = True
+                        p.step(f"🍕 피자 붕어빵! 이번 눈덩이 피해 +{PIZZA_RATE}%", pause=0.4)
                     s.queue += p.steps
             else:
                 toggle_post(clicked)
