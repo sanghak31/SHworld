@@ -553,7 +553,7 @@ RELICS = {
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
     "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 2000, "stack": True,
                  "desc": "자갈돌 첨가의 피해량\n증가량이 100% 증가합니다"},
-    "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 65000, "stack": True,
+    "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 45000, "stack": True,
                  "desc": "파밍시 체력을 5 회복하고\n최대체력을 1 얻습니다"},
     "giantsword": {"name": "거인학살자의 검", "icon": "🗡️", "grade": "신화", "price": 120000, "stack": False,
                    "desc": "라운드 시작시\n적과 나의 체력 차이의\n40%만큼 피해를 줍니다"},
