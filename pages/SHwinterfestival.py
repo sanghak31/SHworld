@@ -458,11 +458,11 @@ GRADES = {   # 등급: (중요도, 테두리 색)
     "초월": (1, "#e53935"),   # 콜라보 유물: 필요한 사용 능력이 모두 있어야 중요도 1 (없으면 나오지 않음)
 }
 RELICS = {
-    "dumbbell": {"name": "덤벨", "icon": "🏋️‍♂️", "grade": "일반", "price": 4000, "stack": True,
+    "dumbbell": {"name": "덤벨", "icon": "🏋️‍♂️", "grade": "일반", "price": 3000, "stack": True,
                  "desc": "체력 훈련의 최대 체력\n증가량이 50% 증가합니다"},
-    "cloak":    {"name": "민첩 망토", "icon": "🧣", "grade": "일반", "price": 6000, "stack": True,
+    "cloak":    {"name": "민첩 망토", "icon": "🧣", "grade": "일반", "price": 3000, "stack": True,
                  "desc": "민첩 훈련의 회피 확률\n증가량이 50% 증가합니다"},
-    "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 5000, "stack": True,
+    "sprout":   {"name": "자연의 새싹", "icon": "🌿", "grade": "일반", "price": 3000, "stack": True,
                  "desc": "재생력의 체력\n회복량이 100% 증가합니다"},
     "gloves":   {"name": "얼음 여왕의 장갑", "icon": "🧤", "grade": "초월", "price": 150000, "stack": False,
                  "desc": "적을 빙결시키고\n양손잡이를 사용하면\n모든 눈덩이를 선택합니다"},
@@ -476,19 +476,33 @@ RELICS = {
                  "desc": "5라운드마다 무작위\n저주 하나를 정화합니다"},
     "greedpouch": {"name": "탐욕의 주머니", "icon": "💰", "grade": "희귀", "price": 5000, "stack": True,
                    "desc": "탐욕을 선택시 4000골드를 얻습니다"},
-    "target":   {"name": "과녁", "icon": "🎯", "grade": "일반", "price": 6000, "stack": True,
+    "target":   {"name": "과녁", "icon": "🎯", "grade": "일반", "price": 4000, "stack": True,
                  "desc": "정밀 훈련의 치명타 확률\n증가량이 50% 증가합니다"},
     "magnifier": {"name": "돋보기", "icon": "🔎", "grade": "영웅", "price": 15000, "stack": True, "max": 2,
                   "desc": "눈덩이를 섞을시 50% 확률로\n눈덩이 하나의 데미지\n정보를 공개합니다"},
-    "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 2000, "stack": True,
+    "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 1000, "stack": True,
                   "desc": "회피 성공시\n500골드를 얻습니다"},
     "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "신화", "price": 60000, "stack": True,
                  "desc": "파밍의 골드 획득량이\n500% 증폭됩니다"},
     "swiftpick": {"name": "신속 곡괭이", "icon": "⚒️", "grade": "영웅", "price": 20000, "stack": False,
                   "desc": "파밍의 쿨타임이\n1 감소합니다"},
+    "redcloak": {"name": "붉은 망토", "icon": "🟥", "grade": "일반", "price": 1000, "stack": True,
+                 "desc": "받은 피해만큼\n골드를 얻습니다"},
+    "shieldr": {"name": "방패", "icon": "🛡", "grade": "일반", "price": 2000, "stack": True,
+                 "desc": "라운드 시작시\n보호막을 20 얻습니다"},
+    "guardstone": {"name": "보호 스톤", "icon": "🔰", "grade": "일반", "price": 2000, "stack": True,
+                 "desc": "턴 시작시\n보호막을 4 얻습니다"},
+    "easecloak": {"name": "여유의 망토", "icon": "🥋", "grade": "희귀", "price": 7000, "stack": True,
+                 "desc": "회피 성공시\n체력을 10 회복합니다"},
+    "lifeext": {"name": "생명 추출기", "icon": "🧪", "grade": "영웅", "price": 14000, "stack": True,
+                 "desc": "적을 처치시\n최대 체력이 1 증가합니다"},
+    "lightcloak": {"name": "빛의 망토", "icon": "🌟", "grade": "전설", "price": 30000, "stack": True,
+                 "desc": "모든 회복량이\n20% 증가합니다"},
+    "topaz": {"name": "수명의 토파즈", "icon": "🟡", "grade": "신화", "price": 140000, "stack": False,
+                 "desc": "사망시 1회\n절반의 체력으로 부활합니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
                  "desc": "랜덤 훈련의\n등장 확률을 증가시킵니다"},
-    "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 4000, "stack": True,
+    "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 2000, "stack": True,
                  "desc": "자갈돌 첨가의 피해량\n증가량이 100% 증가합니다"},
     "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 60000, "stack": True,
                  "desc": "파밍시 체력을 5 회복하고\n최대체력을 1 얻습니다"},
@@ -687,6 +701,11 @@ PURIFIER_EVERY = 5              # 정화자의 장갑: 5라운드(레벨)마다 
 GREEDPOUCH_GOLD = 4000          # 탐욕의 주머니: 탐욕을 고를 때 골드 (1개마다)
 MAGNIFIER_P = 0.5               # 돋보기: 섞을 때 1개마다 50% 확률로 눈덩이 하나 정보 공개
 PERFCLOAK_GOLD = 500            # 퍼포먼스 망토: 회피 성공 시 골드 (1개마다)
+SHIELDR_N = 20                  # 방패: 라운드 시작시 보호막 (1개마다)
+GUARDSTONE_N = 4                # 보호 스톤: 턴 시작시 보호막 (1개마다)
+EASECLOAK_HP = 10               # 여유의 망토: 회피 성공시 회복 (1개마다)
+LIFEEXT_MAX = 1                 # 생명 추출기: 처치시 최대 체력 (1개마다)
+LIGHTCLOAK_RATE = 0.2           # 빛의 망토: 모든 회복량 +20% (1개마다)
 
 
 def rcount(k):
@@ -1165,14 +1184,24 @@ def hit_tail(label_parts, mult, total):
 
 
 def curse_heal(n, hp_now):
-    """부담감: 체력이 50% 이상이면 회복량 절반 → (회복량, 저주 적용 여부)"""
+    """부담감: 체력이 50% 이상이면 회복량 절반 → (회복량, 저주 적용 여부)
+    빛의 망토: 회복량 +20% (1개마다, 부담감보다 먼저)"""
+    if rcount("lightcloak"):
+        n = int(n * (1 + LIGHTCLOAK_RATE * rcount("lightcloak")) + 0.5)
     if ccount("burden") and hp_now >= s.my_max * BURDEN_LINE:
         return int(n * BURDEN_MULT + 0.5), True
     return n, False
 
 
 def turn_start_curses(p, first):
-    """턴 시작 저주: 새벽 안개(첫 턴)·돌발안개·헤더 저격·무한 활력·방어 무장(첫 턴)"""
+    """턴 시작 저주: 새벽 안개(첫 턴)·돌발안개·헤더 저격·무한 활력·방어 무장(첫 턴)
+    + 유물: 방패(첫 턴)·보호 스톤(매 턴) 보호막"""
+    my_sh = (SHIELDR_N * rcount("shieldr") if first else 0) + GUARDSTONE_N * rcount("guardstone")
+    if my_sh:
+        s.my_shield = s.get("my_shield", 0) + my_sh
+        p.sh["my"] += my_sh
+        names = (["🛡 방패"] if first and rcount("shieldr") else []) + (["🔰 보호 스톤"] if rcount("guardstone") else [])
+        p.step(f"{' · '.join(names)}! 나의 보호막 +{my_sh:,}", pause=0.4)
     if first and ccount("dawnfog"):                       # 새벽 안개: 첫 턴 모든 눈덩이 정보 숨김
         for b in s.balls:
             b["fog"] = True
@@ -1372,6 +1401,7 @@ def reset_game():
     s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (상점 사보타지로 늦어짐)
     s.split_left, s.split_val = 0, 0      # 분열 짱돌: 남은 눈덩이 수 / 추가 피해
     s.perm_crit, s.sac_total = 0, 0       # 집중 출혈: 영구 치명타 확률 / 희생의 증폭: 피의 희생 사용 수
+    s.topaz_used = False                  # 수명의 토파즈: 부활을 썼는지
     s.witch_next = False                  # 마녀의 장난: 다음 저주 선택지가 모두 미지의 저주
     s.offer_boost = False
     s.curse_offer = []
@@ -1509,6 +1539,8 @@ def clear_level():
     s.offer_boost = False                              # 이번 선택지를 골드로 강화했는지
     s.shop_msg = None
     msgs = []
+    if rcount("lifeext"):                              # 생명 추출기: 처치하면 최대 체력 증가
+        s.my_max += LIFEEXT_MAX * rcount("lifeext")
     lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
     if lost:
         msgs.append(f"😠 원한! 최대 체력 -{lost}")
@@ -2911,6 +2943,8 @@ class Plan:
         mx = 0
         if ch["my"] < 0:
             s.hp_lost_lv = True                   # 저주 '죄책감' 판정: 이번 레벨에 체력을 잃었음
+            if rcount("redcloak"):                # 붉은 망토: 받은 피해만큼 골드
+                s.gold = s.get("gold", 0) + with_greed(-ch["my"] * rcount("redcloak"))
         if ch["my"] < 0 and ccount("shock") and self.my_max > 0:   # 저주 '충격': 최대 체력 감소
             mx = -min(SHOCK_MAX * ccount("shock"), self.my_max)
             self.my_max += mx
@@ -2970,6 +3004,17 @@ def start_death(who):
     draw_scene()
 
 
+def revive_kind():
+    """부활할 수 있으면 종류를 돌려줌: 도박꾼의 심장(50%) 먼저, 실패하면 수명의 토파즈(1회)"""
+    if s.my_max <= 0 or s.get("revived_now"):
+        return None
+    if rcount("gheart") and random.random() < GHEART_P:
+        return "gheart"
+    if rcount("topaz") and not s.get("topaz_used"):
+        return "topaz"
+    return None
+
+
 def run_queue(head, default):
     """쌓아 둔 로그·체력 변화를 순서대로 처리 (버튼을 눌러 화면이 다시 그려져도 이어서 진행)"""
     animate()                                 # 끊겼던 변화가 있으면 마저 반영
@@ -2982,8 +3027,9 @@ def run_queue(head, default):
             elif st_["do"] == "clear":
                 start_death("op")                 # 사망 모션: 상대 위에 해골 (이미 시작했으면 그대로)
                 clear_level()
-            elif (rv := bool(rcount("gheart") and s.my_max > 0 and not s.get("revived_now")
-                             and random.random() < GHEART_P)) and ccount("reviveblock"):   # 저주 '부활 차단': 부활 실패
+            elif (rv := revive_kind()) and ccount("reviveblock"):   # 저주 '부활 차단': 부활 실패
+                if rv == "topaz":
+                    s.topaz_used = True           # 토파즈 부활도 써 버림
                 s.curses["reviveblock"] -= 1      # 한 번 막으면 사라짐
                 if not s.curses["reviveblock"]:
                     del s.curses["reviveblock"]
@@ -2992,7 +3038,11 @@ def run_queue(head, default):
                 start_death("me")
                 s.over_reason = "lose"
                 s.phase = "lose"
-            elif rv:                              # 도박꾼의 심장: 50% 확률로 절반 체력으로 부활
+            elif rv:                              # 도박꾼의 심장(50%) / 수명의 토파즈(1회): 절반 체력으로 부활
+                rmsg = ("💗 도박꾼의 심장! 절반의 체력으로 부활했어요" if rv == "gheart"
+                        else "🟡 수명의 토파즈! 절반의 체력으로 부활했어요")
+                if rv == "topaz":
+                    s.topaz_used = True
                 s.queue = [x for x in s.queue if "do" not in x or x["do"] != "lose"]
                 s.my_delta = 0
                 s.my_hp = max(1, s.my_max // 2)
@@ -3000,8 +3050,8 @@ def run_queue(head, default):
                 s.revived_now = True
                 draw_hp()
                 draw_scene("heal")
-                head.subheader("💗 도박꾼의 심장! 절반의 체력으로 부활했어요")
-                s.head_msg = "💗 도박꾼의 심장! 절반의 체력으로 부활했어요"
+                head.subheader(rmsg)
+                s.head_msg = rmsg
                 time.sleep(1.2)
                 s.revived_now = False
                 if s.phase == "throw" and s.throw_pending:   # 던지는 도중 쓰러졌으면 그 턴은 끝
@@ -3277,6 +3327,9 @@ def resolve_throw(skip_me=False):
         elif c["ai_attack"]:
             if random.random() < c["dodge_p"]:
                 p.step("🌀 상대방의 눈덩이 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
+                if rcount("easecloak") and p.hp["my"] < p.my_max:   # 여유의 망토: 회피하면 회복
+                    h, _ = curse_heal(EASECLOAK_HP * rcount("easecloak"), p.hp["my"])
+                    p.step(f"🥋 여유의 망토! 체력 {h} 회복", my=h, pause=0.4, fx="heal")
                 if "roll" in c["act"] and rcount("rollchain"):   # 연속 구르기: 쿨타임 -2
                     ri = s.abilities.index("roll")
                     if s.cd[ri]:
