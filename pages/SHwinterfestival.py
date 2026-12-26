@@ -391,14 +391,15 @@ def opp_max_hp(level):
     return base_opp_hp(level) * (1 + 2 * ccount("bulk"))   # 저주 '거대화': 1개마다 +200%
 
 
-HP_STEP_PLUS = 5         # 듀얼 모드 11라운드부터 매 레벨 체력 증가량 = 기존 n + (n+5) = 2n+5
+HP_STEP_PLUS = 5         # 듀얼 모드 체력 증가량: 10라운드마다 n의 배수 +1, 더하는 값 +5 (2n+5 → 3n+10 → 4n+15 ...)
 
 
 def base_opp_hp(level):
     if level <= len(OPP_HP):
         return OPP_HP[level - 1]
-    # 11라운드부터: 레벨 n → n+1에서 기존 n에 n+5를 더해 2n+5만큼 증가 (듀얼 모드)
-    hp = OPP_HP[-1] + sum(2 * n + HP_STEP_PLUS for n in range(len(OPP_HP), level))
+    # 11라운드부터 레벨 n → n+1 증가량 (듀얼 모드, 10라운드마다 한 단계씩 커짐)
+    # 11~20: 2n+5 / 21~30: 3n+10 / 31~40: 4n+15 / ... → t = n // 10 일 때 (t+1)n + 5t
+    hp = OPP_HP[-1] + sum((n // 10 + 1) * n + HP_STEP_PLUS * (n // 10) for n in range(len(OPP_HP), level))
     return int(hp * hp_mult(level) * tier_growth(level) + 0.5)
 
 
