@@ -2345,9 +2345,29 @@ def account_save_box(in_game):
         st.caption("내 저장 기록이 없어요.")
     if in_game:                               # 게임 중에는 자동 저장만 (직접 저장·불러오기 없음)
         st.caption("게임 중에는 능력을 고를 때마다 자동으로 저장돼요. 불러오기는 처음 화면에서 할 수 있어요.")
+
+
+def acct_info():
+    """로그인한 사람의 저장 기록 정보 (레벨, 모드, 날짜) — 시트는 저장·불러오기·로그인 때만 다시 읽음"""
+    code = acct_code()
+    if not code:
+        return None
+    if s.get("acct_info_key") != code:
+        try:
+            s.acct_info = save_peek(code)
+        except Exception:
+            s.acct_info = None
+        s.acct_info_key = code
+    return s.acct_info
+
+
+def load_button():
+    """처음 화면: 저장 기록이 있으면 게임 시작 아래에 이어하기 버튼"""
+    info = acct_info()
+    if not info:
         return
-    if st.button("📂 이어하기 (내 저장 불러오기)", key="sv_acct_load", use_container_width=True,
-                 type="primary", disabled=not info):
+    code = acct_code()
+    if st.button(f"📂 이어하기 : 레벨 {info[0]} · {info[1]}", key="bigbtn_continue", use_container_width=True):
         try:
             blob = save_get(code)
         except Exception as e:
@@ -2729,6 +2749,7 @@ def title_screen():
         s.screen = "game"
         st.rerun()
     # 모드 전환: 듀얼(저주·골드·상점·유물) ↔ 클래식(골드가 생기기 전 버전)
+    load_button()                             # 저장 기록이 있으면 이어하기
     if st.button("🔁 듀얼 모드로 전환" if classic else "🔁 클래식 모드로 전환", key="bigbtn_mode",
                  use_container_width=True):
         s.menu_classic = not classic
