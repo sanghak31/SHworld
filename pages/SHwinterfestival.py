@@ -1,5 +1,8 @@
+import base64
+from html import escape as html_escape
 import json
 import os
+import zlib
 import random
 import threading
 import time
@@ -1950,7 +1953,9 @@ def _sheet(conf):
         import gspread                    # 구글 시트를 쓸 때만 필요
         gc = gspread.service_account_from_dict(
             conf[0], scopes=["https://www.googleapis.com/auth/spreadsheets"])
-        ws = gc.open_by_key(conf[1]).sheet1
+        book = gc.open_by_key(conf[1])
+        box["book"] = book                # 저장 기록 워크시트(saves)도 같은 파일에 만듦
+        ws = book.sheet1
         head = ws.row_values(1)
         if not head:                      # 빈 시트면 머리글 줄부터
             ws.append_row(BOARD_HEADER)
@@ -2026,6 +2031,225 @@ def clean_name(name):
     if name[:1] in ("=", "+", "-", "@"):
         name = "'" + name[:NAME_MAX - 1]
     return name
+
+
+# ---------------------------------------------------------------- 저장 / 불러오기
+# 저장 기록은 리더보드와 같은 구글 시트의 'saves' 탭(없으면 자동으로 만듦)에, 시트가 없으면 saves.json 파일에 보관
+SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saves.json")
+SAVE_SHEET = "saves"
+SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
+CODE_MAX = 20
+# 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
+SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
+                    "use_", "side_", "FormSubmitter", "sv_", "$$")
+SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "confirm_quit", "my_delta", "opp_delta",
+             "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
+
+
+def _enc(v):
+    """세트·튜플을 JSON으로 저장할 수 있게"""
+    if isinstance(v, set):
+        return {"__set__": [_enc(x) for x in v]}
+    if isinstance(v, tuple):
+        return [_enc(x) for x in v]
+    if isinstance(v, list):
+        return [_enc(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _enc(x) for k, x in v.items()}
+    return v
+
+
+def _dec(v):
+    if isinstance(v, dict):
+        if set(v) == {"__set__"}:
+            return {_dec(x) for x in v["__set__"]}
+        return {k: _dec(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_dec(x) for x in v]
+    return v
+
+
+def snapshot():
+    """지금 게임 상태를 문자열로 (압축 + base64)"""
+    data = {}
+    for k in list(s.keys()):
+        if k in SAVE_SKIP or k.startswith(SAVE_SKIP_PREFIX) or (k.startswith("ab_") and k != "ab_lv"):
+            continue                          # ab_xxx 는 능력 선택 버튼 (ab_lv 는 능력 레벨이라 저장)
+        try:
+            v = _enc(s[k])
+            json.dumps(v)
+        except Exception:                     # JSON으로 못 바꾸는 값(화면 요소 등)은 건너뜀
+            continue
+        data[k] = v
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+
+
+def restore(blob):
+    """저장된 문자열로 게임 상태를 되돌림"""
+    data = json.loads(zlib.decompress(base64.b64decode(blob)).decode("utf-8"))
+    for k, v in data.items():
+        s[k] = _dec(v)
+    s.queue, s.my_delta, s.opp_delta, s.head_msg, s.confirm_quit = [], 0, 0, None, False
+    cd = list(s.get("cd", []))[:len(s.get("abilities", []))]
+    s.cd = cd + [0] * (len(s.get("abilities", [])) - len(cd))   # 능력 수와 쿨타임 칸 수 맞추기
+    s.screen = "game"                     # phase 'start_pending'(능력 선택 직후 자동 저장)은 게임 화면에서 다음 레벨 시작
+
+
+def _save_ws(conf):
+    """구글 시트의 저장 탭 (없으면 만들기)"""
+    box = _store()
+    if box.get("save_ws") is None:
+        _sheet(conf)
+        book = box["book"]
+        try:
+            ws = book.worksheet(SAVE_SHEET)
+        except Exception:
+            ws = book.add_worksheet(title=SAVE_SHEET, rows=200, cols=3)
+            ws.append_row(SAVE_HEADER)
+        box["save_ws"] = ws
+    return box["save_ws"]
+
+
+def _file_saves():
+    try:
+        with open(SAVE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_exists(code):
+    conf = _sheet_conf()
+    if conf is not None:
+        return code in _save_ws(conf).col_values(1)[1:]
+    return code in _file_saves()
+
+
+def save_put(code, blob):
+    """코드로 저장 (이미 있으면 덮어씀)"""
+    conf = _sheet_conf()
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    if conf is not None:
+        ws = _save_ws(conf)
+        codes = ws.col_values(1)
+        if code in codes[1:]:
+            r = codes.index(code) + 1
+            ws.update(range_name=f"A{r}:C{r}", values=[[code, blob, now]])
+        else:
+            ws.append_row([code, blob, now], value_input_option="RAW")
+        return
+    data = _file_saves()
+    data[code] = {"data": blob, "date": now}
+    with open(SAVE_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
+def save_take(code):
+    """코드의 저장 기록을 꺼내고 지움. 없으면 None"""
+    conf = _sheet_conf()
+    if conf is not None:
+        ws = _save_ws(conf)
+        codes = ws.col_values(1)
+        if code not in codes[1:]:
+            return None
+        r = codes.index(code) + 1
+        blob = ws.cell(r, 2).value
+        ws.delete_rows(r)
+        return blob
+    data = _file_saves()
+    if code not in data:
+        return None
+    blob = data.pop(code)["data"]
+    with open(SAVE_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return blob
+
+
+def clean_code(code):
+    return (code or "").strip()[:CODE_MAX]
+
+
+def do_save(code):
+    """저장 코드로 지금 게임을 저장. (성공 여부, 안내 문구)"""
+    code = clean_code(code)
+    if not code:
+        return False, "저장 코드를 입력해 주세요."
+    try:
+        if code != s.get("save_code") and save_exists(code):
+            return False, "이미 사용 중인 저장 코드예요. 다른 코드를 입력해 주세요."
+        save_put(code, snapshot())
+    except Exception as e:
+        return False, f"저장하지 못했어요: {e}"
+    s.save_code = code
+    return True, f"💾 '{code}'(으)로 저장했어요."
+
+
+def autosave_and_next():
+    """능력 선택 완료: 저장 코드가 있으면 자동 저장한 뒤 다음 레벨 시작"""
+    if s.get("save_code"):
+        keep = s.phase
+        s.phase = "start_pending"             # 불러오면 다음 레벨부터 시작
+        s.cd = [0] * len(s.abilities)         # 새로 얻은 능력까지 쿨타임 칸 맞추기 (다음 레벨에서 어차피 0)
+        try:
+            save_put(s.save_code, snapshot())
+            s.save_msg = f"💾 자동 저장했어요 ('{s.save_code}')"
+        except Exception as e:
+            s.save_msg = f"⚠️ 자동 저장하지 못했어요: {e}"
+        s.phase = keep
+    start_level(s.level + 1)
+
+
+def save_sidebar(in_game):
+    """사이드 탭: 저장(게임 중) / 불러오기"""
+    st.divider()
+    st.subheader("💾 저장 / 불러오기")
+    if s.get("save_code"):
+        st.caption(f"저장 코드: **{s.save_code}** · 능력을 고를 때마다 자동 저장돼요")
+    c1, c2 = st.columns(2)
+    if in_game and c1.button("저장", key="sv_save_btn", use_container_width=True,
+                             disabled=s.get("phase") == "lose"):
+        s.sv_mode = "save"
+        st.rerun()
+    if (c2 if in_game else c1).button("불러오기", key="sv_load_btn", use_container_width=True):
+        s.sv_mode = "load"
+        st.rerun()
+    mode = s.get("sv_mode")
+    if mode in ("save", "load"):
+        with st.form("sv_form"):
+            code = st.text_input("저장 코드" if mode == "save" else "불러올 기록의 저장 코드",
+                                 max_chars=CODE_MAX, value=s.get("save_code") or "" if mode == "save" else "",
+                                 placeholder="아무 글자나 (다른 사람과 겹치지만 않으면 돼요)")
+            f1, f2 = st.columns(2)
+            ok = f1.form_submit_button("저장" if mode == "save" else "불러오기", type="primary",
+                                       use_container_width=True)
+            no = f2.form_submit_button("취소", use_container_width=True)
+        if no:
+            s.sv_mode = None
+            st.rerun()
+        if ok and mode == "save":
+            good, msg = do_save(code)
+            s.save_msg = msg
+            if good:
+                s.sv_mode = None
+            st.rerun()
+        if ok and mode == "load":
+            code = clean_code(code)
+            try:
+                blob = save_take(code) if code else None
+            except Exception as e:
+                blob, s.save_msg = None, f"불러오지 못했어요: {e}"
+            else:
+                if blob is None:
+                    s.save_msg = "그 저장 코드의 기록이 없어요."
+            if blob:
+                restore(blob)
+                s.save_code = code            # 불러온 코드로 계속 자동 저장
+                s.sv_mode = None
+                s.save_msg = f"📂 '{code}' 기록을 불러왔어요. (불러온 기록은 저장소에서 지웠어요)"
+            st.rerun()
+    if s.get("save_msg"):
+        st.info(s.save_msg)
 
 
 def board_error(e):
@@ -2200,6 +2424,10 @@ GOLD_CSS = """
     border: 1px solid rgba(0, 150, 136, 0.40); backdrop-filter: blur(4px); }
 .shop-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #2e6b66; }
 .shop-side div { font-size: 0.9rem; font-weight: 700; color: #4f9a93; line-height: 1.6; white-space: nowrap; }
+.save-side { padding: 0.8rem 0.9rem; border-radius: 14px; background: rgba(96, 125, 139, 0.08);
+    border: 1px solid rgba(96, 125, 139, 0.40); backdrop-filter: blur(4px); }
+.save-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #455a64; }
+.save-side div { font-size: 0.9rem; font-weight: 700; color: #607d8b; line-height: 1.6; word-break: break-all; }
 .curse-side h4 { margin: 0 0 0.35rem; padding: 0; font-size: 1.05rem; color: #6a4a8a; }
 .curse-side div { font-size: 0.9rem; font-weight: 700; color: #8a68b0; line-height: 1.6; white-space: nowrap; }
 .gold-side h4 { margin: 0 0 0.3rem; padding: 0; font-size: 1.05rem; }
@@ -2213,8 +2441,12 @@ GOLD_CSS = """
 
 
 def gold_panel():
-    """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드"""
-    if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음
+    """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드 (+ 저주·상점·저장 칸)"""
+    code = s.get("save_code")
+    save_html = (f'<div class="save-side"><h4>💾 저장</h4>'
+                 f'<div>{"저장 코드 : " + html_escape(code) if code else "저장 코드 없음"}</div></div>')
+    if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음 (저장 칸만)
+        st.markdown(GOLD_CSS + f'<div class="left-col">{save_html}</div>', unsafe_allow_html=True)
         return
     curse_html, curse_inline = "", ""
     if s.endless:                             # 무한모드: 골드 아래 저주 칸 (가진 저주 수, 다음 저주까지)
@@ -2230,7 +2462,7 @@ def gold_panel():
                        f'<div>상점 등장까지 {shop_left}라운드 남음</div></div>')
         curse_inline += f" · 🛒 상점 등장까지 {shop_left}라운드 남음"
     st.markdown(GOLD_CSS + f'<div class="left-col"><div class="gold-side"><h4>💰 나의 골드</h4>'
-                f'<div class="amt">{s.gold:,}</div></div>{curse_html}</div>'
+                f'<div class="amt">{s.gold:,}</div></div>{curse_html}{save_html}</div>'
                 f'<div class="gold-inline">💰 나의 골드: {s.gold:,}{curse_inline}</div>',
                 unsafe_allow_html=True)
 
@@ -2499,6 +2731,7 @@ if s.screen in ("title", "dex", "board"):
                      disabled=s.screen == "board"):
             s.screen = "board"
             st.rerun()
+        save_sidebar(in_game=False)
     if s.screen == "title":
         title_screen()
     elif s.screen == "dex":
@@ -2537,6 +2770,7 @@ with st.sidebar:
             if q2.button("계속", key="quit_no", use_container_width=True):
                 s.confirm_quit = False
                 st.rerun()
+    save_sidebar(in_game=True)
     st.header("내 능력")
     st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
     if not s.abilities:
@@ -2552,7 +2786,7 @@ with st.sidebar:
         if a["kind"] != "passive":
             line += ("  \n쿨타임 X · 클릭으로 사용 가능" if cd_of(k) < 0 else
                      f"  \n쿨타임 {cd_of(k)}라운드" + (
-                         f" · 남은 {s.cd[idx]}라운드" if s.cd[idx] else " · 클릭으로 사용 가능"))
+                         f" · 남은 {s.cd[idx]}라운드" if idx < len(s.cd) and s.cd[idx] else " · 클릭으로 사용 가능"))
         st.markdown(line)
     if s.get("relics"):
         st.header("내 유물")
@@ -3559,6 +3793,9 @@ def resolve_throw(skip_me=False):
     return p.steps
 
 
+if s.phase == "start_pending":            # 능력 선택 직후 자동 저장된 기록을 불러옴: 다음 레벨 시작
+    start_level(s.level + 1)
+    st.rerun()                            # 위쪽 레벨 표시도 새 레벨로
 draw_hp()
 draw_scene()                              # 게임을 시작한 뒤에는 능력 선택·무한모드·패배 화면에서도 계속
 st.divider()
@@ -3700,7 +3937,7 @@ if s.phase == "purify":
             if c.button("제거", key=f"pu_{k}", use_container_width=True):
                 extra = remove_curse(k)
                 s.gain_msg = f"🕊️ 정화! {cu['icon']} {cu['name']} 저주를 없앴어요{extra}"
-                start_level(s.level + 1)
+                autosave_and_next()
                 st.rerun()
     if not owned:                              # 혹시 저주가 없으면 그냥 다음 레벨
         start_level(s.level + 1)
@@ -3757,7 +3994,7 @@ if s.phase == "clear":
                 s.gold += g
                 s.gain_msg = f"💰 탐욕의 주머니! +{g:,}골드"
             s.offer_boost = False
-            start_level(s.level + 1)
+            autosave_and_next()                # 저장 코드가 있으면 자동 저장
             st.rerun()
     if s.endless and not is_classic():        # 무한모드(듀얼): 골드로 리롤·강화
         st.write("")
