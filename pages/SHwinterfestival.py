@@ -2044,7 +2044,6 @@ def clean_name(name):
 SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saves.json")
 SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
-CODE_MAX = 20
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
@@ -2147,11 +2146,10 @@ def save_put(code, blob):
     if conf is not None:
         ws = _save_ws(conf)
         codes = ws.col_values(1)
-        if code in codes[1:]:
-            r = codes.index(code) + 1
-            ws.update(range_name=f"A{r}:C{r}", values=[[code, blob, now]])
-        else:
-            ws.append_row([code, blob, now], value_input_option="RAW")
+        rows = [i + 1 for i, c in enumerate(codes) if i and c == code]
+        for r in reversed(rows):              # 그전 기록은 지우고 (가장 최근 기록만 유지)
+            ws.delete_rows(r)
+        ws.append_row([code, blob, now], value_input_option="RAW")
         return
     data = _file_saves()
     data[code] = {"data": blob, "date": now}
@@ -2159,30 +2157,17 @@ def save_put(code, blob):
         json.dump(data, f, ensure_ascii=False)
 
 
-def save_take(code):
-    """코드의 저장 기록을 꺼내고 지움. 없으면 None"""
-    s.acct_info_key = None
+def save_get(code):
+    """코드의 저장 기록을 꺼냄 (지우지 않음). 없으면 None"""
     conf = _sheet_conf()
     if conf is not None:
         ws = _save_ws(conf)
         codes = ws.col_values(1)
         if code not in codes[1:]:
             return None
-        r = codes.index(code) + 1
-        blob = ws.cell(r, 2).value
-        ws.delete_rows(r)
-        return blob
-    data = _file_saves()
-    if code not in data:
-        return None
-    blob = data.pop(code)["data"]
-    with open(SAVE_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    return blob
-
-
-def clean_code(code):
-    return (code or "").strip()[:CODE_MAX]
+        return ws.cell(codes.index(code) + 1, 2).value
+    rec = _file_saves().get(code)
+    return rec["data"] if rec else None
 
 
 def save_peek(code):
@@ -2293,7 +2278,7 @@ def account_sidebar():
     st.subheader("👤 계정")
     if s.get("user"):
         st.markdown(f"**{html_escape(s.user)}** 님 로그인 중")
-        st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요")
+        st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요 (가장 최근 기록 하나만 남아요)")
         if st.button("로그아웃", key="sv_logout", use_container_width=True):
             s.user = None
             s.acct_msg = "로그아웃했어요."
@@ -2356,35 +2341,18 @@ def account_save_box(in_game):
     if (c2 if in_game else c1).button("내 저장 불러오기", key="sv_acct_load", use_container_width=True,
                                       disabled=not info):
         try:
-            blob = save_take(code)
+            blob = save_get(code)
         except Exception as e:
             blob, s.save_msg = None, f"불러오지 못했어요: {e}"
         if blob:
             restore(blob)
-            s.save_msg = "📂 내 저장 기록을 불러왔어요. (불러온 기록은 저장소에서 지웠어요)"
+            s.save_msg = "📂 내 저장 기록을 불러왔어요."
         st.rerun()
 
 
-def do_save(code):
-    """저장 코드로 지금 게임을 저장. (성공 여부, 안내 문구)"""
-    code = clean_code(code)
-    if not code:
-        return False, "저장 코드를 입력해 주세요."
-    if code.startswith("@"):
-        return False, "저장 코드는 @로 시작할 수 없어요. (계정 저장용이에요)"
-    try:
-        if code != s.get("save_code") and save_exists(code):
-            return False, "이미 사용 중인 저장 코드예요. 다른 코드를 입력해 주세요."
-        save_put(code, snapshot())
-    except Exception as e:
-        return False, f"저장하지 못했어요: {e}"
-    s.save_code = code
-    return True, f"💾 '{code}'(으)로 저장했어요."
-
-
 def autosave_and_next():
-    """능력 선택 완료: 로그인했거나 저장 코드가 있으면 자동 저장한 뒤 다음 레벨 시작"""
-    codes = [c for c in (acct_code(), s.get("save_code")) if c]
+    """능력 선택 완료: 로그인했으면 내 계정에 자동 저장한 뒤 다음 레벨 시작"""
+    codes = [c for c in (acct_code(),) if c]
     if codes:
         keep = s.phase
         s.phase = "start_pending"             # 불러오면 다음 레벨부터 시작
@@ -2393,8 +2361,7 @@ def autosave_and_next():
             blob = snapshot()
             for c in codes:
                 save_put(c, blob)
-            s.save_msg = "💾 자동 저장했어요 (" + ", ".join("내 계정" if c.startswith("@") else f"'{c}'"
-                                                         for c in codes) + ")"
+            s.save_msg = "💾 내 계정에 자동 저장했어요"
         except Exception as e:
             s.save_msg = f"⚠️ 자동 저장하지 못했어요: {e}"
         s.phase = keep
@@ -2402,57 +2369,14 @@ def autosave_and_next():
 
 
 def save_sidebar(in_game):
-    """사이드 탭: 계정 → 저장(게임 중) / 불러오기"""
+    """사이드 탭: 계정 → 저장 / 불러오기 (로그인한 사람만)"""
     account_sidebar()
     st.divider()
     st.subheader("💾 저장 / 불러오기")
     if s.get("user"):
         account_save_box(in_game)
-        st.caption("저장 코드로도 따로 저장할 수 있어요")
-    if s.get("save_code"):
-        st.caption(f"저장 코드: **{s.save_code}** · 능력을 고를 때마다 자동 저장돼요")
-    c1, c2 = st.columns(2)
-    if in_game and c1.button("저장", key="sv_save_btn", use_container_width=True,
-                             disabled=s.get("phase") == "lose"):
-        s.sv_mode = "save"
-        st.rerun()
-    if (c2 if in_game else c1).button("불러오기", key="sv_load_btn", use_container_width=True):
-        s.sv_mode = "load"
-        st.rerun()
-    mode = s.get("sv_mode")
-    if mode in ("save", "load"):
-        with st.form("sv_form"):
-            code = st.text_input("저장 코드" if mode == "save" else "불러올 기록의 저장 코드",
-                                 max_chars=CODE_MAX, value=s.get("save_code") or "" if mode == "save" else "",
-                                 placeholder="아무 글자나 (다른 사람과 겹치지만 않으면 돼요)")
-            f1, f2 = st.columns(2)
-            ok = f1.form_submit_button("저장" if mode == "save" else "불러오기", type="primary",
-                                       use_container_width=True)
-            no = f2.form_submit_button("취소", use_container_width=True)
-        if no:
-            s.sv_mode = None
-            st.rerun()
-        if ok and mode == "save":
-            good, msg = do_save(code)
-            s.save_msg = msg
-            if good:
-                s.sv_mode = None
-            st.rerun()
-        if ok and mode == "load":
-            code = clean_code(code)
-            try:
-                blob = save_take(code) if code else None
-            except Exception as e:
-                blob, s.save_msg = None, f"불러오지 못했어요: {e}"
-            else:
-                if blob is None:
-                    s.save_msg = "그 저장 코드의 기록이 없어요."
-            if blob:
-                restore(blob)
-                s.save_code = code            # 불러온 코드로 계속 자동 저장
-                s.sv_mode = None
-                s.save_msg = f"📂 '{code}' 기록을 불러왔어요. (불러온 기록은 저장소에서 지웠어요)"
-            st.rerun()
+    else:
+        st.caption("로그인하면 게임이 자동으로 저장되고, 저장한 게임을 불러올 수 있어요.")
     if s.get("save_msg"):
         st.info(s.save_msg)
 
@@ -2696,11 +2620,9 @@ GOLD_CSS = """
 
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드 (+ 저주·상점·저장 칸)"""
-    code = s.get("save_code")
-    lines = ([f'👤 {html_escape(s.user)} (자동 저장)'] if s.get("user") else []) \
-        + ([f'저장 코드 : {html_escape(code)}'] if code else [])
     save_html = (f'<div class="save-side"><h4>💾 저장</h4>'
-                 + "".join(f"<div>{x}</div>" for x in (lines or ["저장 코드 없음"])) + '</div>')
+                 f'<div>{"👤 " + html_escape(s.user) + " (자동 저장)" if s.get("user") else "로그인하면 자동 저장"}'
+                 f'</div></div>')
     if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음 (저장 칸만)
         st.markdown(GOLD_CSS + f'<div class="left-col">{save_html}</div>', unsafe_allow_html=True)
         return
