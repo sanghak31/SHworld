@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import hmac
 from html import escape as html_escape
 import json
 import os
@@ -1478,6 +1480,7 @@ def reset_game():
     s.balloons_done = False               # 이번 판에서 최고기록 풍선을 이미 띄웠는지
     s.over_reason = "lose"                # 게임이 끝난 이유: lose(쓰러짐) / quit(포기)
     s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
+    s.auto_rec_tried, s.auto_rec_msg = False, None   # 로그인한 사람의 자동 등록
     s.my_record = None                    # 방금 등록한 기록
     s.confirm_quit = False
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
@@ -1895,7 +1898,7 @@ if any(b["t"] == "cookie" for b in s.balls):
 #      (requirements.txt 에 gspread 추가 필요). 앱을 다시 배포해도 기록이 유지됨
 #   2) 그 외: 앱 폴더의 leaderboard.json 파일 (설정 없이 바로 동작, 대신 서버가 재시작·재배포되면 지워질 수 있음)
 BOARD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leaderboard.json")
-BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜", "모드"]
+BOARD_HEADER = ["닉네임", "클리어 레벨", "무한모드", "날짜", "모드", "계정"]   # 계정: 로그인해서 자동 등록한 기록
 NAME_MAX = 20
 KST = timezone(timedelta(hours=9))
 
@@ -1959,8 +1962,11 @@ def _sheet(conf):
         head = ws.row_values(1)
         if not head:                      # 빈 시트면 머리글 줄부터
             ws.append_row(BOARD_HEADER)
-        elif "모드" not in head:          # 예전 시트: '모드' 칸 머리글 추가
-            ws.update_cell(1, len(head) + 1, "모드")
+        else:                             # 예전 시트: 없는 칸('모드', '계정') 머리글 추가
+            for h in BOARD_HEADER:
+                if h not in head:
+                    head.append(h)
+                    ws.update_cell(1, len(head), h)
         box["ws"] = ws
     return box["ws"]
 
@@ -1980,7 +1986,7 @@ def _fetch_rows(conf):
         try:
             out.append({"닉네임": str(r["닉네임"]), "클리어 레벨": int(r["클리어 레벨"]),
                         "무한모드": str(r.get("무한모드", "")), "날짜": str(r.get("날짜", "")),
-                        "모드": str(r.get("모드", ""))})
+                        "모드": str(r.get("모드", "")), "계정": str(r.get("계정", ""))})
         except (KeyError, ValueError, TypeError):
             continue                      # 형식이 틀린 줄은 건너뜀
     return out
@@ -2042,7 +2048,8 @@ CODE_MAX = 20
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
-SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "confirm_quit", "my_delta", "opp_delta",
+SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
+             "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
 
@@ -2096,19 +2103,25 @@ def restore(blob):
     s.screen = "game"                     # phase 'start_pending'(능력 선택 직후 자동 저장)은 게임 화면에서 다음 레벨 시작
 
 
-def _save_ws(conf):
-    """구글 시트의 저장 탭 (없으면 만들기)"""
+def _tab(conf, name, header):
+    """구글 시트의 탭 하나 (없으면 만들기)"""
     box = _store()
-    if box.get("save_ws") is None:
+    key = f"tab_{name}"
+    if box.get(key) is None:
         _sheet(conf)
         book = box["book"]
         try:
-            ws = book.worksheet(SAVE_SHEET)
+            ws = book.worksheet(name)
         except Exception:
-            ws = book.add_worksheet(title=SAVE_SHEET, rows=200, cols=3)
-            ws.append_row(SAVE_HEADER)
-        box["save_ws"] = ws
-    return box["save_ws"]
+            ws = book.add_worksheet(title=name, rows=200, cols=len(header))
+            ws.append_row(header)
+        box[key] = ws
+    return box[key]
+
+
+def _save_ws(conf):
+    """구글 시트의 저장 탭"""
+    return _tab(conf, SAVE_SHEET, SAVE_HEADER)
 
 
 def _file_saves():
@@ -2128,6 +2141,7 @@ def save_exists(code):
 
 def save_put(code, blob):
     """코드로 저장 (이미 있으면 덮어씀)"""
+    s.acct_info_key = None                    # 내 저장 기록 정보 다시 읽기
     conf = _sheet_conf()
     now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
     if conf is not None:
@@ -2147,6 +2161,7 @@ def save_put(code, blob):
 
 def save_take(code):
     """코드의 저장 기록을 꺼내고 지움. 없으면 None"""
+    s.acct_info_key = None
     conf = _sheet_conf()
     if conf is not None:
         ws = _save_ws(conf)
@@ -2170,11 +2185,193 @@ def clean_code(code):
     return (code or "").strip()[:CODE_MAX]
 
 
+def save_peek(code):
+    """저장 기록을 지우지 않고 (레벨, 모드, 날짜)만 확인. 없으면 None"""
+    conf = _sheet_conf()
+    if conf is not None:
+        ws = _save_ws(conf)
+        codes = ws.col_values(1)
+        if code not in codes[1:]:
+            return None
+        row = ws.row_values(codes.index(code) + 1)
+        blob, date = row[1], (row[2] if len(row) > 2 else "")
+    else:
+        rec = _file_saves().get(code)
+        if rec is None:
+            return None
+        blob, date = rec["data"], rec.get("date", "")
+    data = json.loads(zlib.decompress(base64.b64decode(blob)).decode("utf-8"))
+    lv = data.get("level", 1) + (1 if data.get("phase") == "start_pending" else 0)
+    return lv, ("클래식" if data.get("classic") else "듀얼"), date
+
+
+# ---------------------------------------------------------------- 로그인 (회원가입 / 로그인 / 로그아웃)
+# 계정은 구글 시트의 'users' 탭(없으면 users.json)에: 아이디, 소금값, 비밀번호 해시(PBKDF2), 가입일
+# 비밀번호 자체는 어디에도 저장하지 않음. 계정 저장 기록은 saves 탭에 '@아이디' 코드로 보관
+USER_SHEET = "users"
+USER_HEADER = ["아이디", "salt", "hash", "가입일"]
+USER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
+ID_MIN, ID_MAX, PW_MIN = 2, 12, 4
+PW_ROUNDS = 120_000
+
+
+def _pw_hash(pw, salt):
+    return hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), PW_ROUNDS).hex()
+
+
+def _user_row(uid):
+    """(salt, hash) 또는 None"""
+    conf = _sheet_conf()
+    if conf is not None:
+        ws = _tab(conf, USER_SHEET, USER_HEADER)
+        ids = ws.col_values(1)
+        if uid not in ids[1:]:
+            return None
+        row = ws.row_values(ids.index(uid) + 1)
+        return row[1], row[2]
+    try:
+        with open(USER_FILE, encoding="utf-8") as f:
+            u = json.load(f).get(uid)
+    except Exception:
+        u = None
+    return (u["salt"], u["hash"]) if u else None
+
+
+def sign_up(uid, pw, pw2):
+    """회원가입 → (성공 여부, 안내)"""
+    uid = (uid or "").strip()
+    if not (ID_MIN <= len(uid) <= ID_MAX) or uid.startswith("@"):
+        return False, f"아이디는 {ID_MIN}~{ID_MAX}글자로 입력해 주세요. (@로 시작할 수 없어요)"
+    if len(pw or "") < PW_MIN:
+        return False, f"비밀번호는 {PW_MIN}글자 이상으로 입력해 주세요."
+    if pw != pw2:
+        return False, "비밀번호 확인이 일치하지 않아요."
+    try:
+        if _user_row(uid) is not None:
+            return False, "이미 있는 아이디예요. 다른 아이디를 입력해 주세요."
+        salt = os.urandom(16).hex()
+        h = _pw_hash(pw, salt)
+        now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+        conf = _sheet_conf()
+        if conf is not None:
+            _tab(conf, USER_SHEET, USER_HEADER).append_row([uid, salt, h, now], value_input_option="RAW")
+        else:
+            try:
+                with open(USER_FILE, encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
+            data[uid] = {"salt": salt, "hash": h, "date": now}
+            with open(USER_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+    except Exception as e:
+        return False, f"가입하지 못했어요: {e}"
+    s.user = uid
+    return True, f"🎉 가입을 환영해요, {uid}님! 이제 게임이 자동으로 저장돼요."
+
+
+def log_in(uid, pw):
+    uid = (uid or "").strip()
+    try:
+        row = _user_row(uid)
+    except Exception as e:
+        return False, f"로그인하지 못했어요: {e}"
+    if row is None or not hmac.compare_digest(_pw_hash(pw or "", row[0]), row[1]):
+        return False, "아이디 또는 비밀번호가 맞지 않아요."
+    s.user = uid
+    return True, f"👋 {uid}님, 어서 오세요!"
+
+
+def acct_code():
+    """로그인한 사람의 저장 기록 코드"""
+    return f"@{s.user}" if s.get("user") else None
+
+
+def account_sidebar():
+    """사이드 탭: 로그인 / 회원가입 / 로그아웃"""
+    st.divider()
+    st.subheader("👤 계정")
+    if s.get("user"):
+        st.markdown(f"**{html_escape(s.user)}** 님 로그인 중")
+        st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요")
+        if st.button("로그아웃", key="sv_logout", use_container_width=True):
+            s.user = None
+            s.acct_msg = "로그아웃했어요."
+            st.rerun()
+    else:
+        c1, c2 = st.columns(2)
+        if c1.button("로그인", key="sv_login_btn", use_container_width=True):
+            s.acct_mode = "login"
+            st.rerun()
+        if c2.button("회원가입", key="sv_join_btn", use_container_width=True):
+            s.acct_mode = "join"
+            st.rerun()
+        mode = s.get("acct_mode")
+        if mode in ("login", "join"):
+            with st.form("sv_acct_form"):
+                uid = st.text_input("아이디", max_chars=ID_MAX)
+                pw = st.text_input("비밀번호", type="password")
+                pw2 = st.text_input("비밀번호 확인", type="password") if mode == "join" else None
+                f1, f2 = st.columns(2)
+                ok = f1.form_submit_button("로그인" if mode == "login" else "가입하기", type="primary",
+                                           use_container_width=True)
+                no = f2.form_submit_button("취소", use_container_width=True)
+            if no:
+                s.acct_mode = None
+                st.rerun()
+            if ok:
+                good, msg = log_in(uid, pw) if mode == "login" else sign_up(uid, pw, pw2)
+                s.acct_msg = msg
+                if good:
+                    s.acct_mode = None
+                st.rerun()
+    if s.get("acct_msg"):
+        st.info(s.acct_msg)
+
+
+def account_save_box(in_game):
+    """로그인한 사람: 내 계정에 저장 / 내 저장 불러오기"""
+    code = acct_code()
+    if s.get("acct_info_key") != code:       # 시트 읽기는 저장·불러오기·로그인 때만 (매번 읽으면 느려요)
+        try:
+            s.acct_info = save_peek(code)
+        except Exception as e:
+            s.acct_info = None
+            st.caption(f"저장 기록을 확인하지 못했어요: {e}")
+        s.acct_info_key = code
+    info = s.acct_info
+    if info:
+        st.caption(f"내 저장 기록: 레벨 {info[0]} · {info[1]} · {info[2]}")
+    else:
+        st.caption("내 저장 기록이 없어요.")
+    c1, c2 = st.columns(2)
+    if in_game and c1.button("지금 저장", key="sv_acct_save", use_container_width=True,
+                             disabled=s.get("phase") == "lose"):
+        try:
+            save_put(code, snapshot())
+            s.save_msg = "💾 내 계정에 저장했어요."
+        except Exception as e:
+            s.save_msg = f"저장하지 못했어요: {e}"
+        st.rerun()
+    if (c2 if in_game else c1).button("내 저장 불러오기", key="sv_acct_load", use_container_width=True,
+                                      disabled=not info):
+        try:
+            blob = save_take(code)
+        except Exception as e:
+            blob, s.save_msg = None, f"불러오지 못했어요: {e}"
+        if blob:
+            restore(blob)
+            s.save_msg = "📂 내 저장 기록을 불러왔어요. (불러온 기록은 저장소에서 지웠어요)"
+        st.rerun()
+
+
 def do_save(code):
     """저장 코드로 지금 게임을 저장. (성공 여부, 안내 문구)"""
     code = clean_code(code)
     if not code:
         return False, "저장 코드를 입력해 주세요."
+    if code.startswith("@"):
+        return False, "저장 코드는 @로 시작할 수 없어요. (계정 저장용이에요)"
     try:
         if code != s.get("save_code") and save_exists(code):
             return False, "이미 사용 중인 저장 코드예요. 다른 코드를 입력해 주세요."
@@ -2186,14 +2383,18 @@ def do_save(code):
 
 
 def autosave_and_next():
-    """능력 선택 완료: 저장 코드가 있으면 자동 저장한 뒤 다음 레벨 시작"""
-    if s.get("save_code"):
+    """능력 선택 완료: 로그인했거나 저장 코드가 있으면 자동 저장한 뒤 다음 레벨 시작"""
+    codes = [c for c in (acct_code(), s.get("save_code")) if c]
+    if codes:
         keep = s.phase
         s.phase = "start_pending"             # 불러오면 다음 레벨부터 시작
         s.cd = [0] * len(s.abilities)         # 새로 얻은 능력까지 쿨타임 칸 맞추기 (다음 레벨에서 어차피 0)
         try:
-            save_put(s.save_code, snapshot())
-            s.save_msg = f"💾 자동 저장했어요 ('{s.save_code}')"
+            blob = snapshot()
+            for c in codes:
+                save_put(c, blob)
+            s.save_msg = "💾 자동 저장했어요 (" + ", ".join("내 계정" if c.startswith("@") else f"'{c}'"
+                                                         for c in codes) + ")"
         except Exception as e:
             s.save_msg = f"⚠️ 자동 저장하지 못했어요: {e}"
         s.phase = keep
@@ -2201,9 +2402,13 @@ def autosave_and_next():
 
 
 def save_sidebar(in_game):
-    """사이드 탭: 저장(게임 중) / 불러오기"""
+    """사이드 탭: 계정 → 저장(게임 중) / 불러오기"""
+    account_sidebar()
     st.divider()
     st.subheader("💾 저장 / 불러오기")
+    if s.get("user"):
+        account_save_box(in_game)
+        st.caption("저장 코드로도 따로 저장할 수 있어요")
     if s.get("save_code"):
         st.caption(f"저장 코드: **{s.save_code}** · 능력을 고를 때마다 자동 저장돼요")
     c1, c2 = st.columns(2)
@@ -2279,10 +2484,10 @@ def board_error(e):
     return f"{hint}\n\n오류 내용: {name}" + (f" — {detail[:400]}" if detail else "")
 
 
-def save_record(name, level, endless):
+def save_record(name, level, endless, account=""):
     entry = {"닉네임": name, "클리어 레벨": level, "무한모드": "O" if endless else "",
              "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-             "모드": CLASSIC if is_classic() else DUAL}
+             "모드": CLASSIC if is_classic() else DUAL, "계정": account}
     conf = _sheet_conf()
     box = _store()
     if conf is not None:
@@ -2303,6 +2508,55 @@ def save_record(name, level, endless):
         else:
             box["t"] = 0.0
     return entry
+
+
+def delete_account_records(uid, mode):
+    """이 계정으로 자동 등록된 그 모드의 리더보드 기록을 모두 지움"""
+    conf = _sheet_conf()
+    box = _store()
+    if conf is not None:
+        ws = _sheet(conf)
+        vals = ws.get_all_values()
+        head = vals[0] if vals else []
+        if "계정" not in head:
+            return
+        ai = head.index("계정")
+        rows = [dict(zip(head, v)) for v in vals[1:]]
+        idx = [i + 2 for i, r in enumerate(rows)
+               if len(vals[i + 1]) > ai and vals[i + 1][ai] == uid and row_mode(r) == mode]
+        for r in reversed(idx):           # 아래 줄부터 지워야 위 줄 번호가 안 바뀜
+            ws.delete_rows(r)
+    else:
+        rows = [r for r in _fetch_rows(None) if not (r.get("계정") == uid and row_mode(r) == mode)]
+        with open(BOARD_FILE, "w", encoding="utf-8") as f:
+            json.dump(rows, f, ensure_ascii=False, indent=1)
+    with box["lock"]:
+        if box["rows"] is not None:
+            box["rows"] = [r for r in box["rows"] if not (r.get("계정") == uid and row_mode(r) == mode)]
+
+
+def account_best(uid, mode):
+    """이 계정으로 등록된 그 모드의 최고 클리어 레벨 (없으면 None)"""
+    lv = [r["클리어 레벨"] for r in load_board() if r.get("계정") == uid and row_mode(r) == mode]
+    return max(lv) if lv else None
+
+
+def auto_record(cleared):
+    """로그인한 사람의 게임 종료: 최고기록을 갱신했으면 예전 기록을 지우고 새로 등록"""
+    uid, mode = s.user, game_mode()
+    try:
+        best = account_best(uid, mode)
+        if best is not None and cleared <= best:
+            s.auto_rec_msg = f"👤 {uid}님의 {mode} 최고기록(레벨 {best})을 넘지 못해서 리더보드는 그대로예요."
+            return "skip"
+        delete_account_records(uid, mode)
+        s.my_record = save_record(clean_name(uid), cleared, s.endless, account=uid)
+        s.auto_rec_msg = (f"👤 최고기록 갱신! 레벨 {cleared} 기록을 {mode} 리더보드에 자동으로 올렸어요"
+                          + (f" (예전 기록: 레벨 {best})" if best is not None else ""))
+        return "done"
+    except Exception as e:
+        s.auto_rec_msg = "기록을 자동으로 올리지 못했어요. " + board_error(e)
+        return "ask"                      # 실패하면 직접 등록할 수 있게
 
 
 def ranked(rows):
@@ -2443,8 +2697,10 @@ GOLD_CSS = """
 def gold_panel():
     """게임 화면 왼쪽 빈 공간에 고정되는 나의 골드 (+ 저주·상점·저장 칸)"""
     code = s.get("save_code")
+    lines = ([f'👤 {html_escape(s.user)} (자동 저장)'] if s.get("user") else []) \
+        + ([f'저장 코드 : {html_escape(code)}'] if code else [])
     save_html = (f'<div class="save-side"><h4>💾 저장</h4>'
-                 f'<div>{"저장 코드 : " + html_escape(code) if code else "저장 코드 없음"}</div></div>')
+                 + "".join(f"<div>{x}</div>" for x in (lines or ["저장 코드 없음"])) + '</div>')
     if is_classic():                          # 클래식 모드: 골드·저주·상점 칸 없음 (저장 칸만)
         st.markdown(GOLD_CSS + f'<div class="left-col">{save_html}</div>', unsafe_allow_html=True)
         return
@@ -4053,6 +4309,11 @@ if s.phase == "lose":
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
     step = s.get("rec_step", "ask")
+    if step == "ask" and s.get("user") and not s.get("auto_rec_tried"):   # 로그인: 자동 등록
+        s.auto_rec_tried = True
+        s.rec_step = step = auto_record(cleared)
+    if s.get("auto_rec_msg"):
+        st.info(s.auto_rec_msg)
     if step == "ask":
         # 무한모드 도전 화면처럼: 기록을 등록할지 물어봄
         st.subheader("기록을 등록하시겠습니까?")
