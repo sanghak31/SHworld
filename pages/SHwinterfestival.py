@@ -2315,7 +2315,7 @@ def account_sidebar():
 
 
 def account_save_box(in_game):
-    """로그인한 사람: 내 계정에 저장 / 내 저장 불러오기"""
+    """로그인한 사람: 내 저장 기록 정보 + (처음 화면에서만) 불러오기"""
     code = acct_code()
     if s.get("acct_info_key") != code:       # 시트 읽기는 저장·불러오기·로그인 때만 (매번 읽으면 느려요)
         try:
@@ -2329,17 +2329,10 @@ def account_save_box(in_game):
         st.caption(f"내 저장 기록: 레벨 {info[0]} · {info[1]} · {info[2]}")
     else:
         st.caption("내 저장 기록이 없어요.")
-    c1, c2 = st.columns(2)
-    if in_game and c1.button("지금 저장", key="sv_acct_save", use_container_width=True,
-                             disabled=s.get("phase") == "lose"):
-        try:
-            save_put(code, snapshot())
-            s.save_msg = "💾 내 계정에 저장했어요."
-        except Exception as e:
-            s.save_msg = f"저장하지 못했어요: {e}"
-        st.rerun()
-    if (c2 if in_game else c1).button("내 저장 불러오기", key="sv_acct_load", use_container_width=True,
-                                      disabled=not info):
+    if in_game:                               # 게임 중에는 자동 저장만 (직접 저장·불러오기 없음)
+        st.caption("게임 중에는 능력을 고를 때마다 자동으로 저장돼요. 불러오기는 처음 화면에서 할 수 있어요.")
+        return
+    if st.button("내 저장 불러오기", key="sv_acct_load", use_container_width=True, disabled=not info):
         try:
             blob = save_get(code)
         except Exception as e:
@@ -2348,24 +2341,6 @@ def account_save_box(in_game):
             restore(blob)
             s.save_msg = "📂 내 저장 기록을 불러왔어요."
         st.rerun()
-
-
-def autosave_and_next():
-    """능력 선택 완료: 로그인했으면 내 계정에 자동 저장한 뒤 다음 레벨 시작"""
-    codes = [c for c in (acct_code(),) if c]
-    if codes:
-        keep = s.phase
-        s.phase = "start_pending"             # 불러오면 다음 레벨부터 시작
-        s.cd = [0] * len(s.abilities)         # 새로 얻은 능력까지 쿨타임 칸 맞추기 (다음 레벨에서 어차피 0)
-        try:
-            blob = snapshot()
-            for c in codes:
-                save_put(c, blob)
-            s.save_msg = "💾 내 계정에 자동 저장했어요"
-        except Exception as e:
-            s.save_msg = f"⚠️ 자동 저장하지 못했어요: {e}"
-        s.phase = keep
-    start_level(s.level + 1)
 
 
 def save_sidebar(in_game):
