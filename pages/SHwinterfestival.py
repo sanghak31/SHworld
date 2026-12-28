@@ -2273,17 +2273,19 @@ def acct_code():
 
 
 def account_sidebar():
-    """사이드 탭: 로그인 / 회원가입 / 로그아웃"""
-    st.divider()
-    st.subheader("👤 계정")
+    """처음 화면: 로그인 / 회원가입 / 로그아웃"""
     if s.get("user"):
-        st.markdown(f"**{html_escape(s.user)}** 님 로그인 중")
+        st.markdown(f"#### 👤 {html_escape(s.user)} 님 로그인 중")
         st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요 (가장 최근 기록 하나만 남아요)")
+        account_save_box(in_game=False)
         if st.button("로그아웃", key="sv_logout", use_container_width=True):
             s.user = None
             s.acct_msg = "로그아웃했어요."
             st.rerun()
     else:
+        st.markdown("#### 👤 로그인")
+        st.caption("로그인하면 게임이 자동으로 저장되고, 저장한 게임을 이어서 할 수 있어요. "
+                   "최고기록도 리더보드에 자동으로 올라가요.")
         c1, c2 = st.columns(2)
         if c1.button("로그인", key="sv_login_btn", use_container_width=True):
             s.acct_mode = "login"
@@ -2312,6 +2314,8 @@ def account_sidebar():
                 st.rerun()
     if s.get("acct_msg"):
         st.info(s.acct_msg)
+    if s.get("save_msg") and s.get("screen", "title") == "title":
+        st.info(s.save_msg)
 
 
 def account_save_box(in_game):
@@ -2332,7 +2336,8 @@ def account_save_box(in_game):
     if in_game:                               # 게임 중에는 자동 저장만 (직접 저장·불러오기 없음)
         st.caption("게임 중에는 능력을 고를 때마다 자동으로 저장돼요. 불러오기는 처음 화면에서 할 수 있어요.")
         return
-    if st.button("내 저장 불러오기", key="sv_acct_load", use_container_width=True, disabled=not info):
+    if st.button("📂 이어하기 (내 저장 불러오기)", key="sv_acct_load", use_container_width=True,
+                 type="primary", disabled=not info):
         try:
             blob = save_get(code)
         except Exception as e:
@@ -2344,14 +2349,15 @@ def account_save_box(in_game):
 
 
 def save_sidebar(in_game):
-    """사이드 탭: 계정 → 저장 / 불러오기 (로그인한 사람만)"""
-    account_sidebar()
+    """게임 중 사이드 탭: 계정·자동 저장 상태만 (로그인·불러오기는 처음 화면에서)"""
     st.divider()
-    st.subheader("💾 저장 / 불러오기")
+    st.subheader("💾 자동 저장")
     if s.get("user"):
-        account_save_box(in_game)
+        st.markdown(f"👤 **{html_escape(s.user)}** 님 로그인 중")
+        st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요 (가장 최근 기록 하나만 남아요). "
+                   "불러오기는 처음 화면에서 할 수 있어요.")
     else:
-        st.caption("로그인하면 게임이 자동으로 저장되고, 저장한 게임을 불러올 수 있어요.")
+        st.caption("로그인하지 않아서 저장되지 않아요. 처음 화면에서 로그인하면 자동 저장돼요.")
     if s.get("save_msg"):
         st.info(s.save_msg)
 
@@ -2705,6 +2711,11 @@ def title_screen():
                  use_container_width=True):
         s.menu_classic = not classic
         st.rerun()
+    if st.button("📖 게임 도감", key="bigbtn_dex", use_container_width=True):
+        s.screen = "dex"
+        st.rerun()
+    with st.container(border=True):           # 로그인 / 회원가입 / 이어하기
+        account_sidebar()
 
     st.markdown(
         '<div class="tt-steps">'
@@ -2884,7 +2895,6 @@ if s.screen in ("title", "dex", "board"):
                      disabled=s.screen == "board"):
             s.screen = "board"
             st.rerun()
-        save_sidebar(in_game=False)
     if s.screen == "title":
         title_screen()
     elif s.screen == "dex":
