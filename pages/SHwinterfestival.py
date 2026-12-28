@@ -2704,9 +2704,6 @@ def title_screen():
         unsafe_allow_html=True,
     )
 
-    if record_best():
-        st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
-                    unsafe_allow_html=True)
 
     st.markdown(
         '<div class="tt-steps">'
@@ -2720,6 +2717,9 @@ def title_screen():
         unsafe_allow_html=True,
     )
 
+    if record_best():
+        st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
+                    unsafe_allow_html=True)
     # 게임 시작: 항상 레벨 1부터 새로 시작 (고른 모드로)
     classic = bool(s.get("menu_classic"))
     if st.button("🎮 게임 시작 : 클래식" if classic else "🎮 게임 시작 : 듀얼", key="bigbtn_start",
