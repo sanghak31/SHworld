@@ -2378,6 +2378,22 @@ def load_button():
         st.rerun()
 
 
+def autosave_and_next():
+    """능력 선택 완료: 로그인했으면 내 계정에 자동 저장한 뒤 다음 레벨 시작"""
+    code = acct_code()
+    if code:
+        keep = s.phase
+        s.phase = "start_pending"             # 불러오면 다음 레벨부터 시작
+        s.cd = [0] * len(s.abilities)         # 새로 얻은 능력까지 쿨타임 칸 맞추기 (다음 레벨에서 어차피 0)
+        try:
+            save_put(code, snapshot())
+            s.save_msg = "💾 내 계정에 자동 저장했어요"
+        except Exception as e:
+            s.save_msg = f"⚠️ 자동 저장하지 못했어요: {e}"
+        s.phase = keep
+    start_level(s.level + 1)
+
+
 def save_sidebar(in_game):
     """게임 중 사이드 탭: 계정·자동 저장 상태만 (로그인·불러오기는 처음 화면에서)"""
     st.divider()
@@ -4197,7 +4213,7 @@ if s.phase == "clear":
                 s.gold += g
                 s.gain_msg = f"💰 탐욕의 주머니! +{g:,}골드"
             s.offer_boost = False
-            autosave_and_next()                # 저장 코드가 있으면 자동 저장
+            autosave_and_next()                # 로그인했으면 자동 저장
             st.rerun()
     if s.endless and not is_classic():        # 무한모드(듀얼): 골드로 리롤·강화
         st.write("")
