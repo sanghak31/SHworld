@@ -2282,40 +2282,50 @@ def account_sidebar():
             s.user = None
             s.acct_msg = "로그아웃했어요."
             st.rerun()
-    else:
-        st.markdown("#### 👤 로그인")
-        st.caption("로그인하면 게임이 자동으로 저장되고, 저장한 게임을 이어서 할 수 있어요. "
-                   "최고기록도 리더보드에 자동으로 올라가요.")
-        c1, c2 = st.columns(2)
-        if c1.button("로그인", key="sv_login_btn", use_container_width=True):
-            s.acct_mode = "login"
-            st.rerun()
-        if c2.button("회원가입", key="sv_join_btn", use_container_width=True):
-            s.acct_mode = "join"
-            st.rerun()
-        mode = s.get("acct_mode")
-        if mode in ("login", "join"):
-            with st.form("sv_acct_form"):
-                uid = st.text_input("아이디", max_chars=ID_MAX)
-                pw = st.text_input("비밀번호", type="password")
-                pw2 = st.text_input("비밀번호 확인", type="password") if mode == "join" else None
-                f1, f2 = st.columns(2)
-                ok = f1.form_submit_button("로그인" if mode == "login" else "가입하기", type="primary",
-                                           use_container_width=True)
-                no = f2.form_submit_button("취소", use_container_width=True)
-            if no:
-                s.acct_mode = None
-                st.rerun()
-            if ok:
-                good, msg = log_in(uid, pw) if mode == "login" else sign_up(uid, pw, pw2)
-                s.acct_msg = msg
-                if good:
-                    s.acct_mode = None
-                st.rerun()
     if s.get("acct_msg"):
         st.info(s.acct_msg)
     if s.get("save_msg") and s.get("screen", "title") == "title":
         st.info(s.save_msg)
+
+
+def account_screen():
+    """로그인 / 회원가입 화면 (성공하면 처음 화면으로)"""
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">👤 로그인 / 회원가입</div>',
+                unsafe_allow_html=True)
+    st.caption("로그인하면 게임이 자동으로 저장되고, 저장한 게임을 이어서 할 수 있어요. "
+               "최고기록도 리더보드에 자동으로 올라가요.")
+    mode = s.get("acct_mode") or "login"
+    c1, c2 = st.columns(2)
+    if c1.button("로그인", key="sv_tab_login", use_container_width=True,
+                 type="primary" if mode == "login" else "secondary"):
+        s.acct_mode, s.acct_msg = "login", None
+        st.rerun()
+    if c2.button("회원가입", key="sv_tab_join", use_container_width=True,
+                 type="primary" if mode == "join" else "secondary"):
+        s.acct_mode, s.acct_msg = "join", None
+        st.rerun()
+    with st.form("sv_acct_form"):
+        st.subheader("로그인" if mode == "login" else "회원가입")
+        uid = st.text_input("아이디", max_chars=ID_MAX,
+                            placeholder=f"{ID_MIN}~{ID_MAX}글자" if mode == "join" else "")
+        pw = st.text_input("비밀번호", type="password",
+                           placeholder=f"{PW_MIN}글자 이상" if mode == "join" else "")
+        pw2 = st.text_input("비밀번호 확인", type="password") if mode == "join" else None
+        ok = st.form_submit_button("로그인" if mode == "login" else "가입하기", type="primary",
+                                   use_container_width=True)
+    if ok:
+        good, msg = log_in(uid, pw) if mode == "login" else sign_up(uid, pw, pw2)
+        s.acct_msg = msg
+        if good:                              # 성공: 처음 화면으로
+            s.acct_mode = None
+            s.screen = "title"
+        st.rerun()
+    if s.get("acct_msg"):
+        st.error(s.acct_msg)
+    if st.button("🏠 처음 화면으로", key="sv_acct_back", use_container_width=True):
+        s.screen, s.acct_msg = "title", None
+        st.rerun()
 
 
 def account_save_box(in_game):
@@ -2698,6 +2708,18 @@ def title_screen():
         st.markdown(f'<div class="tt-best">🏆 최고기록 갱신에 도전해보세요!</div>',
                     unsafe_allow_html=True)
 
+    st.markdown(
+        '<div class="tt-steps">'
+        '<div class="tt-step"><div class="num">1</div><div class="h">섞기</div>'
+        '<div class="d">눈덩이 3개의 피해량을<br>잘 봐 두고 섞어요</div></div>'
+        '<div class="tt-step"><div class="num">2</div><div class="h">고르기</div>'
+        '<div class="d">섞인 눈덩이 중 하나를 골라요<br>남은 건 상대의 몫!</div></div>'
+        '<div class="tt-step"><div class="num">3</div><div class="h">던지기</div>'
+        '<div class="d">상대 HP를 먼저 0으로 만들면<br>레벨 클리어!</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
     # 게임 시작: 항상 레벨 1부터 새로 시작 (고른 모드로)
     classic = bool(s.get("menu_classic"))
     if st.button("🎮 게임 시작 : 클래식" if classic else "🎮 게임 시작 : 듀얼", key="bigbtn_start",
@@ -2714,20 +2736,15 @@ def title_screen():
     if st.button("📖 게임 도감", key="bigbtn_dex", use_container_width=True):
         s.screen = "dex"
         st.rerun()
-    with st.container(border=True):           # 로그인 / 회원가입 / 이어하기
-        account_sidebar()
+    if s.get("user"):
+        with st.container(border=True):       # 로그인 중: 이어하기 / 로그아웃
+            account_sidebar()
+    elif st.button("👤 로그인 / 회원가입", key="bigbtn_login", use_container_width=True):
+        s.screen, s.acct_mode, s.acct_msg = "account", "login", None
+        st.rerun()
+    elif s.get("acct_msg"):                   # 로그아웃 안내 등
+        st.info(s.acct_msg)
 
-    st.markdown(
-        '<div class="tt-steps">'
-        '<div class="tt-step"><div class="num">1</div><div class="h">섞기</div>'
-        '<div class="d">눈덩이 3개의 피해량을<br>잘 봐 두고 섞어요</div></div>'
-        '<div class="tt-step"><div class="num">2</div><div class="h">고르기</div>'
-        '<div class="d">섞인 눈덩이 중 하나를 골라요<br>남은 건 상대의 몫!</div></div>'
-        '<div class="tt-step"><div class="num">3</div><div class="h">던지기</div>'
-        '<div class="d">상대 HP를 먼저 0으로 만들면<br>레벨 클리어!</div></div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
     st.caption(f"레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 {FINAL_LEVEL}를 클리어하면 무한모드에 도전할 수 있어요.")
 
 
@@ -2881,7 +2898,7 @@ def dex_unique_relics():
 
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
-if s.screen in ("title", "dex", "board"):
+if s.screen in ("title", "dex", "board", "account"):
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
                      disabled=s.screen == "title"):
@@ -2899,6 +2916,8 @@ if s.screen in ("title", "dex", "board"):
         title_screen()
     elif s.screen == "dex":
         dex_screen()
+    elif s.screen == "account":
+        account_screen()
     else:
         board_screen()
     st.stop()
