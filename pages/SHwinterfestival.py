@@ -267,8 +267,10 @@ def eff(k, lv=None):
 def cd_of(k):
     """쿨타임 (신속 곡괭이: 파밍 -1 / 신속 양손잡이: -2 / 신속의 불꽃: 점화 -1, 최소 1)"""
     cd = ABILITIES[k]["cd"]
-    if cd >= 5 and has_node("5"):             # 잠재력 '쿨타임 제어': 쿨타임 5 이상이면 -1
-        cd -= 1
+    if has_node("5"):                         # 잠재력 '쿨타임 제어': 쿨타임 5 이상이면 -1 (상급 4 이상, 최상급 3 이상)
+        line = 3 if has_node("5-1-1") else 4 if has_node("5-1") else 5
+        if cd >= line:
+            cd -= 1
     if k == "farming" and rcount("swiftpick"):
         cd = max(1, cd - 1)
     if k == "ambi" and rcount("ambiswift"):     # 신속 양손잡이
@@ -350,10 +352,10 @@ WEIGHT_USE = 2          # 아직 고르지 않은 사용 능력
 WEIGHT_OWNED = 6        # 이미 고른 사용 능력 (강화)
 # 등장 레벨 조건 (이 레벨을 클리어한 보상부터 등장, 그 전은 중요도 0)
 KIND_FROM_LEVEL = {"pre": 4, "shuffle": 7}          # 고르기 전 / 섞기 전
-ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10, "bloodlust": 10}   # 교체, 치명타 관련 (살기의 축복도 치명타와 함께)
+ABILITY_FROM_LEVEL = {"swap": 8, "focus": 10}      # 교체, 집중 사격 (정밀 훈련·살기의 축복·탐욕은 처음부터)
 ONLY_KIND_AT_LEVEL = {1: "passive", 2: "post"}      # 1레벨 보상은 상시만, 2레벨 보상은 던지기 전만
 CRIT_MULT = 2                                       # 치명타 피해 배율
-ENDLESS_ONLY = {"greed"}                            # 무한모드부터 등장하는 능력
+ENDLESS_ONLY = set()                                # (예전: 무한모드부터 등장하던 능력. 이제 항상 무한모드라 없음)
 
 
 def unlocked(k):
@@ -1487,7 +1489,7 @@ def reset_game():
     s.abilities = []                      # 보유 능력 (종류별 1칸, 중복 없음)
     s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
     s.my_max = BASE_MY_HP
-    s.endless = False                     # 무한모드 진행 중인지
+    s.endless = True                      # 항상 무한모드 (레벨 5 뒤에도 계속, 끝낼지 묻지 않음)
     s.balloons_done = False               # 이번 판에서 최고기록 풍선을 이미 띄웠는지
     s.over_reason = "lose"                # 게임이 끝난 이유: lose(쓰러짐) / quit(포기)
     s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
@@ -1519,7 +1521,8 @@ def reset_game():
     s.pot_nodes = list(pot["nodes"]) if pot else []
     s.my_max += 10 * has_node("1") + 10 * has_node("1-1") + 20 * has_node("1-1-1")   # 기초·추가 기초·더 기초 훈련
     if not is_classic():                                       # 기초 자본 / 상급 자본 (골드는 듀얼만)
-        s.gold += 100 * has_node("1-2") + 1000 * has_node("1-2-1")
+        s.gold += (100 * has_node("1-2") + 1000 * has_node("1-2-1")
+                   + 3000 * has_node("1-2-1-1") + 10000 * has_node("1-2-1-1-1"))   # 최상급 / 절대적 자본
     for node, ab in (("1-1-2", "pebble"), ("1-1-2-1", "pebble"),     # 상비 자갈돌 / 추가
                      ("1-1-3", "agile"), ("1-1-3-1", "agile"),       # 기초 민첩 훈련 / 추가
                      ("1-1-4", "precision"), ("1-1-4-1", "precision"),   # 기초 정밀 훈련 / 추가
@@ -1686,7 +1689,7 @@ def clear_level():
             msgs.append(f"😔 죄책감! 최대 체력 -{lost}")
     s.grudge_msg = " · ".join(msgs) or None
     # 마지막 레벨을 처음 깼으면 클리어 화면, 아니면 바로 능력 선택
-    s.phase = "victory" if s.level == FINAL_LEVEL and not s.endless else "clear"
+    s.phase = "clear"                                  # 항상 무한모드: 레벨 5 뒤에도 바로 능력 선택
     # 최고기록: 리더보드 1등 기록 (이번 판에서 넘었으면 이번 판 기록)
     best = record_best()
     s.new_record = s.endless and best is not None and s.level > best
@@ -2154,6 +2157,7 @@ def restore(blob):
     for k, v in data.items():
         s[k] = _dec(v)
     s.queue, s.my_delta, s.opp_delta, s.head_msg, s.confirm_quit = [], 0, 0, None, False
+    s.endless = True                      # 예전 기록도 항상 무한모드
     cd = list(s.get("cd", []))[:len(s.get("abilities", []))]
     s.cd = cd + [0] * (len(s.get("abilities", [])) - len(cd))   # 능력 수와 쿨타임 칸 수 맞추기
     s.screen = "game"                     # phase 'start_pending'(능력 선택 직후 자동 저장)은 게임 화면에서 다음 레벨 시작
@@ -2384,6 +2388,8 @@ POT_NODES = {
     "1-1-6-1": ("🌿", "추가 기초 재생 훈련", "게임 시작시 재생력을 하나 더 얻습니다", 20000),
     "1-2":   ("💰", "기초 자본", "게임 시작시 100골드를 얻습니다", 1000),
     "1-2-1": ("💰", "상급 자본", "게임 시작시 1000골드를 추가로 얻습니다", 5000),
+    "1-2-1-1": ("💰", "최상급 자본", "게임 시작시 3000골드를 추가로 얻습니다", 50000),
+    "1-2-1-1-1": ("💰", "절대적 자본", "게임 시작시 10000골드를 추가로 얻습니다", 380000),
     "2":     ("🧭", "전략적 훈련", "첫 라운드 승리시 모든 상시 능력 중에서 능력을 하나 고릅니다", 8000),
     "2-1":   ("✨", "상급 전략 훈련", "첫 라운드 승리시 얻는 모든 능력이 강화됩니다", 15000),
     "2-2":   ("🤑", "욕심 전략 훈련", "첫 라운드 승리시 2개의 능력을 선택합니다", 20000),
@@ -2392,6 +2398,8 @@ POT_NODES = {
     "3-1-1": ("⬆️", "탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력 중 하나를 선택하여 한번 강화합니다", 70000),
     "3-1-1-1": ("⏫", "추가 탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력을 모두 한번 강화합니다", 180000),
     "5":     ("⏱️", "쿨타임 제어", "쿨타임이 5 이상인 능력의 쿨타임을 1 감소시킵니다", 12000),
+    "5-1":   ("⏱️", "상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 4 이상인 능력에도 적용이 됩니다", 80000),
+    "5-1-1": ("⏱️", "최상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 3 이상인 능력에도 적용이 됩니다", 320000),
     "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
     "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
     "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
@@ -2402,6 +2410,8 @@ POT_NODES = {
     "4-2-1-1": ("🕊️", "추가 마녀의 자비", "두번째 저주 스킵도 무료가 됩니다", 250000),
     "4-2-2": ("⏭️", "저주 스킵 파격 할인", "저주 스킵의 가격이 30% 더 감소합니다", 150000),
 }
+POT_TREE_NAMES = {"1": "기초 훈련 트리", "2": "전략적 훈련 트리", "3": "전략적 선택 트리",
+                  "4": "마녀 트리", "5": "쿨타임 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
 POT_VERSION = 3                 # 전략적 선택: 처음엔 '2-1' → 2판에 '2-2' → 3판부터 '3'
 POT_MOVE = {1: {"2-1": "3"}, 2: {"2-2": "3"}}   # 예전 판 기록의 노드 번호 옮기기
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
@@ -2553,12 +2563,12 @@ def potential_screen():
         '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px;">'
         + "".join(f'<a href="#pt-{t}" style="padding:6px 14px;border-radius:999px;background:#E8F5E9;'
                   f'color:#2E7D32;font-weight:800;text-decoration:none;border:2px solid #A5D6A7;">'
-                  f'🌳 {t}번째 트리 · {POT_NODES[t][1]}</a>' for t in trees) + '</div>',
+                  f'🌳 {POT_TREE_NAMES.get(t, f"{t}번째 트리")}</a>' for t in trees) + '</div>',
         unsafe_allow_html=True)
     for t in trees:
         st.markdown(f'<div id="pt-{t}" style="scroll-margin-top:4rem"></div>', unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown(f"#### 🌳 {t}번째 트리")
+            st.markdown(f"#### 🌳 {t}. {POT_TREE_NAMES.get(t, f'{t}번째 트리')}")
             for k in sorted((x for x in POT_NODES if x.split("-")[0] == t),
                             key=lambda x: [int(n) for n in x.split("-")]):
                 icon, name, desc, cost = POT_NODES[k]
@@ -2848,8 +2858,7 @@ def show_board(mode, mine=None, top=50):
     medal = {1: "🥇", 2: "🥈", 3: "🥉"}
     table = [{"순위": f"{medal.get(i, '')} {i}".strip(), "닉네임": r["닉네임"],
               "클리어 레벨": r["클리어 레벨"],
-              "클리어 여부": "✅ 클리어" if r["클리어 레벨"] >= FINAL_LEVEL else "-",
-              "무한모드": r["무한모드"], "날짜": r["날짜"]}
+              "날짜": r["날짜"]}
              for i, r in enumerate(rows[:top], start=1)]
     # 50위까지 표 안에서 스크롤하지 않고 한 번에 보이도록 높이를 줄 수에 맞춤
     st.dataframe(table, hide_index=True, use_container_width=True, height=38 + 35 * len(table) + 14)
@@ -2893,8 +2902,8 @@ def side_board(top=50):
             body = "".join(
                 f'<tr><td class="r">{medal.get(i, i)}</td>'
                 f'<td class="n" title="{escape(r["닉네임"])}">{escape(r["닉네임"])}</td>'
-                f'<td class="l">{"✅ " if r["클리어 레벨"] >= FINAL_LEVEL else ""}'
-                f'Lv.{r["클리어 레벨"]}{" ♾️" if r["무한모드"] else ""}</td></tr>'
+                f'<td class="l">'
+                f'Lv.{r["클리어 레벨"]}</td></tr>'
                 for i, r in enumerate(ranked(part)[:top], start=1))
             inner = f"<table>{body}</table>"
         else:
@@ -3099,7 +3108,7 @@ def title_screen():
     elif s.get("acct_msg"):                   # 로그아웃 안내 등
         st.info(s.acct_msg)
 
-    st.caption(f"레벨을 깰 때마다 능력을 하나씩 얻어요. 레벨 {FINAL_LEVEL}를 클리어하면 무한모드에 도전할 수 있어요.")
+    st.caption("레벨을 깰 때마다 능력을 하나씩 얻어요. 쓰러질 때까지 얼마나 높이 올라갈 수 있는지 도전해 보세요!")
 
 
 # ---------------------------------------------------------------- 게임 도감
@@ -3281,8 +3290,7 @@ if s.screen in ("title", "dex", "board", "account", "potential"):
 
 # ---------------------------------------------------------------- 화면 상단
 st.title("❄️ 랜덤 눈싸움" + (" : 클래식" if is_classic() else ""))
-st.caption(f"레벨 {s.level}" + (" · ♾️ 무한모드" if s.endless else "")
-           + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
+st.caption(f"레벨 {s.level}" + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
 side_board()                                  # 오른쪽 빈 공간 리더보드
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
@@ -4510,7 +4518,7 @@ if s.phase == "clear":
         if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
             st.balloons()
             s.balloons_done = True
-        st.success(f"🏆 최고기록 갱신! 무한모드 레벨 {s.level} 클리어!" + gold_note())
+        st.success(f"🏆 최고기록 갱신! 레벨 {s.level} 클리어!" + gold_note())
         s.new_record = False                  # 한 번만 축하
     else:
         st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
@@ -4664,7 +4672,7 @@ if s.phase == "lose":
     if step == "ask":
         # 무한모드 도전 화면처럼: 기록을 등록할지 물어봄
         st.subheader("기록을 등록하시겠습니까?")
-        st.write(f"이번 기록: **레벨 {cleared} 클리어**" + (" · ♾️ 무한모드" if s.endless else ""))
+        st.write(f"이번 기록: **레벨 {cleared} 클리어**")
         c1, c2 = st.columns(2)
         if c1.button("📝 기록 등록", key="bigbtn_rec_yes", use_container_width=True, type="primary"):
             s.rec_step = "name"
