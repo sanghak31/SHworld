@@ -138,7 +138,7 @@ ABILITIES = {
         up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
     "ambi": dict(
         name="양손잡이", icon="🙌", kind="pre", cd=7,
-        eff=lambda lv: 40 * (lv - 1),                 # 사용한 턴 내 눈덩이 피해 증가율(%): 0 → 40 → 80
+        eff=lambda lv: 50 * (lv - 1),                 # 사용한 턴 내 눈덩이 피해 증가율(%): 0 → 50 → 100
         desc="사용시 눈덩이를\n2개 골라 던집니다",
         up_name="양손잡이 강화",
         up="양손잡이의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
@@ -196,7 +196,7 @@ ABILITIES = {
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
         name="피의 희생", icon="🫀", kind="post", cd=0,        # 쿨타임 0: 한 턴에 몇 번이든 사용
-        eff=lambda lv: 50 * lv,                       # 1번 쓸 때마다 이번 눈덩이 피해 +50% (강화: +100%)
+        eff=lambda lv: 40 * lv,                       # 1번 쓸 때마다 이번 눈덩이 피해 +40% (강화: +80%)
         desc="사용시 체력을 2 잃습니다\n이번 눈덩이의 피해량이 {v}% 늘어납니다",
         up_name="피의 희생 강화",
         up="피의 희생의\n피해량 증가량 {a}%→{b}%"),
@@ -220,7 +220,7 @@ ABILITIES = {
         up="눈의 축복의 강화 효과가\n{a}%→{b}%로 증가합니다"),
     "freeze": dict(
         name="빙결", icon="🧊", kind="pre", cd=5,
-        eff=lambda lv: 50 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 50 → 100
+        eff=lambda lv: 40 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 40 → 80
         desc="사용시 상대방이 이번 턴에\n눈덩이를 고르지 않습니다",
         up_name="빙결 강화",
         up="빙결의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
@@ -1864,11 +1864,11 @@ def with_greed(g):
 
 def gold_reward(level):
     """레벨 n을 클리어하면 받는 골드 (탐욕·빈곤 반영)
-    무한모드 전: (n-1)^2 + 100 / 무한모드부터: n^2 + 5n + 200"""
+    n^2 + 5n + 250 (기본 50 증가)"""
     w = 1 + GOLDWALLET_RATE * rcount("goldwallet")    # 황금 지갑
     if s.get("endless"):
-        return with_greed((level ** 2 + 5 * level + 200) * w)
-    return with_greed(((level - 1) ** 2 + 100) * w)
+        return with_greed((level ** 2 + 5 * level + 250) * w)
+    return with_greed(((level - 1) ** 2 + 150) * w)
 
 
 def price_mult():
@@ -5050,7 +5050,7 @@ elif s.phase == "pick":
             b = s.balls[i]
             kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
                     "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
-            label = f"❄️ {kind}  \n피해 {b['v']}" + (" ☠️" if b.get("dtrap") else "")
+            label = f"❄️ {kind}  \n피해 {abcd(b['v'])}" + (" ☠️" if b.get("dtrap") else "")
         if i in s.sel:
             label += " ✅"
         if i == s.trap_idx:
