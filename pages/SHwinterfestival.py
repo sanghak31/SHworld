@@ -164,10 +164,10 @@ ABILITIES = {
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
-        eff=lambda lv: 5 * (lv - 1),                  # 반사된 눈덩이 추가 피해 +5씩
+        eff=lambda lv: 10 * (lv - 1),                 # 반사된 눈덩이 피해 +10%씩
         desc="사용시 적의 눈덩이를\n반사합니다",
         up_name="반사 강화",
-        up="반사된 눈덩이의 추가 피해량이 +{a}→+{b}{ro} 증가합니다"),
+        up="반사된 눈덩이의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
     "swap": dict(
         name="교체", icon="🔄", kind="post", cd=4,
         eff=lambda lv: 3 * (lv - 1),                  # 교체된 눈덩이 추가 피해 +3씩
@@ -265,6 +265,11 @@ def eff(k, lv=None):
     return ABILITIES[k]["eff"](lv) if lv > 0 else 0
 
 
+def sac_cost():
+    """피의 희생 체력 소모량 (심장 보호대: 절반)"""
+    return SACRIFICE_HP // 2 if rcount("heartguard") else SACRIFICE_HP
+
+
 def cd_of(k):
     """쿨타임 (신속 곡괭이: 파밍 -1 / 신속 양손잡이: -2 / 신속의 불꽃: 점화 -1, 최소 1)"""
     cd = ABILITIES[k]["cd"]
@@ -278,6 +283,8 @@ def cd_of(k):
         cd = max(1, cd - 2)
     if k == "ignite" and rcount("igniteswift"):  # 신속의 불꽃
         cd = max(1, cd - 1)
+    if k == "reflect" and rcount("mirrorcycle"):   # 순환의 거울: 반사 쿨타임 -3
+        cd = max(1, cd - 3)
     if k == "bless" and rcount("blessinf"):      # 무한의 축복: 쿨타임 1
         cd = min(cd, 1)
     return cd
@@ -296,7 +303,7 @@ def desc_of(k, lv=None):
         return a["desc"] + (f"\n(상대가 받는 피해 +{p}%)" if p else "")
     if k in BONUS_LABEL:
         p = eff(k, lv)
-        unit = "%" if k == "merge" else ""
+        unit = "%" if k in ("merge", "reflect") else ""
         # 설명 끝의 추가 피해 표시는 짧게 (강화 카드 문구는 BONUS_LABEL 그대로)
         label = {"merge": "눈덩이의 피해", "reflect": "눈덩이의 피해량"}.get(k, BONUS_LABEL[k])
         return a["desc"] + (f"\n({label} +{p}{unit})" if p else "")
@@ -325,7 +332,7 @@ def up_desc_of(k, lv=None, step=1):
     if k == "freeze" and a_ == 0:
         return f"빙결 사용시 상대방이\n받는 피해 +{b_}% 증가"
     if k in BONUS_LABEL and a_ == 0:
-        return f"{BONUS_LABEL[k]} +{b_}{'%' if k == 'merge' else ''}"
+        return f"{BONUS_LABEL[k]} +{b_}{'%' if k in ('merge', 'reflect') else ''}"
     return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
 
 
@@ -461,7 +468,8 @@ def hp_mult(level):
 
 
 # ---------------------------------------------------------------- 유물 / 상점 (레벨 10, 20, 30 ... 클리어마다 상점)
-SHOP_EVERY = 10                 # 이 레벨의 배수를 클리어할 때마다 상점이 찾아옴
+SHOP_EVERY = 10                 # 첫 상점: 레벨 10 클리어
+SHOP_GAP = 5                    # 그 뒤로는 5레벨마다 (15, 20, 25 ...)
 SHOP_REROLL_BASE, SHOP_REROLL_UP = 500, 1.5   # 상점 리롤: 500골드, 쓸 때마다 50%씩 비싸짐
 RELIC_PRICE_UP = 2              # 같은 유물은 살 때마다 가격 2배 (+100%)
 GRADES = {   # 등급: (중요도, 테두리 색)
@@ -610,9 +618,9 @@ RELICS = {
              "desc": "점화 사용시\n같은 데미지를 다음 2턴간\n턴 시작시 줍니다"},
     "ignitesear": {"name": "작열의 불꽃", "icon": "☄️", "grade": "신화", "price": 70000, "stack": False,
              "desc": "점화가 잃은 체력의\n10%만큼의\n추가피해를 줍니다"},
-    "mirroramp": {"name": "증폭의 거울", "icon": "🔆", "grade": "영웅", "price": 15000, "stack": False,
-             "desc": "반사된 눈덩이의\n피해량이 20% 증가합니다"},
-    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "전설", "price": 35000, "stack": False,
+    "mirrorcycle": {"name": "순환의 거울", "icon": "🔁", "grade": "전설", "price": 30000, "stack": False,
+                    "desc": "반사의 쿨타임이\n3 감소합니다"},
+    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "영웅", "price": 35000, "stack": False,
              "desc": "반사를 사용하지 않아도\n받은 피해량의 10%만큼\n반사합니다"},
     "mirrorgrudge": {"name": "원한의 거울", "icon": "🪞", "grade": "신화", "price": 130000, "stack": False,
                        "desc": "반사된 눈덩이가\n나의 눈덩이의 피해량만큼\n데미지가 증가합니다"},
@@ -693,7 +701,7 @@ RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target"
             "farmrest": "farming", "padding2": "padding", "padleather": "padding", "padbounce": "padding",
             "rocksplit": "rock", "rocksmash": "rock", "rockgiant": "rock",
             "rollatk": "roll", "rollchain": "roll", "rolltac": "roll",
-            "radarswift": "radar", "radaramp": "radar", "radarclean": "radar", "ambiswift": "ambi", "ambicurse": "ambi", "ambismash": "ambi", "trapbleed": "trap", "trapchain": "trap", "trapsmash": "trap", "igniteswift": "ignite", "igniteburn": "ignite", "ignitesear": "ignite", "mirroramp": "reflect", "glassshard": "reflect", "mirrorgrudge": "reflect",
+            "radarswift": "radar", "radaramp": "radar", "radarclean": "radar", "ambiswift": "ambi", "ambicurse": "ambi", "ambismash": "ambi", "trapbleed": "trap", "trapchain": "trap", "trapsmash": "trap", "igniteswift": "ignite", "igniteburn": "ignite", "ignitesear": "ignite", "mirrorcycle": "reflect", "glassshard": "reflect", "mirrorgrudge": "reflect",
             "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge",
             "gloves": ("freeze", "ambi"),       # 콜라보 유물(초월): 두 능력을 모두 가져야 함
             "flamebless": ("bless", "ignite"), "icetome": ("freeze", "frost"), "lustheart": ("sacrifice", "bloodlust"), "guardsuit": ("padding", "roll"), "thornrock": ("trap", "rock"), "blessrobe": ("bless", "bloodlust"), "wealthbless": ("bless", "farming"), "lustlens": ("focus", "bloodlust")}
@@ -714,7 +722,6 @@ SMASH_MAX_RATE = 0.1            # 강타 양손잡이·강타 가시: 상대 최
 TRAPCHAIN_CD = 2                # 연쇄 가시: 발동시 가시 함정 쿨타임 -2
 DOT_TURNS = 2                   # 출혈 가시·소각의 불꽃: 다음 2턴 턴 시작마다 같은 피해
 IGNITESEAR_RATE = 0.1           # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
-MIRRORAMP_RATE = 20             # 증폭의 거울: 반사 피해 +20%
 GLASS_RATE = 0.1                # 유리 조각: 받은 피해의 10% 반사
 SWAPAMP_RATE = 20               # 증폭 교체: 교체된 눈덩이 피해 +20%
 CUSTARD_MAX = 2                 # 슈크림 첨가: 붕어빵 사용시 최대 체력 +2
@@ -882,9 +889,9 @@ def buy_relic(k):
 
 # ---------------------------------------------------------------- 저주 (레벨 10, 20, 30 ... 클리어마다 하나 선택)
 CURSE_FIRST = 10            # 첫 저주: 레벨 10 클리어
-# 저주 레벨: 10, 20, 25, 30, 34, 38, 42, 46, 50, 52, 54, 56, 58, 60, 61, 62, 63 ...
-# (간격: 10 → 5 두 번 → 4 다섯 번 → 2 다섯 번 → 그 뒤로는 매 레벨)
-CURSE_GAPS = [10, 5, 5, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2]
+# 저주 레벨: 10, 15, 20, 24, 28, 32, 34, 36, 38, 40, 41, 42 ...
+# (간격: 5 두 번 → 4 세 번 → 2 네 번 → 그 뒤로는 매 레벨)
+CURSE_GAPS = [5, 5, 4, 4, 4, 2, 2, 2, 2]
 
 
 def is_curse_level(level):
@@ -1552,7 +1559,9 @@ def reset_game():
         if has_node(node) and not (is_classic() and ab in CLASSIC_EXCLUDE) and not is_maxed(ab):
             gain(ab)
     for node, rk in (("1-1-2-2", "sand"), ("1-1-2-2-1", "sand"), ("1-1-2-2-1-1", "sand"),     # 상비 모래
-                     ("1-1-3-2", "cloak"), ("1-1-3-2-1", "cloak"), ("1-1-3-2-1-1", "cloak")):   # 상비 망토
+                     ("1-1-3-2", "cloak"), ("1-1-3-2-1", "cloak"), ("1-1-3-2-1-1", "cloak"),   # 상비 망토
+                     ("1-1-4-2", "target"), ("1-1-4-2-1", "target"), ("1-1-4-2-1-1", "target"),   # 상비 과녁
+                     ("1-1-6-2", "sprout"), ("1-1-6-2-1", "sprout"), ("1-1-6-2-1-1", "sprout")):  # 상비 새싹
         if has_node(node):
             buy_relic(rk)
     start_level(1)
@@ -1742,7 +1751,7 @@ def clear_level():
     # 레벨 10, 20, 30 ... 클리어: 상점 (저주가 있으면 저주를 고른 다음, 능력 선택 전)
     s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
     if s.shop_pending:
-        s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
+        s.next_shop = s.level + SHOP_GAP + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
         s.gift_msg = None
         if has_node("6-2") and not s.get("gift_done"):   # 잠재력 '상점의 인심': 첫 상점에서 일반 유물 하나
             s.gift_done = True
@@ -1981,6 +1990,8 @@ if "turn" not in s:
     s.turn = 1                            # 하던 게임은 그대로 두고 턴 수만 새로 셈
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
+if any(k not in RELICS for k in s.get("relics", {})):   # 없어진 유물 정리 (증폭의 거울 등)
+    s.relics = {k: v for k, v in s.relics.items() if k in RELICS}
 # 없어진 능력·눈덩이 정리 (쿠키 드롭, 쿠키)
 if any(k not in ABILITIES for k in s.abilities):
     keep = [i for i, k in enumerate(s.abilities) if k in ABILITIES]
@@ -2198,6 +2209,7 @@ def restore(blob):
         s[k] = _dec(v)
     s.queue, s.my_delta, s.opp_delta, s.head_msg, s.confirm_quit = [], 0, 0, None, False
     s.endless = True                      # 예전 기록도 항상 무한모드
+    s.relics = {k: v for k, v in s.get("relics", {}).items() if k in RELICS}   # 없어진 유물은 빼고
     cd = list(s.get("cd", []))[:len(s.get("abilities", []))]
     s.cd = cd + [0] * (len(s.get("abilities", [])) - len(cd))   # 능력 수와 쿨타임 칸 수 맞추기
     s.screen = "game"                     # phase 'start_pending'(능력 선택 직후 자동 저장)은 게임 화면에서 다음 레벨 시작
@@ -2434,6 +2446,12 @@ POT_NODES = {
     "1-1-5": ("🤑", "기초 탐욕", "게임 시작시 탐욕을 하나 얻습니다", 8000),
     "1-1-5-1": ("🤑", "추가 기초 탐욕", "게임 시작시 탐욕을 하나 더 얻습니다", 60000),
     "1-1-5-1-1": ("🤑", "최종 추가 기초 탐욕", "게임 시작시 탐욕을 하나 더 얻습니다", 230000),
+    "1-1-4-2": ("🎯", "상비 과녁", "게임 시작시 과녁을 하나 얻습니다", 160000),
+    "1-1-4-2-1": ("🎯", "추가 상비 과녁", "게임 시작시 과녁을 하나 더 얻습니다", 960000),
+    "1-1-4-2-1-1": ("🎯", "최종 상비 과녁", "게임 시작시 과녁을 하나 더 얻습니다", 3200000),
+    "1-1-6-2": ("🌱", "상비 새싹", "게임 시작시 자연의 새싹을 하나 얻습니다", 80000),
+    "1-1-6-2-1": ("🌱", "추가 상비 새싹", "게임 시작시 자연의 새싹을 하나 더 얻습니다", 950000),
+    "1-1-6-2-1-1": ("🌱", "최종 상비 새싹", "게임 시작시 자연의 새싹을 하나 더 얻습니다", 2100000),
     "1-1-6": ("🌿", "기초 재생 훈련", "게임 시작시 재생력을 하나 얻습니다", 4000),
     "1-1-6-1": ("🌿", "추가 기초 재생 훈련", "게임 시작시 재생력을 하나 더 얻습니다", 20000),
     "1-1-6-1-1": ("🌿", "최종 기초 재생 훈련", "게임 시작시 재생력을 하나 더 얻습니다", 160000),
@@ -3280,11 +3298,11 @@ def dex_screen():
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
         f'<div class="dx-sec" id="dx-relic">상시 유물 ({len(normal)})</div>'
-        f'<div class="dx-sub">레벨 10, 20, 30 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
+        f'<div class="dx-sub">레벨 10, 15, 20, 25 ...을 클리어할 때마다 상점에서 골드로 살 수 있어요</div>'
         f'<div class="dx-grid">{"".join(dex_relic(k) for k in relic_order(normal))}</div>'
         f'{dex_unique_relics()}'
         f'<div class="dx-sec" id="dx-curse">저주 ({len(CURSES)})</div>'
-        f'<div class="dx-sub">레벨 10, 20, 25, 30, 34 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-sub">레벨 10, 15, 20, 24, 28 ...을 클리어할 때마다 저주를 하나 골라야 해요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>',
         unsafe_allow_html=True,
     )
@@ -4269,9 +4287,8 @@ def compute_throw():
         else:
             ai_text = str(ai_b["v"])
         # 반사 피해: 눈보라 + 반사 강화 + 원한의 거울(내 눈덩이 피해) → 증폭의 거울 +20%
-        rn = storm_val(av) + eff("reflect") + (c["total"] if rcount("mirrorgrudge") else 0)
-        if rcount("mirroramp"):
-            rn = int(rn * (100 + MIRRORAMP_RATE) / 100 + 0.5)
+        rn = int(storm_val(av) * (100 + eff("reflect")) / 100 + 0.5)   # 반사 강화: 피해 +10%씩
+        rn += c["total"] if rcount("mirrorgrudge") else 0               # 원한의 거울
         c["reflect_n"] = rn
         if reflect and rn != ai_b["v"]:           # 반사: 추가 피해를 + 형태로 표시
             ai_text = f"{ai_b['v']}+{rn - ai_b['v']}"
@@ -5215,6 +5232,8 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "reflect" and not ai_attack)
                    or (s.abilities[i] == "swap" and not can_swap)
                    or (s.abilities[i] == "fishbread" and logical_hp("my") >= s.my_max)
+                   # 피의 희생: 체력이 소모량(2, 심장 보호대면 1) 이하면 사용 불가
+                   or (s.abilities[i] == "sacrifice" and logical_hp("my") <= sac_cost())
                    # 패딩 착용과 반사는 함께 쓸 수 없음
                    or (s.abilities[i] == "padding" and "reflect" in act)
                    or (s.abilities[i] == "reflect" and "padding" in act)
@@ -5239,10 +5258,12 @@ elif s.phase == "throw":
                     s.queue += resolve_throw(skip_me=True)   # 상대는 고른 눈덩이를 그대로 던짐
                 else:
                     s.queue += p.steps
+            elif s.abilities[clicked] == "sacrifice" and logical_hp("my") <= sac_cost():
+                s.head_msg = "🫀 체력이 부족해서 피의 희생을 쓸 수 없어요"   # 쓰러지지 않게 막음
             elif s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
                 use_ability(clicked)
                 s.sac_n = s.get("sac_n", 0) + 1
-                hp_cost = SACRIFICE_HP // 2 if rcount("heartguard") else SACRIFICE_HP   # 심장 보호대: -50%
+                hp_cost = sac_cost()                  # 심장 보호대: -50%
                 p = Plan()
                 if not p.dead("my"):
                     # 유물 효과는 따로 로그를 띄우지 않고 한 줄에 붙임 (여러 번 눌러도 빠르게)
