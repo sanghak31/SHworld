@@ -1627,14 +1627,23 @@ def cancel_mode():
 STORM_TURN_1 = 5            # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5
 STORM_TURN_2 = 10           # 이 턴 수만큼 승부가 안 나면 다음 턴부터 +5 그리고 2배
 STORM_PLUS = 5
-STORM_MULT = 2
+STORM_STEP = 5              # 그 뒤로 5턴마다 배율 +1 (2배 → 3배 → 4배 ...)
 
 
 def storm_stage():
-    """0: 없음 / 1: +5 / 2: +5 그리고 2배"""
+    """0: 없음 / 1: +5 / 2: +5 그리고 2배 / 3: 3배 / 4: 4배 ... (10턴 뒤로 5턴마다 한 단계)"""
     done = s.turn - 1                         # 이미 끝난 턴 수
-    base = 2 if done >= STORM_TURN_2 else 1 if done >= STORM_TURN_1 else 0
+    if done >= STORM_TURN_2:
+        base = 2 + (done - STORM_TURN_2) // STORM_STEP
+    else:
+        base = 1 if done >= STORM_TURN_1 else 0
     return max(base, s.get("storm_forced", 0))  # 저주 '기상 악화'로 바로 시작한 단계
+
+
+def storm_mult(st_=None):
+    """눈보라 배율: 2단계 2배, 3단계 3배 ... (1단계 이하는 1배)"""
+    st_ = storm_stage() if st_ is None else st_
+    return st_ if st_ >= 2 else 1
 
 
 def storm_val(v, opp=False):
@@ -1645,7 +1654,7 @@ def storm_val(v, opp=False):
     if st_ >= 1:
         v += STORM_PLUS * boost
     if st_ >= 2:
-        v *= 1 + (STORM_MULT - 1) * boost
+        v *= 1 + (storm_mult(st_) - 1) * boost
     return v
 
 
@@ -1667,7 +1676,7 @@ def end_round():
     after = storm_stage()
     if after != before:                       # 눈보라 시작 / 강해짐 알림
         msg = (f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS}" if after == 1
-               else f"🌨️ 눈보라! 눈덩이 피해 +{STORM_PLUS} 그리고 {STORM_MULT}배!")
+               else f"🌨️ 눈보라가 거세졌어요! 눈덩이 피해 +{STORM_PLUS} 그리고 {storm_mult(after)}배!")
         s.queue.append({"msg": msg, "my": 0, "opp": 0, "pause": 1.2})
     p = Plan()                                # 저주: 대기 오염·구멍 뚫린 주머니 (턴 시작마다)
     if maxhp_zero_death(p):
@@ -3893,7 +3902,7 @@ def draw_scene(fx=None, ball="snow"):
         balls += (f'<div class="skull sk-{death[0]}" style="animation-delay: -{now - death[1]:.2f}s">'
                   '💀</div>')
     # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
-    stage = storm_stage() if s.phase in ("show", "pick", "throw") else 0
+    stage = min(storm_stage(), 2) if s.phase in ("show", "pick", "throw") else 0   # 눈 그림은 2단계까지
     # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
     count, speed, start, sizes = {0: (14, 1.0, 0, (3, 4, 4, 5, 6)),
                                   1: (60, 0.45, -40, (3, 4, 5, 5, 6)),
@@ -4544,8 +4553,8 @@ if s.get("gain_msg"):
 if s.phase in ("show", "pick", "throw") and storm_stage():
     _b = 1 + ccount("stormup")
     st.warning(f"눈보라! 눈덩이 피해 +{STORM_PLUS}"
-               + (f" 그리고 {STORM_MULT}배!" if storm_stage() == 2 else "")
-               + (f" (상대 눈덩이 +{STORM_PLUS * _b}" + (f" 그리고 {1 + (STORM_MULT - 1) * _b}배" if storm_stage() == 2 else "")
+               + (f" 그리고 {storm_mult()}배!" if storm_stage() >= 2 else "")
+               + (f" (상대 눈덩이 +{STORM_PLUS * _b}" + (f" 그리고 {1 + (storm_mult() - 1) * _b}배" if storm_stage() >= 2 else "")
                   + ")" if _b > 1 else ""), icon="🌨️")
 
 # 거대 눈덩이가 이번 판에서 처음 나온 턴에만: 피할 수 없다는 안내 (눈보라 알림과 같은 자리)
