@@ -1507,7 +1507,7 @@ def reset_game():
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
     s.run_id = os.urandom(6).hex()        # 이번 판 번호 (SNP를 같은 판에서 두 번 받지 않게)
-    s.snp_settled, s.snp_msg = False, None
+    s.snp_settled, s.snp_msg, s.save_wiped = False, None, False
     pot = my_pot() if "my_pot" in globals() else None   # 잠재력 강화: 로그인한 회원의 해금 노드 (처음 접속 때는 아직 없음)
     s.pot_nodes = list(pot["nodes"]) if pot else []
     s.my_max += 10 * has_node("1") + 10 * has_node("1-1")      # 기초 훈련 / 추가 기초 훈련
@@ -2194,6 +2194,22 @@ def save_get(code):
         return ws.cell(codes.index(code) + 1, 2).value
     rec = _file_saves().get(code)
     return rec["data"] if rec else None
+
+
+def save_delete(code):
+    """코드의 저장 기록을 지움 (없으면 그냥 넘어감)"""
+    s.acct_info_key = None
+    conf = _sheet_conf()
+    if conf is not None:
+        ws = _save_ws(conf)
+        codes = ws.col_values(1)
+        for r in reversed([i + 1 for i, c in enumerate(codes) if i and c == code]):
+            ws.delete_rows(r)
+        return
+    data = _file_saves()
+    if data.pop(code, None) is not None:
+        with open(SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
 
 
 def save_peek(code):
@@ -4511,6 +4527,12 @@ if s.phase == "lose":
     if record_best():
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
+    if s.get("user") and not s.get("save_wiped"):        # 게임이 끝났으니 이어하기 기록 삭제
+        s.save_wiped = True
+        try:
+            save_delete(acct_code())
+        except Exception as e:
+            st.warning(f"이어하기 기록을 지우지 못했어요: {e}")
     if s.get("user") and not s.get("snp_settled"):       # 잠재력: 이번 판 SNP 정산
         s.snp_settled = True
         try:
