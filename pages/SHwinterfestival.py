@@ -620,7 +620,7 @@ RELICS = {
              "desc": "점화가 잃은 체력의\n10%만큼의\n추가피해를 줍니다"},
     "mirrorcycle": {"name": "순환의 거울", "icon": "🔁", "grade": "전설", "price": 30000, "stack": False,
                     "desc": "반사의 쿨타임이\n3 감소합니다"},
-    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "영웅", "price": 35000, "stack": False,
+    "glassshard": {"name": "유리 조각", "icon": "🔷", "grade": "영웅", "price": 18000, "stack": False,
              "desc": "반사를 사용하지 않아도\n받은 피해량의 10%만큼\n반사합니다"},
     "mirrorgrudge": {"name": "원한의 거울", "icon": "🪞", "grade": "신화", "price": 130000, "stack": False,
                        "desc": "반사된 눈덩이가\n나의 눈덩이의 피해량만큼\n데미지가 증가합니다"},
@@ -2184,7 +2184,7 @@ SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saves.json
 SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
-SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
+SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "coupon_msg", "fast",
@@ -3416,29 +3416,33 @@ with st.container(key="fastmode"):            # 오른쪽 아래 구석: 고속 
               on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
+@st.dialog("🏳️ 포기")
+def quit_dialog(cleared=None):
+    """포기 확인 팝업: 예 → 기록 등록 화면으로 / 아니오 → 닫기
+    cleared: 클리어로 인정할 레벨 (None이면 지금 화면으로 판단)"""
+    st.markdown("### 정말 포기하시겠습니까?")
+    q1, q2 = st.columns(2)
+    if q1.button("예", key="qd_yes", use_container_width=True, type="primary"):
+        s.confirm_quit = False
+        s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
+        s.over_reason = "quit"
+        if cleared is not None:
+            s.quit_cleared = cleared
+        elif s.phase in ("clear", "victory", "curse", "purify", "shop"):   # 방금 깬 레벨까지 클리어로 인정
+            s.quit_cleared = s.level
+        s.phase = "lose"                  # 기록 등록 화면으로
+        st.rerun()
+    if q2.button("아니오", key="qd_no", use_container_width=True):
+        st.rerun()
+
+
 with st.sidebar:
     if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
         s.screen = "title"                # 처음 화면으로 (다시 시작하면 레벨 1부터)
         st.rerun()
-    if s.phase != "lose":                 # 포기: 한 번 더 물어본 뒤 기록 등록 화면으로
-        if not s.get("confirm_quit"):
-            if st.button("🏳️ 포기", key="quit", use_container_width=True):
-                s.confirm_quit = True
-                st.rerun()
-        else:
-            st.warning("정말 포기할까요?")
-            q1, q2 = st.columns(2)
-            if q1.button("포기", key="quit_yes", use_container_width=True, type="primary"):
-                s.confirm_quit = False
-                s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
-                s.over_reason = "quit"
-                if s.phase in ("clear", "victory", "curse", "purify", "shop"):   # 방금 깬 레벨까지 클리어로 인정
-                    s.quit_cleared = s.level
-                s.phase = "lose"
-                st.rerun()
-            if q2.button("계속", key="quit_no", use_container_width=True):
-                s.confirm_quit = False
-                st.rerun()
+    if s.phase != "lose":                 # 포기: 팝업으로 한 번 더 물어본 뒤 기록 등록 화면으로
+        if st.button("🏳️ 포기", key="quit", use_container_width=True):
+            quit_dialog()
     save_sidebar(in_game=True)
     st.header("내 능력")
     st.caption("이미 가진 능력을 다시 얻으면 강화돼요.")
@@ -4564,11 +4568,7 @@ if s.phase == "victory":
         s.phase = "clear"                 # 평소처럼 능력을 하나 고른 뒤 레벨 11 시작
         st.rerun()
     if c2.button("🏳️ 포기하기", key="bigbtn_restart", use_container_width=True):
-        s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
-        s.over_reason = "quit"
-        s.quit_cleared = FINAL_LEVEL      # 마지막 레벨까지 모두 깬 상태에서 포기
-        s.phase = "lose"                  # 기록 등록 화면으로
-        st.rerun()
+        quit_dialog(FINAL_LEVEL)          # 마지막 레벨까지 모두 깬 상태에서 포기
     st.stop()
 
 if s.phase == "curse":
@@ -4609,12 +4609,7 @@ if s.phase == "curse":
         st.rerun()
     if s.endless:
         if st.button("🏳️ 포기하기", key="bigbtn_curse_quit", use_container_width=True):
-            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
-            s.over_reason = "quit"
-            s.quit_cleared = s.level              # 방금 깬 레벨까지 클리어
-            s.confirm_quit = False
-            s.phase = "lose"
-            st.rerun()
+            quit_dialog(s.level)                  # 방금 깬 레벨까지 클리어
     st.stop()
 
 if s.phase == "shop":
@@ -4681,12 +4676,7 @@ if s.phase == "shop":
         st.rerun()
     if s.endless:
         if st.button("🏳️ 포기하기", key="bigbtn_shop_quit", use_container_width=True):
-            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
-            s.over_reason = "quit"
-            s.quit_cleared = s.level              # 방금 깬 레벨까지 클리어
-            s.confirm_quit = False
-            s.phase = "lose"
-            st.rerun()
+            quit_dialog(s.level)                  # 방금 깬 레벨까지 클리어
     st.stop()
 
 if s.phase == "purify":
@@ -4839,12 +4829,7 @@ if s.phase == "clear":
         if is_classic():
             st.write("")
         if st.button("🏳️ 포기하기", key="bigbtn_clear_quit", use_container_width=True):
-            s.queue, s.my_delta, s.opp_delta, s.head_msg = [], 0, 0, None
-            s.over_reason = "quit"
-            s.quit_cleared = s.level          # 방금 깬 레벨까지 클리어
-            s.confirm_quit = False
-            s.phase = "lose"                  # 기록 등록 화면으로
-            st.rerun()
+            quit_dialog(s.level)              # 방금 깬 레벨까지 클리어
     st.stop()
 
 if s.phase == "lose":
