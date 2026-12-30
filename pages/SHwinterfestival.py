@@ -1688,10 +1688,12 @@ def clear_level():
         s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive" and can_offer(k)
                    and not (k in ENDLESS_ONLY and not s.endless) and not (is_classic() and k in CLASSIC_EXCLUDE)]
         s.offer_all = "상시"
-    elif s.level == 2 and has_node("2-2"):             # 잠재력 '전략적 선택': 모든 사용 능력 중 하나
+    elif s.level == 2 and has_node("3"):               # 잠재력 '전략적 선택': 모든 사용 능력 중 하나
         s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive" and can_offer(k)
                    and not (is_classic() and k in CLASSIC_EXCLUDE)]
         s.offer_all = "사용"
+    s.picks_left = 2 if ((s.level == 1 and has_node("2-2"))          # 잠재력 '욕심 전략 훈련': 2개 선택
+                         or (s.level == 2 and has_node("3-1"))) else 1   # '욕심 전략적 선택': 2개 선택
     if s.level == 1 and has_node("2-1"):               # 잠재력 '상급 전략 훈련': 첫 라운드 보상은 무료 강화
         s.offer_boost, s.boost_paid, s.boost_blood = True, 0, 0
     if rcount("upstone") and random.random() < UPSTONE_P and any(boostable(k) for k in s.offer):
@@ -2347,9 +2349,12 @@ POT_NODES = {
     "1-2-1": ("💰", "상급 자본", "게임 시작시 1000골드를 추가로 얻습니다", 5000),
     "2":     ("🧭", "전략적 훈련", "첫 라운드 승리시 모든 상시 능력 중에서 능력을 하나 고릅니다", 8000),
     "2-1":   ("✨", "상급 전략 훈련", "첫 라운드 승리시 얻는 모든 능력이 강화됩니다", 15000),
-    "2-2":   ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
+    "2-2":   ("🤑", "욕심 전략 훈련", "첫 라운드 승리시 2개의 능력을 선택합니다", 20000),
+    "3":     ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
+    "3-1":   ("🤑", "욕심 전략적 선택", "두번째 라운드 승리시 2개의 능력을 선택합니다", 25000),
 }
-POT_VERSION = 2                 # 2: 예전 '2-1'(전략적 선택)이 '2-2'로 바뀜
+POT_VERSION = 3                 # 전략적 선택: 처음엔 '2-1' → 2판에 '2-2' → 3판부터 '3'
+POT_MOVE = {1: {"2-1": "3"}, 2: {"2-2": "3"}}   # 예전 판 기록의 노드 번호 옮기기
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
 
@@ -2379,8 +2384,8 @@ def pot_load(uid):
             raw = None
     data = json.loads(raw) if raw else {}
     nodes = list(data.get("nodes", []))
-    if data.get("v", 1) < 2:              # 예전 기록: '2-1'(전략적 선택)을 '2-2'로 옮김
-        nodes = ["2-2" if k == "2-1" else k for k in nodes]
+    move = POT_MOVE.get(data.get("v", 1), {})   # 예전 기록: 전략적 선택을 지금 번호('3')로 옮김
+    nodes = [move.get(k, k) for k in nodes]
     return {"snp": int(data.get("snp", 0)), "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION}
 
 
@@ -4434,7 +4439,11 @@ if s.phase == "clear":
     if s.get("curse_msg"):
         st.warning(s.curse_msg)
     if s.get("offer_all"):
-        st.subheader(f"🧭 잠재력! 모든 {s.offer_all} 능력 중에서 하나를 고르세요")
+        st.subheader(f"🧭 잠재력! 모든 {s.offer_all} 능력 중에서 고르세요"
+                     + (f" (🤑 {s.picks_left}개 고를 수 있어요)" if s.get("picks_left", 1) > 1 else ""))
+    elif s.get("picks_left", 1) > 1:
+        greedy = "욕심 전략 훈련" if s.level == 1 else "욕심 전략적 선택"
+        st.subheader(f"🤑 {greedy}! 능력을 고르세요 ({s.picks_left}개 고를 수 있어요)")
     else:
         st.subheader("능력을 하나 고르세요 (3가지 중 1)")
     pairs = []                                # 3장씩 한 줄 (전략적 훈련은 여러 줄)
@@ -4476,6 +4485,12 @@ if s.phase == "clear":
                 g = with_greed(GREEDPOUCH_GOLD * rcount("greedpouch"))
                 s.gold += g
                 s.gain_msg = f"💰 탐욕의 주머니! +{g:,}골드"
+            if s.get("picks_left", 1) > 1:     # 욕심 전략 훈련: 남은 선택지에서 하나 더
+                s.picks_left -= 1
+                s.offer = [x for x in s.offer if x != k]
+                if s.offer:
+                    st.rerun()
+            s.picks_left = 1
             s.offer_boost = False
             autosave_and_next()                # 로그인했으면 자동 저장
             st.rerun()
