@@ -1606,7 +1606,6 @@ def use_ability(idx):
 
 
 FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
-FAST_FRAMES = 8            # 고속 모드: 체력 변화를 그리는 횟수도 줄임 (화면 그리기도 시간이 걸려서)
 POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
 DEATH_TIME = 1.4        # 사망 모션(해골) 길이(초)
 
@@ -2298,9 +2297,12 @@ def save_put(code, blob):
         ws = _save_ws(conf)
         codes = ws.col_values(1)
         rows = [i + 1 for i, c in enumerate(codes) if i and c == code]
-        for r in reversed(rows):              # 그전 기록은 지우고 (가장 최근 기록만 유지)
-            ws.delete_rows(r)
-        ws.append_row([code, blob, now], value_input_option="RAW")
+        if rows:                              # 이미 있으면 그 줄을 덮어씀 (지우고 새로 쓰는 것보다 시트 요청이 적음)
+            for r in reversed(rows[1:]):      # 혹시 여러 줄이면 나머지는 지움 (가장 최근 기록만 유지)
+                ws.delete_rows(r)
+            ws.update(range_name=f"A{rows[0]}:C{rows[0]}", values=[[code, blob, now]], value_input_option="RAW")
+        else:
+            ws.append_row([code, blob, now], value_input_option="RAW")
         return
     data = _file_saves()
     data[code] = {"data": blob, "date": now}
@@ -4105,8 +4107,9 @@ class Plan:
         return self.hp[who] <= 0
 
 
-BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 번에 반영 (큰 피해를 빨리)
-BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
+DRAIN_FRAMES = 10        # 체력 변화를 최대 몇 번에 나눠 그릴지 (그릴 때마다 서버가 화면을 보내서 적을수록 가벼움)
+FAST_DRAIN_FRAMES = 4    # 고속 모드
+ECO_DRAIN_FRAMES = 1     # 절약 모드: 한 번에 반영
 
 
 
@@ -4118,13 +4121,11 @@ def speed_mult():
 
 def animate(speed=1.0):
     """체력 변화량을 현재 HP에 반영. 변화량이 클수록 빠르게.
-    100 미만: 1씩 (약 DRAIN_TIME초), 100 이상: 여러 칸씩 BIG_DRAIN_FRAMES번에 (화면을 덜 그려서 더 빠름)"""
+    최대 DRAIN_FRAMES번만 그림 (HP 막대는 CSS로 부드럽게 줄어들어서 적게 그려도 자연스러움)"""
     big = max(abs(s.my_delta), abs(s.opp_delta))
     if big == 0:
         return
-    frames = big if big < BIG_DRAIN else BIG_DRAIN_FRAMES
-    if s.get("fast"):
-        frames = min(frames, FAST_FRAMES)
+    frames = min(big, ECO_DRAIN_FRAMES if s.get("eco") else FAST_DRAIN_FRAMES if s.get("fast") else DRAIN_FRAMES)
     chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
     interval = DRAIN_TIME * speed / frames     # speed 0.25: 4배 빠르게 (스킬의 무게·피의 희생)
     while s.my_delta or s.opp_delta:
