@@ -88,7 +88,6 @@ def draw_ball():
 #               ({a} = 지금 수치, {b} = 강화 후 수치, {ro} = 로/으로)
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 STAMINA_HP = 20             # 체력 훈련: 얻을 때마다 최대 체력 증가량
-SACRIFICE_HP = 2            # 피의 희생: 1번 쓸 때마다 잃는 체력
 FAST_LOG = 0.25             # 스킬의 무게 로그 간격 (보통의 1/4)
 SAC_LOG = 0.12              # 피의 희생 로그 간격 (연달아 누르니 더 빠르게)
 HALF_LOG = 0.5              # 시작 비용·저주의 여한·대기 오염 로그 간격 (보통의 1/2)
@@ -196,10 +195,10 @@ ABILITIES = {
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
         name="피의 희생", icon="🫀", kind="post", cd=0,        # 쿨타임 0: 한 턴에 몇 번이든 사용
-        eff=lambda lv: 40 * lv,                       # 1번 쓸 때마다 이번 눈덩이 피해 +40% (강화: +80%)
-        desc="사용시 체력을 2 잃습니다\n이번 눈덩이의 피해량이 {v}% 늘어납니다",
+        eff=lambda lv: 40 * lv,                       # 잃은 체력 1당 이번 눈덩이 피해 +40% (강화: +80%)
+        desc="사용시 체력을 절반 잃습니다\n잃은 체력 1당 이번 눈덩이의\n피해량이 {v}% 증가합니다",
         up_name="피의 희생 강화",
-        up="피의 희생의\n피해량 증가량 {a}%→{b}%"),
+        up="피의 희생의 잃은 체력 1당\n피해량 증가량 {a}%→{b}%"),
     "bloodlust": dict(
         name="살기의 축복", icon="🗡️", kind="post", cd=4,
         eff=lambda lv: 100 * lv,                      # 치명타가 나면 피해 +100% (강화: +200%)
@@ -265,9 +264,13 @@ def eff(k, lv=None):
     return ABILITIES[k]["eff"](lv) if lv > 0 else 0
 
 
-def sac_cost():
-    """피의 희생 체력 소모량 (심장 보호대: 절반)"""
-    return SACRIFICE_HP // 2 if rcount("heartguard") else SACRIFICE_HP
+def sac_hp():
+    """피의 희생: (실제로 잃는 체력, 피해 증가에 쳐 주는 체력)
+    지금 체력의 절반을 잃음 (내림). 심장 보호대: 잃는 체력은 절반(1/4)이지만 피해 증가는 그대로(절반만큼)"""
+    hp = max(0, logical_hp("my"))
+    credit = hp // 2
+    cost = hp // 4 if rcount("heartguard") else credit
+    return cost, credit
 
 
 def cd_of(k):
@@ -643,7 +646,7 @@ RELICS = {
     "focusamp": {"name": "증폭 사격", "icon": "🔭", "grade": "신화", "price": 50000, "stack": False,
                  "desc": "집중 사격 사용시\n치명타 피해량이\n200% 증가합니다"},
     "heartguard": {"name": "심장 보호대", "icon": "🦺", "grade": "영웅", "price": 15000, "stack": False,
-                 "desc": "피의 희생의\n체력 소모량이\n50% 감소합니다"},
+                 "desc": "피의 희생의\n체력 소모량이\n50% 감소합니다\n(피해 증가량은 그대로)"},
     "sacbleed": {"name": "집중 출혈", "icon": "💉", "grade": "전설", "price": 50000, "stack": False,
                  "desc": "피의 희생 사용시\n영구적으로 치명타 확률이\n1% 증가합니다"},
     "sacamp": {"name": "희생의 증폭", "icon": "❤️‍🔥", "grade": "신화", "price": 76000, "stack": False,
@@ -1405,6 +1408,7 @@ def new_round():
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
     s.turn_uses = 0                       # 저주 '제약': 이번 턴에 쓴 능력 수
     s.sac_n = 0                           # 피의 희생: 이번 턴에 쓴 횟수
+    s.sac_lost = 0                        # 피의 희생: 이번 턴에 피해 증가로 쳐 주는 잃은 체력
     s.pizza_on = False                    # 피자 붕어빵: 이번 턴 내 눈덩이 피해 +50%
     s.bless_dbl = None                    # 증폭 축복의 목걸이: 축복 2배를 받는 눈덩이
     s.swap_stole = False                  # 강탈 교체: 상대 눈덩이를 뺏었는지
@@ -3643,7 +3647,7 @@ def use_card(k, state, cd_left):
     tag = {"active": "적용중 · 다시 누르면 취소", "ready": "클릭으로 사용 가능",
            "cool": f"남은 쿨타임 : {cd_left}", "off": "사용 불가"}[state]
     if k == "sacrifice" and s.get("sac_n"):       # 피의 희생: 이번 턴에 쓴 횟수와 늘어난 피해
-        tag = f"{s.sac_n}회 사용 · 피해 +{s.sac_n * eff(k)}% · 더 누르면 추가"
+        tag = f"{s.sac_n}회 사용 · 피해 +{s.get('sac_lost', 0) * eff(k):,}% · 더 누르면 추가"
     return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
 
@@ -4282,8 +4286,8 @@ def compute_throw():
         if not (rock and first) and split_used < split_n and split_v:   # 분열 짱돌
             plus += split_v
             split_used += 1
-        if s.get("sac_n"):                    # 피의 희생: 쓴 횟수만큼 피해 증가
-            plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_n) / 100 + 0.5) - base
+        if s.get("sac_lost"):                 # 피의 희생: 잃은 체력 1당 피해 증가
+            plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_lost) / 100 + 0.5) - base
         if "roll" in act and rcount("rollatk"):   # 공격 구르기: 구르기 사용시 피해 +20%
             plus = int((base + plus) * (100 + ROLLATK_RATE) / 100 + 0.5) - base
         if s.swap_from is not None:               # 교체된 눈덩이
@@ -5297,8 +5301,8 @@ elif s.phase == "throw":
                    or (s.abilities[i] == "reflect" and not ai_attack)
                    or (s.abilities[i] == "swap" and not can_swap)
                    or (s.abilities[i] == "fishbread" and logical_hp("my") >= s.my_max)
-                   # 피의 희생: 체력이 소모량(2, 심장 보호대면 1) 이하면 사용 불가
-                   or (s.abilities[i] == "sacrifice" and logical_hp("my") <= sac_cost())
+                   # 피의 희생: 잃을 체력이 0이면(체력 1 이하, 심장 보호대면 3 이하) 사용 불가
+                   or (s.abilities[i] == "sacrifice" and sac_hp()[0] <= 0)
                    # 패딩 착용과 반사는 함께 쓸 수 없음
                    or (s.abilities[i] == "padding" and "reflect" in act)
                    or (s.abilities[i] == "reflect" and "padding" in act)
@@ -5323,12 +5327,13 @@ elif s.phase == "throw":
                     s.queue += resolve_throw(skip_me=True)   # 상대는 고른 눈덩이를 그대로 던짐
                 else:
                     s.queue += p.steps
-            elif s.abilities[clicked] == "sacrifice" and logical_hp("my") <= sac_cost():
+            elif s.abilities[clicked] == "sacrifice" and sac_hp()[0] <= 0:
                 s.head_msg = "🫀 체력이 부족해서 피의 희생을 쓸 수 없어요"   # 쓰러지지 않게 막음
             elif s.abilities[clicked] == "sacrifice":   # 피의 희생: 체력을 내고 피해 증가 (몇 번이든)
                 use_ability(clicked)
                 s.sac_n = s.get("sac_n", 0) + 1
-                hp_cost = sac_cost()                  # 심장 보호대: -50%
+                hp_cost, credit = sac_hp()            # 지금 체력의 절반 (심장 보호대: 잃는 체력만 절반)
+                s.sac_lost = s.get("sac_lost", 0) + credit
                 p = Plan()
                 if not p.dead("my"):
                     # 유물 효과는 따로 로그를 띄우지 않고 한 줄에 붙임 (여러 번 눌러도 빠르게)
@@ -5347,7 +5352,7 @@ elif s.phase == "throw":
                             s.ab_lv["sacrifice"] = s.ab_lv.get("sacrifice", 1) + 1
                             tags.append(f"❤️‍🔥 피의 희생 Lv{s.ab_lv['sacrifice']}")
                     p.step(" · ".join([f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 "
-                                       f"+{s.sac_n * eff('sacrifice')}%"] + tags),
+                                       f"+{s.sac_lost * eff('sacrifice'):,}%"] + tags),
                            my=-hp_cost, pause=0.2, fx="hurt", speed=SAC_LOG)
                     if p.dead("my"):
                         p.do("lose")
