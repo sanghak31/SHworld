@@ -1,4 +1,5 @@
 import base64
+import re
 import hashlib
 import hmac
 from html import escape as html_escape
@@ -498,7 +499,7 @@ RELICS = {
     "swiftpick": {"name": "신속 곡괭이", "icon": "⚒️", "grade": "영웅", "price": 20000, "stack": False,
                   "desc": "파밍의 쿨타임이\n1 감소합니다"},
     "redcloak": {"name": "붉은 망토", "icon": "🟥", "grade": "일반", "price": 1000, "stack": True,
-                 "desc": "받은 피해만큼\n골드를 얻습니다"},
+                 "desc": "받은 피해의 10배만큼\n골드를 얻습니다"},
     "shieldr": {"name": "방패", "icon": "🛡", "grade": "일반", "price": 2000, "stack": True,
                  "desc": "라운드 시작시\n보호막을 20 얻습니다"},
     "guardstone": {"name": "보호 스톤", "icon": "🔰", "grade": "일반", "price": 2000, "stack": True,
@@ -696,7 +697,9 @@ RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target"
             "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge",
             "gloves": ("freeze", "ambi"),       # 콜라보 유물(초월): 두 능력을 모두 가져야 함
             "flamebless": ("bless", "ignite"), "icetome": ("freeze", "frost"), "lustheart": ("sacrifice", "bloodlust"), "guardsuit": ("padding", "roll"), "thornrock": ("trap", "rock"), "blessrobe": ("bless", "bloodlust"), "wealthbless": ("bless", "farming"), "lustlens": ("focus", "bloodlust")}
-RELIC_AB_BONUS = 0.5            # 관련 능력이 있으면 중요도 +50%
+RELIC_AB_BONUS = 0.5            # 관련 상시 능력이 있으면 중요도 +50%
+UNIQUE_AB_BONUS = 1.5           # 고유 유물: 그 사용 능력이 있으면 중요도 +150%
+REDCLOAK_MULT = 10              # 붉은 망토: 받은 피해의 10배 골드
 FARMREST_HEAL, FARMREST_MAX = 5, 1   # 농부의 쉼터: 파밍시 회복 / 최대 체력 (1개마다)
 GIANTSWORD_RATE = 0.4           # 거인학살자의 검: 라운드 시작시 체력 차이의 40%
 PADLEATHER_RATE = 0.5           # 패딩 가죽: 패딩 착용시 상대 피해 -50%
@@ -810,7 +813,8 @@ def pick_relics(n):
     while pool and len(out) < n:
         w = [GRADES[RELICS[k]["grade"]][0] if RELICS[k]["grade"] == "초월"          # 초월: 중요도 1
              else GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1)
-             * (1 + RELIC_AB_BONUS if relic_ab_owned(k) else 1) for k in pool]
+             * (1 + (UNIQUE_AB_BONUS if relic_kind(k) == "unique" else RELIC_AB_BONUS) if relic_ab_owned(k) else 1)
+             for k in pool]
         k = random.choices(pool, weights=w)[0]
         out.append(k)
         pool.remove(k)
@@ -846,6 +850,22 @@ def relic_card(k, price_txt=None):
             f'<div class="icon">{r["icon"]}</div><div class="name">{r["name"]}</div>'
             f'<div class="tag" style="color:{color};">[{tag}]</div>'
             f'<div class="desc">{r["desc"].replace(chr(10), "<br>")}</div></div>')
+
+
+def gift_relics():
+    """상점의 인심으로 받을 수 있는 일반 유물 (가질 수 있는 것만)"""
+    return [k for k, r in RELICS.items() if r["grade"] == "일반"
+            and ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
+            and not (relic_kind(k) == "unique" and not relic_ab_owned(k))]
+
+
+def payback_rate():
+    """잠재력 '페이백': 1% → 고강도 5% → 초고강도 10%"""
+    if has_node("6-3-1-1"):
+        return 0.10
+    if has_node("6-3-1"):
+        return 0.05
+    return 0.01 if has_node("6-3") else 0
 
 
 def buy_relic(k):
@@ -1504,6 +1524,7 @@ def reset_game():
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
     s.creroll_free_used, s.cskip_free_used = 0, 0   # 잠재력 무료 저주 리롤·스킵을 쓴 횟수
+    s.gift_done, s.gift_choose, s.gift_msg = False, None, None   # 잠재력: 상점의 인심
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
@@ -1530,6 +1551,10 @@ def reset_game():
                      ("1-1-6", "regen"), ("1-1-6-1", "regen"), ("1-1-6-1-1", "regen")):    # 기초 재생 훈련
         if has_node(node) and not (is_classic() and ab in CLASSIC_EXCLUDE) and not is_maxed(ab):
             gain(ab)
+    for node, rk in (("1-1-2-2", "sand"), ("1-1-2-2-1", "sand"), ("1-1-2-2-1-1", "sand"),     # 상비 모래
+                     ("1-1-3-2", "cloak"), ("1-1-3-2-1", "cloak"), ("1-1-3-2-1-1", "cloak")):   # 상비 망토
+        if has_node(node):
+            buy_relic(rk)
     start_level(1)
 
 
@@ -1718,6 +1743,16 @@ def clear_level():
     s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
     if s.shop_pending:
         s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
+        s.gift_msg = None
+        if has_node("6-2") and not s.get("gift_done"):   # 잠재력 '상점의 인심': 첫 상점에서 일반 유물 하나
+            s.gift_done = True
+            cand = gift_relics()
+            if has_node("6-2-1") and cand:
+                s.gift_choose = cand                   # 인심 선택: 상점 화면에서 고름
+            elif cand:
+                k = random.choice(cand)
+                buy_relic(k)
+                s.gift_msg = f"🎁 상점의 인심! {RELICS[k]['icon']} {RELICS[k]['name']}을(를) 받았어요"
         welcome = 500 * has_node("6") + 3000 * has_node("6-1") + 10000 * has_node("6-1-1")
         s.welcome_msg = None
         if welcome:                                    # 잠재력 '상점의 환영': 상점에 오면 골드
@@ -2112,7 +2147,7 @@ SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
-             "pot", "pot_user", "pot_msg", "coupon_msg",
+             "pot", "pot_user", "pot_msg", "coupon_msg", "fast",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
@@ -2384,6 +2419,12 @@ POT_NODES = {
     "1-1-2": ("🪨", "상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 얻습니다", 500),
     "1-1-2-1": ("🪨", "추가 상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 더 얻습니다", 7000),
     "1-1-2-1-1": ("🪨", "최종 추가 상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 더 얻습니다", 80000),
+    "1-1-2-2": ("⏳", "상비 모래", "게임 시작시 모래를 하나 얻습니다", 140000),
+    "1-1-2-2-1": ("⏳", "추가 상비 모래", "게임 시작시 모래를 하나 더 얻습니다", 900000),
+    "1-1-2-2-1-1": ("⏳", "최종 상비 모래", "게임 시작시 모래를 하나 더 얻습니다", 7000000),
+    "1-1-3-2": ("🧣", "상비 망토", "게임 시작시 민첩 망토를 하나 얻습니다", 180000),
+    "1-1-3-2-1": ("🧣", "추가 상비 망토", "게임 시작시 민첩 망토를 하나 더 얻습니다", 800000),
+    "1-1-3-2-1-1": ("🧣", "최종 상비 망토", "게임 시작시 민첩 망토를 하나 더 얻습니다", 2800000),
     "1-1-3": ("🤸", "기초 민첩 훈련", "게임 시작시 민첩 훈련을 하나 얻습니다", 1500),
     "1-1-3-1": ("🤸", "추가 기초 민첩 훈련", "게임 시작시 민첩 훈련을 하나 더 얻습니다", 20000),
     "1-1-3-1-1": ("🤸", "최종 추가 기초 민첩 훈련", "게임 시작시 민첩 훈련을 하나 더 얻습니다", 270000),
@@ -2413,6 +2454,11 @@ POT_NODES = {
     "6":     ("🛒", "상점의 환영", "상점 입장시 500골드를 제공받습니다", 2000),
     "6-1":   ("🛒", "상점의 격한 환영", "상점 입장시 3000골드를 더 제공받습니다", 50000),
     "6-1-1": ("🛒", "상점의 더 격한 환영", "상점 입장시 10000골드를 더 제공받습니다", 420000),
+    "6-2":   ("🎁", "상점의 인심", "첫 상점 입장시 무작위 일반 유물을 하나 제공받습니다", 18000),
+    "6-2-1": ("🎁", "인심 선택", "상점의 인심으로 얻는 일반 유물을 선택할 수 있습니다", 70000),
+    "6-3":   ("💸", "페이백", "상점에서 유물을 구매시 유물 가격의 1%를 제공 받습니다", 5000),
+    "6-3-1": ("💸", "고강도 페이백", "페이백의 효과가 5배가 됩니다 (5%)", 60000),
+    "6-3-1-1": ("💸", "초고강도 페이백", "페이백의 효과가 10배가 됩니다 (10%)", 280000),
     "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
     "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
     "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
@@ -2883,7 +2929,7 @@ SIDE_BOARD_CSS = """
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
     backdrop-filter: blur(4px); font-size: 0.9rem;
-    max-height: calc(100vh - 7rem); overflow-y: auto; }
+    max-height: calc(100vh - 10.5rem); overflow-y: auto; }   /* 아래 구석은 고속 모드 버튼 자리 */
 .lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
 .lb-side table { width: 100%; border-collapse: collapse; }
 .lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
@@ -3305,6 +3351,19 @@ if s.screen in ("title", "dex", "board", "account", "potential"):
 st.title("❄️ 랜덤 눈싸움" + (" : 클래식" if is_classic() else ""))
 st.caption(f"레벨 {s.level}" + (f" · 🏆 최고기록 레벨 {record_best()}" if record_best() else ""))
 side_board()                                  # 오른쪽 빈 공간 리더보드
+
+
+def toggle_fast():
+    s.fast = not s.get("fast")
+
+
+st.markdown("""<style>
+.st-key-fastmode { position: fixed; right: 1.5rem; bottom: 1.2rem; width: 9.5rem; z-index: 60; }
+.st-key-fastmode button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+</style>""", unsafe_allow_html=True)
+with st.container(key="fastmode"):            # 오른쪽 아래 구석: 고속 모드 켜기/끄기
+    st.button("⚡ 고속 모드 ON" if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
+              on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
 with st.sidebar:
@@ -3459,6 +3518,8 @@ def ball_name(b, i):
 
 def card_html(i, value=None, who=None, tag=None, extra_cls=""):
     """value가 있으면 뒤집힌(숫자 공개) 카드, who는 'mine' / 'opp' / 'rest' / 'show'"""
+    if value is not None:
+        value = abcd_text(value)              # 큰 피해는 ABCD 표시
     if value is None:
         return (f'<div class="sb-card"><div class="big">❄️</div>'
                 f'<div class="tag">눈덩이 {i + 1}</div></div>')
@@ -3787,9 +3848,45 @@ def draw_scene(fx=None, ball="snow"):
     )
 
 
+ABCD_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d,]*\s*(?:골드|SNP|%|라운드|레벨|번|개))')
+
+
+def abcd(n):
+    """큰 수 표시: 1,000 = 1A / 1,000,000 = 1B / 10^9 = 1C ... (1000 미만은 그대로)"""
+    n = int(n)
+    if abs(n) < 1000:
+        return str(n)
+    k, v = 0, abs(n)
+    while v >= 1000:
+        v /= 1000
+        k += 1
+    suf = ""
+    while k > 0:                              # A~Z, 그 뒤로 AA, AB ...
+        k -= 1
+        suf = chr(ord("A") + k % 26) + suf
+        k //= 26
+    txt = f"{v:.2f}" if v < 10 else f"{v:.1f}" if v < 100 else f"{v:.0f}"
+    txt = txt.rstrip("0").rstrip(".") if "." in txt else txt
+    return ("-" if n < 0 else "") + txt + suf
+
+
+def abcd_text(t):
+    """글 속의 1000 이상 숫자(피해·체력)를 ABCD 표시로 (골드·SNP·%·라운드 등은 그대로)"""
+    if not t:
+        return t
+    t = str(t)
+
+    def one(m):
+        before = t[max(0, m.start() - 3):m.start()]
+        if before.endswith(("레벨 ", "레벨", "Lv.", "Lv")):   # 레벨 숫자는 그대로
+            return m.group(1)
+        return abcd(int(m.group(1).replace(",", "")))
+    return ABCD_RE.sub(one, t)
+
+
 def hp_row(label, hp, max_hp, color, track, shield=0):
     pct = max(hp, 0) / max(max_hp, 1) * 100
-    sh = f' <span style="color:#455a64;">+ 🛡️ {shield:,}</span>' if shield > 0 else ""
+    sh = f' <span style="color:#455a64;">+ 🛡️ {abcd(shield)}</span>' if shield > 0 else ""
     return (
         '<div style="display:flex;align-items:center;margin-bottom:10px;">'
         f'<div style="width:90px;font-weight:700;font-size:1.05rem;color:{color};">{label}</div>'
@@ -3797,7 +3894,7 @@ def hp_row(label, hp, max_hp, color, track, shield=0):
         f'<div style="width:{pct}%;height:100%;background:{color};transition:width 0.2s;"></div>'
         '<div style="position:absolute;inset:0;display:flex;align-items:center;'
         'justify-content:center;font-weight:800;font-size:1.15rem;color:#000;">'
-        f'{max(hp, 0):,} / {max_hp:,}{sh}</div></div></div>'
+        f'{abcd(max(hp, 0))} / {abcd(max_hp)}{sh}</div></div></div>'
     )
 
 
@@ -3871,8 +3968,8 @@ class Plan:
         mx = 0
         if ch["my"] < 0:
             s.hp_lost_lv = True                   # 저주 '죄책감' 판정: 이번 레벨에 체력을 잃었음
-            if rcount("redcloak"):                # 붉은 망토: 받은 피해만큼 골드
-                s.gold = s.get("gold", 0) + with_greed(-ch["my"] * rcount("redcloak"))
+            if rcount("redcloak"):                # 붉은 망토: 받은 피해의 10배만큼 골드
+                s.gold = s.get("gold", 0) + with_greed(-ch["my"] * REDCLOAK_MULT * rcount("redcloak"))
         if ch["my"] < 0 and ccount("shock") and self.my_max > 0:   # 저주 '충격': 최대 체력 감소
             mx = -min(SHOCK_MAX * ccount("shock"), self.my_max)
             self.my_max += mx
@@ -3916,6 +4013,15 @@ BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 �
 BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
 
 
+FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
+FAST_FRAMES = 8            # 고속 모드: 체력 변화를 그리는 횟수도 줄임 (화면 그리기도 시간이 걸려서)
+
+
+def speed_mult():
+    """고속 모드면 1/8, 아니면 1"""
+    return FAST_MODE if s.get("fast") else 1.0
+
+
 def animate(speed=1.0):
     """체력 변화량을 현재 HP에 반영. 변화량이 클수록 빠르게.
     100 미만: 1씩 (약 DRAIN_TIME초), 100 이상: 여러 칸씩 BIG_DRAIN_FRAMES번에 (화면을 덜 그려서 더 빠름)"""
@@ -3923,6 +4029,8 @@ def animate(speed=1.0):
     if big == 0:
         return
     frames = big if big < BIG_DRAIN else BIG_DRAIN_FRAMES
+    if s.get("fast"):
+        frames = min(frames, FAST_FRAMES)
     chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
     interval = DRAIN_TIME * speed / frames     # speed 0.25: 4배 빠르게 (스킬의 무게·피의 희생)
     while s.my_delta or s.opp_delta:
@@ -3960,9 +4068,11 @@ def revive_kind():
 
 def run_queue(head, default):
     """쌓아 둔 로그·체력 변화를 순서대로 처리 (버튼을 눌러 화면이 다시 그려져도 이어서 진행)"""
-    animate()                                 # 끊겼던 변화가 있으면 마저 반영
+    animate(speed_mult())                     # 끊겼던 변화가 있으면 마저 반영
     while s.queue:
         st_ = s.queue.pop(0)
+        if s.get("fast") and "do" not in st_:  # 고속 모드: 이 로그의 모든 대기 시간 1/8
+            st_ = {**st_, "speed": st_.get("speed", 1.0) * FAST_MODE}
         if "do" in st_:
             s.head_msg = None
             if st_["do"] == "end" and s.opp_hp + s.opp_delta <= 0 and s.my_hp + s.my_delta > 0:
@@ -3980,7 +4090,7 @@ def run_queue(head, default):
                 if not s.curses["reviveblock"]:
                     del s.curses["reviveblock"]
                 head.subheader("🚫 부활 차단! 부활하지 못했어요")
-                time.sleep(1.2)
+                time.sleep(1.2 * speed_mult())
                 start_death("me")
                 s.over_reason = "lose"
                 s.phase = "lose"
@@ -3998,7 +4108,7 @@ def run_queue(head, default):
                 draw_scene("heal")
                 head.subheader(rmsg)
                 s.head_msg = rmsg
-                time.sleep(1.2)
+                time.sleep(1.2 * speed_mult())
                 s.revived_now = False
                 if s.phase == "throw" and s.throw_pending:   # 던지는 도중 쓰러졌으면 그 턴은 끝
                     end_round()
@@ -4016,7 +4126,7 @@ def run_queue(head, default):
         if st_.get("mx"):                         # 저주 '충격': 최대 체력이 줄어듦
             s.my_max = max(0, s.my_max + st_["mx"])
         s.head_msg = st_["msg"]
-        head.subheader(st_["msg"])
+        head.subheader(abcd_text(st_["msg"]))
         fx = st_.get("fx")
         if fx:
             draw_scene(fx, st_.get("ball"))   # 눈덩이가 날아가는 동안 기다렸다가 HP 반영
@@ -4450,6 +4560,20 @@ if s.phase == "shop":
     st.success("🛒 상점이 찾아왔어요!")
     if s.get("welcome_msg"):
         st.info(s.welcome_msg)
+    if s.get("gift_msg"):
+        st.info(s.gift_msg)
+    if s.get("gift_choose"):                      # 잠재력 '인심 선택': 받을 일반 유물 고르기
+        st.subheader("🎁 상점의 인심! 받을 일반 유물을 하나 고르세요")
+        gifts = s.gift_choose
+        for i0 in range(0, len(gifts), 3):
+            for c, k in zip(st.columns(3), gifts[i0:i0 + 3]):
+                c.markdown(relic_card(k, "무료"), unsafe_allow_html=True)
+                if c.button("받기", key=f"buy_gift_{k}", use_container_width=True):
+                    buy_relic(k)
+                    s.gift_choose = None
+                    s.gift_msg = f"🎁 상점의 인심! {RELICS[k]['icon']} {RELICS[k]['name']}을(를) 받았어요"
+                    st.rerun()
+        st.stop()                                 # 고른 다음에 상점 진열을 보여줌
     if s.get("slam_msg"):
         st.error(s.slam_msg)
     if s.get("shop_msg"):
@@ -4467,6 +4591,10 @@ if s.phase == "shop":
             s.shop_bought.append(slot)            # 한 진열에서 한 상품은 한 번만
             r = RELICS[k]
             s.gain_msg = f"🛒 {r['icon']} {r['name']} 구매!"
+            back = int(price * payback_rate())    # 잠재력 '페이백'
+            if back:
+                s.gold += back
+                s.gain_msg += f" · 💸 페이백 +{back:,}골드"
             st.rerun()
     st.write("")
     st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
@@ -4748,7 +4876,7 @@ if s.phase == "show":
 
     HEAD_DEFAULT = "이번 라운드의 눈덩이"
     head_ph = st.empty()
-    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+    head_ph.subheader(abcd_text(s.head_msg) or HEAD_DEFAULT)
 
     if s.mode == "ignite":
         st.info("🔥 없앨 눈덩이를 하나 선택하세요.")
@@ -4848,7 +4976,7 @@ elif s.phase == "pick":
     n_balls = len(s.balls)
     HEAD_DEFAULT = "눈덩이를 하나 고르세요"
     head_ph = st.empty()
-    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+    head_ph.subheader(abcd_text(s.head_msg) or HEAD_DEFAULT)
     st.markdown(
         "<style>.st-key-ballrow button {height: 150px; font-size: 1.4rem; "
         "font-weight: 700; border-radius: 14px;} "
@@ -5034,7 +5162,7 @@ elif s.phase == "throw":
     # 제목 자리: 던지기 전에는 "준비 완료!", 던지는 동안에는 가장 최근 로그로 바뀜
     HEAD_DEFAULT = "준비 완료!"
     head_ph = st.empty()
-    head_ph.subheader(s.head_msg or HEAD_DEFAULT)
+    head_ph.subheader(abcd_text(s.head_msg) or HEAD_DEFAULT)
     # 던지기를 누르기 전: 안개로 숨겨진 눈덩이는 ?, 환각이면 내 눈덩이·상대 눈덩이 정보가 뒤바뀌어 보임
     if not s.throw_pending:
         def hide(i, txt):
