@@ -347,7 +347,7 @@ WEIGHT_USE = 2          # 아직 고르지 않은 사용 능력
 WEIGHT_OWNED = 6        # 이미 고른 사용 능력 (강화)
 # 등장 레벨 조건 (이 레벨을 클리어한 보상부터 등장, 그 전은 중요도 0)
 KIND_FROM_LEVEL = {"pre": 4, "shuffle": 7}          # 고르기 전 / 섞기 전
-ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10}   # 교체, 치명타 관련
+ABILITY_FROM_LEVEL = {"swap": 8, "precision": 10, "focus": 10, "bloodlust": 10}   # 교체, 치명타 관련 (살기의 축복도 치명타와 함께)
 ONLY_KIND_AT_LEVEL = {1: "passive", 2: "post"}      # 1레벨 보상은 상시만, 2레벨 보상은 던지기 전만
 CRIT_MULT = 2                                       # 치명타 피해 배율
 ENDLESS_ONLY = {"greed"}                            # 무한모드부터 등장하는 능력
@@ -1472,6 +1472,11 @@ def start_level(level):
         s.queue += p.steps
 
 
+def has_node(k):
+    """이번 판에 이 잠재력 노드가 적용되는지 (게임 시작 때 정해짐)"""
+    return k in s.get("pot_nodes", ())
+
+
 def reset_game():
     s.abilities = []                      # 보유 능력 (종류별 1칸, 중복 없음)
     s.ab_lv = {}                          # 능력별 보유 단계 (1 = 처음 얻음, 2 = 1번 강화 ...)
@@ -1501,6 +1506,17 @@ def reset_game():
     s.offer_boost = False
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
+    s.run_id = os.urandom(6).hex()        # 이번 판 번호 (SNP를 같은 판에서 두 번 받지 않게)
+    s.snp_settled, s.snp_msg = False, None
+    pot = my_pot() if "my_pot" in globals() else None   # 잠재력 강화: 로그인한 회원의 해금 노드 (처음 접속 때는 아직 없음)
+    s.pot_nodes = list(pot["nodes"]) if pot else []
+    s.my_max += 10 * has_node("1") + 10 * has_node("1-1")      # 기초 훈련 / 추가 기초 훈련
+    if not is_classic():                                       # 기초 자본 / 상급 자본 (골드는 듀얼만)
+        s.gold += 100 * has_node("1-2") + 1000 * has_node("1-2-1")
+    if has_node("1-1-2"):
+        gain("pebble")                                         # 상비 자갈돌
+    if has_node("1-1-3"):
+        gain("agile")                                          # 기초 민첩 훈련
     start_level(1)
 
 
@@ -1666,6 +1682,15 @@ def clear_level():
     if s.new_record:
         s.run_best = s.level
     s.offer = pick_offer(3)                            # 능력 3가지 중 하나 선택
+    s.offer_all = None
+    if s.level == 1 and has_node("2"):                 # 잠재력 '전략적 훈련': 모든 상시 능력 중 하나
+        s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive" and can_offer(k)
+                   and not (k in ENDLESS_ONLY and not s.endless) and not (is_classic() and k in CLASSIC_EXCLUDE)]
+        s.offer_all = "상시"
+    elif s.level == 2 and has_node("2-1"):             # 잠재력 '전략적 선택': 모든 사용 능력 중 하나
+        s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive" and can_offer(k)
+                   and not (is_classic() and k in CLASSIC_EXCLUDE)]
+        s.offer_all = "사용"
     if rcount("upstone") and random.random() < UPSTONE_P and any(boostable(k) for k in s.offer):
         s.offer_boost, s.boost_paid, s.boost_blood = True, 0, 0   # 강화 스톤: 무료 강화
         msgs.append("🔮 강화 스톤! 선택지가 무료로 강화됐어요")
@@ -2048,6 +2073,7 @@ SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 SAVE_SKIP_PREFIX = ("bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
+             "pot", "pot_user", "pot_msg", "coupon_msg",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
@@ -2288,6 +2314,201 @@ def account_sidebar():
         st.info(s.save_msg)
 
 
+# ---------------------------------------------------------------- 잠재력 강화 (로그인한 회원 전용, 영구 강화)
+# 노드 번호: "1", "1-1", "1-1-2" ... 마지막 수는 그 단계의 몇 번째인지, 앞의 수들은 먼저 해금해야 하는 노드
+POT_SHEET = "potential"
+POT_HEADER = ["아이디", "데이터", "날짜"]
+POT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "potential.json")
+POT_NODES = {
+    "1":     ("💪", "기초 훈련", "최대 체력이 10 증가합니다", 100),
+    "1-1":   ("💪", "추가 기초 훈련", "최대 체력이 10 증가합니다", 400),
+    "1-1-2": ("🪨", "상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 얻습니다", 500),
+    "1-1-3": ("🤸", "기초 민첩 훈련", "게임 시작시 민첩 훈련을 하나 얻습니다", 1500),
+    "1-2":   ("💰", "기초 자본", "게임 시작시 100골드를 얻습니다", 1000),
+    "1-2-1": ("💰", "상급 자본", "게임 시작시 1000골드를 추가로 얻습니다", 5000),
+    "2":     ("🧭", "전략적 훈련", "첫 라운드 승리시 모든 상시 능력 중에서 능력을 하나 고릅니다", 8000),
+    "2-1":   ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
+}
+POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
+
+
+def snp_of_level(n):
+    """라운드 n 클리어 보상 SNP"""
+    return n * n + 10 * n + 100
+
+
+def node_parent(k):
+    return k.rsplit("-", 1)[0] if "-" in k else None
+
+
+def pot_load(uid):
+    """회원의 잠재력 기록 {"snp": 숫자, "nodes": [노드...], "runs": {판 id: 정산한 레벨}}"""
+    conf = _sheet_conf()
+    raw = None
+    if conf is not None:
+        ws = _tab(conf, POT_SHEET, POT_HEADER)
+        ids = ws.col_values(1)
+        if uid in ids[1:]:
+            raw = ws.cell(ids.index(uid) + 1, 2).value
+    else:
+        try:
+            with open(POT_FILE, encoding="utf-8") as f:
+                raw = json.load(f).get(uid)
+        except Exception:
+            raw = None
+    data = json.loads(raw) if raw else {}
+    return {"snp": int(data.get("snp", 0)), "nodes": list(data.get("nodes", [])), "runs": dict(data.get("runs", {}))}
+
+
+def pot_save(uid, data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    conf = _sheet_conf()
+    if conf is not None:
+        ws = _tab(conf, POT_SHEET, POT_HEADER)
+        ids = ws.col_values(1)
+        if uid in ids[1:]:
+            r = ids.index(uid) + 1
+            ws.update(range_name=f"A{r}:C{r}", values=[[uid, raw, now]])
+        else:
+            ws.append_row([uid, raw, now], value_input_option="RAW")
+    else:
+        try:
+            with open(POT_FILE, encoding="utf-8") as f:
+                allp = json.load(f)
+        except Exception:
+            allp = {}
+        allp[uid] = raw
+        with open(POT_FILE, "w", encoding="utf-8") as f:
+            json.dump(allp, f, ensure_ascii=False)
+    s.pot = data
+
+
+def my_pot():
+    """로그인한 회원의 잠재력 (세션에 보관, 처음 한 번만 시트에서 읽음)"""
+    if not s.get("user"):
+        return None
+    if s.get("pot_user") != s.user:
+        try:
+            s.pot = pot_load(s.user)
+        except Exception:
+            s.pot = {"snp": 0, "nodes": [], "runs": {}}
+        s.pot_user = s.user
+    return s.pot
+
+
+def settle_snp(cleared):
+    """게임 종료: 이번 판에서 클리어한 라운드 보상 SNP를 한 번에 정산 (같은 판은 한 번만)"""
+    pot = pot_load(s.user)                # 다른 창에서 바뀌었을 수 있어 바로 읽음
+    rid = s.get("run_id") or "none"
+    paid = int(pot["runs"].get(rid, 0))
+    gain_ = sum(snp_of_level(n) for n in range(paid + 1, cleared + 1))
+    if gain_ <= 0:
+        return 0, pot["snp"]
+    pot["snp"] += gain_
+    pot["runs"][rid] = cleared
+    if len(pot["runs"]) > POT_RUNS_KEEP:  # 오래된 판 기록은 정리
+        for old in list(pot["runs"])[:-POT_RUNS_KEEP]:
+            del pot["runs"][old]
+    pot_save(s.user, pot)
+    return gain_, pot["snp"]
+
+
+COUPON_SNP = "givemeSNP:"        # 쿠폰 "givemeSNP:n" → SNP n
+
+
+def use_coupon(code):
+    """쿠폰 사용 → 안내 문구"""
+    code = (code or "").strip()
+    if not s.get("user"):
+        return "쿠폰은 로그인한 회원만 쓸 수 있어요."
+    if code.startswith(COUPON_SNP):
+        try:
+            n = int(code[len(COUPON_SNP):].strip().replace(",", ""))
+        except ValueError:
+            return "쿠폰 형식이 맞지 않아요."
+        if n <= 0:
+            return "1 이상의 숫자를 입력해 주세요."
+        try:
+            pot = pot_load(s.user)
+            pot["snp"] += n
+            pot_save(s.user, pot)
+        except Exception as e:
+            return f"쿠폰을 적용하지 못했어요: {e}"
+        return f"🎁 쿠폰 적용! SNP +{n:,} (보유 SNP {pot['snp']:,})"
+    return "없는 쿠폰이에요."
+
+
+def coupon_sidebar():
+    """처음 화면 사이드 탭: 쿠폰 입력"""
+    st.divider()
+    st.subheader("🎁 쿠폰")
+    with st.form("sv_coupon_form", clear_on_submit=True):
+        code = st.text_input("쿠폰 코드", placeholder="쿠폰 코드를 입력하세요")
+        ok = st.form_submit_button("쿠폰 사용", use_container_width=True)
+    if ok:
+        s.coupon_msg = use_coupon(code)
+        st.rerun()
+    if s.get("coupon_msg"):
+        st.info(s.coupon_msg)
+
+
+def potential_screen():
+    """잠재력 강화 화면: SNP로 노드 순서대로 영구 강화 해금"""
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🌱 잠재력 강화</div>',
+                unsafe_allow_html=True)
+    if not s.get("user"):
+        st.warning("로그인한 회원만 이용할 수 있어요.")
+        if st.button("🏠 처음 화면으로", key="pt_back0", use_container_width=True):
+            s.screen = "title"
+            st.rerun()
+        return
+    pot = my_pot()
+    st.markdown(f"### 💎 보유 SNP : {pot['snp']:,}")
+    st.caption("SNP는 라운드를 클리어할 때마다 (n² + 10n + 100)만큼 쌓이고, 게임이 끝날 때 한 번에 정산돼요. "
+               "해금한 강화는 다음 게임부터 적용돼요.")
+    if s.get("pot_msg"):
+        st.info(s.pot_msg)
+    trees = sorted({k.split("-")[0] for k in POT_NODES})
+    for t in trees:
+        with st.container(border=True):
+            st.markdown(f"#### 🌳 {t}번째 트리")
+            for k in sorted((x for x in POT_NODES if x.split("-")[0] == t),
+                            key=lambda x: [int(n) for n in x.split("-")]):
+                icon, name, desc, cost = POT_NODES[k]
+                depth = k.count("-")
+                par = node_parent(k)
+                owned = k in pot["nodes"]
+                ready = par is None or par in pot["nodes"]
+                c0, c1, c2 = st.columns([0.06 + 0.06 * depth, 3, 1.2])
+                c0.markdown(f"<div style='text-align:right;color:#90a4ae;font-weight:800'>{'└' if depth else ''}</div>",
+                            unsafe_allow_html=True)
+                c1.markdown(f"**{icon} {k} · {name}** — {desc}  \n"
+                            + (f"<span style='color:#43a047;font-weight:700'>✅ 해금됨</span>" if owned
+                               else f"<span style='color:#607d8b'>필요 SNP {cost:,}"
+                                    + ("" if ready else f" · 🔒 {par} 먼저 해금") + "</span>"),
+                            unsafe_allow_html=True)
+                if not owned and c2.button(f"{cost:,} SNP 해금", key=f"pt_buy_{k}", use_container_width=True,
+                                           disabled=not ready or pot["snp"] < cost):
+                    try:
+                        cur = pot_load(s.user)
+                        if k not in cur["nodes"] and cur["snp"] >= cost and (par is None or par in cur["nodes"]):
+                            cur["snp"] -= cost
+                            cur["nodes"].append(k)
+                            pot_save(s.user, cur)
+                            s.pot_msg = f"🌱 {name} 해금! 다음 게임부터 적용돼요."
+                        else:
+                            s.pot = cur
+                            s.pot_msg = "해금할 수 없어요. (SNP가 부족하거나 이전 노드가 필요해요)"
+                    except Exception as e:
+                        s.pot_msg = f"해금하지 못했어요: {e}"
+                    st.rerun()
+    if st.button("🏠 처음 화면으로", key="pt_back", use_container_width=True):
+        s.screen, s.pot_msg = "title", None
+        st.rerun()
+
+
 def account_screen():
     """로그인 / 회원가입 화면 (성공하면 처음 화면으로)"""
     st.markdown(TITLE_CSS, unsafe_allow_html=True)
@@ -2461,8 +2682,8 @@ def save_record(name, level, endless, account=""):
     return entry
 
 
-def delete_account_records(uid, mode):
-    """이 계정으로 자동 등록된 그 모드의 리더보드 기록을 모두 지움"""
+def delete_account_records(uid, mode, below):
+    """이 계정으로 자동 등록된 그 모드의 리더보드 기록 중 클리어 레벨이 below 보다 낮은 것을 지움"""
     conf = _sheet_conf()
     box = _store()
     if conf is not None:
@@ -2473,22 +2694,30 @@ def delete_account_records(uid, mode):
             return
         ai = head.index("계정")
         rows = [dict(zip(head, v)) for v in vals[1:]]
+        def low(r):
+            try:
+                return int(r.get("클리어 레벨", 0)) < below
+            except (TypeError, ValueError):
+                return True
         idx = [i + 2 for i, r in enumerate(rows)
-               if len(vals[i + 1]) > ai and vals[i + 1][ai] == uid and row_mode(r) == mode]
+               if len(vals[i + 1]) > ai and vals[i + 1][ai] == uid and row_mode(r) == mode and low(r)]
         for r in reversed(idx):           # 아래 줄부터 지워야 위 줄 번호가 안 바뀜
             ws.delete_rows(r)
     else:
-        rows = [r for r in _fetch_rows(None) if not (r.get("계정") == uid and row_mode(r) == mode)]
+        rows = [r for r in _fetch_rows(None)
+                if not (r.get("계정") == uid and row_mode(r) == mode and r["클리어 레벨"] < below)]
         with open(BOARD_FILE, "w", encoding="utf-8") as f:
             json.dump(rows, f, ensure_ascii=False, indent=1)
     with box["lock"]:
         if box["rows"] is not None:
-            box["rows"] = [r for r in box["rows"] if not (r.get("계정") == uid and row_mode(r) == mode)]
+            box["rows"] = [r for r in box["rows"]
+                           if not (r.get("계정") == uid and row_mode(r) == mode and r["클리어 레벨"] < below)]
 
 
 def account_best(uid, mode):
-    """이 계정으로 등록된 그 모드의 최고 클리어 레벨 (없으면 None)"""
-    lv = [r["클리어 레벨"] for r in load_board() if r.get("계정") == uid and row_mode(r) == mode]
+    """이 계정으로 등록된 그 모드의 최고 클리어 레벨 (없으면 None)
+    저장해 둔 목록(캐시)이 오래됐거나 비어 있을 수 있어서, 시트(파일)에서 바로 읽음. 못 읽으면 오류"""
+    lv = [r["클리어 레벨"] for r in _fetch_rows(_sheet_conf()) if r.get("계정") == uid and row_mode(r) == mode]
     return max(lv) if lv else None
 
 
@@ -2500,14 +2729,14 @@ def auto_record(cleared):
         if best is not None and cleared <= best:
             s.auto_rec_msg = f"👤 {uid}님의 {mode} 최고기록(레벨 {best})을 넘지 못해서 리더보드는 그대로예요."
             return "skip"
-        delete_account_records(uid, mode)
+        delete_account_records(uid, mode, below=cleared)
         s.my_record = save_record(clean_name(uid), cleared, s.endless, account=uid)
         s.auto_rec_msg = (f"👤 최고기록 갱신! 레벨 {cleared} 기록을 {mode} 리더보드에 자동으로 올렸어요"
                           + (f" (예전 기록: 레벨 {best})" if best is not None else ""))
         return "done"
     except Exception as e:
-        s.auto_rec_msg = "기록을 자동으로 올리지 못했어요. " + board_error(e)
-        return "ask"                      # 실패하면 직접 등록할 수 있게
+        s.auto_rec_msg = "내 예전 기록을 확인하지 못해서 리더보드에 올리지 않았어요. " + board_error(e)
+        return "skip"                     # 예전 기록을 모르면 낮은 기록이 올라갈 수 있어 등록하지 않음
 
 
 def ranked(rows):
@@ -2766,6 +2995,9 @@ def title_screen():
         st.rerun()
     # 모드 전환: 듀얼(저주·골드·상점·유물) ↔ 클래식(골드가 생기기 전 버전)
     load_button()                             # 저장 기록이 있으면 이어하기
+    if s.get("user") and st.button("🌱 잠재력 강화", key="bigbtn_potential", use_container_width=True):
+        s.screen, s.pot_msg, s.pot_user = "potential", None, None   # 들어갈 때 SNP 새로 읽기
+        st.rerun()
     if st.button("🔁 듀얼 모드로 전환" if classic else "🔁 클래식 모드로 전환", key="bigbtn_mode",
                  use_container_width=True):
         s.menu_classic = not classic
@@ -2935,7 +3167,7 @@ def dex_unique_relics():
 
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
-if s.screen in ("title", "dex", "board", "account"):
+if s.screen in ("title", "dex", "board", "account", "potential"):
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
                      disabled=s.screen == "title"):
@@ -2949,12 +3181,15 @@ if s.screen in ("title", "dex", "board", "account"):
                      disabled=s.screen == "board"):
             s.screen = "board"
             st.rerun()
+        coupon_sidebar()
     if s.screen == "title":
         title_screen()
     elif s.screen == "dex":
         dex_screen()
     elif s.screen == "account":
         account_screen()
+    elif s.screen == "potential":
+        potential_screen()
     else:
         board_screen()
     st.stop()
@@ -4174,9 +4409,14 @@ if s.phase == "clear":
         st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
     if s.get("curse_msg"):
         st.warning(s.curse_msg)
-    st.subheader("능력을 하나 고르세요 (3가지 중 1)")
-    cols = st.columns(3)
-    for c, k in zip(cols, s.offer):
+    if s.get("offer_all"):
+        st.subheader(f"🧭 잠재력! 모든 {s.offer_all} 능력 중에서 하나를 고르세요")
+    else:
+        st.subheader("능력을 하나 고르세요 (3가지 중 1)")
+    pairs = []                                # 3장씩 한 줄 (전략적 훈련은 여러 줄)
+    for i0 in range(0, len(s.offer), 3):
+        pairs += list(zip(st.columns(3), s.offer[i0:i0 + 3]))
+    for c, k in pairs:
         c.markdown(offer_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"ab_{k}", use_container_width=True):
             if k == RANDOM_KEY:
@@ -4271,6 +4511,16 @@ if s.phase == "lose":
     if record_best():
         st.info("🏆 최고기록 갱신에 도전해보세요!")
 
+    if s.get("user") and not s.get("snp_settled"):       # 잠재력: 이번 판 SNP 정산
+        s.snp_settled = True
+        try:
+            got, total = settle_snp(cleared)
+            s.snp_msg = (f"💎 SNP +{got:,} 정산! (보유 SNP {total:,})" if got
+                         else f"💎 이번 판에 받을 SNP가 없어요. (보유 SNP {total:,})")
+        except Exception as e:
+            s.snp_msg = f"SNP를 정산하지 못했어요: {e}"
+    if s.get("snp_msg"):
+        st.success(s.snp_msg)
     step = s.get("rec_step", "ask")
     if step == "ask" and s.get("user") and not s.get("auto_rec_tried"):   # 로그인: 자동 등록
         s.auto_rec_tried = True
