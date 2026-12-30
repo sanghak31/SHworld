@@ -88,7 +88,8 @@ def draw_ball():
 #               up이 없는 능력(상시 능력)은 같은 설명 그대로, 효과만 더해짐
 STAMINA_HP = 20             # 체력 훈련: 얻을 때마다 최대 체력 증가량
 SACRIFICE_HP = 2            # 피의 희생: 1번 쓸 때마다 잃는 체력
-FAST_LOG = 0.25             # 스킬의 무게·피의 희생 로그 간격 (보통의 1/4)
+FAST_LOG = 0.25             # 스킬의 무게 로그 간격 (보통의 1/4)
+SAC_LOG = 0.12              # 피의 희생 로그 간격 (연달아 누르니 더 빠르게)
 HALF_LOG = 0.5              # 시작 비용·저주의 여한·대기 오염 로그 간격 (보통의 1/2)
 
 
@@ -964,7 +965,7 @@ CURSES = {
     "plating": {"name": "갑옷 무장", "icon": "🛡️", "stack": True,
                 "desc": "매 턴 시작시 적이\n최대체력의 20%만큼의\n보호막을 얻습니다"},
     "bleed":   {"name": "출혈", "icon": "🩸", "stack": True,
-                "desc": "체력을 잃을시 이번 라운드 동안\n체력을 잃을 때\n체력을 1 더 잃습니다"},
+                "desc": "체력을 잃을때\n체력을 1 더 잃습니다"},
     "injury":  {"name": "부상", "icon": "🤕", "stack": True,
                 "desc": "첫 턴에는 모든 사용능력의\n레벨이 일시적으로\n1 감소합니다"},
     "reviveblock": {"name": "부활 차단", "icon": "🚫", "stack": True,
@@ -1074,7 +1075,7 @@ HALLUC_P = 0.5              # 환각: 50% 확률로 내 눈덩이·상대 눈덩
 POVERTY_RATE = 0.6          # 빈곤: 골드 획득량 -60% (1개마다)
 HALFHP_LOSS = 12            # 부담감(절반): 라운드에서 처음 체력이 절반 이하가 되면 잃는 체력 (1개마다)
 PLATING_RATE = 0.2          # 갑옷 무장: 턴 시작마다 적 보호막 = 최대 체력의 20% (1개마다)
-BLEED_HP = 1                # 출혈: 이번 라운드에 체력을 잃은 뒤로 잃을 때마다 +1 (1개마다)
+BLEED_HP = 1                # 출혈: 체력을 잃을 때마다 +1 (1개마다)
 REVENGE_RATE = 0.1          # 복수심: 적 눈덩이 피해 + 적이 받은 피해의 10% (1개마다)
 EVADE_P = 0.2               # 회피: 적이 내 눈덩이를 피할 확률 (1개마다 따로 판정)
 SHOPSLAM_MAX = 5            # 상점 강타: 상점이 올 때 최대 체력 -5 (1개마다)
@@ -3755,7 +3756,7 @@ class Plan:
         if opp < 0 and ccount("revenge"):         # 복수심: 적이 받은 피해 기록 (보호막에 막힌 것 포함)
             s.opp_taken = s.get("opp_taken", 0) + (-opp)
         bleed = 0
-        if my < 0 and ccount("bleed") and s.get("bleed_on"):   # 출혈: 이번 라운드에 이미 체력을 잃었으면 더
+        if my < 0 and ccount("bleed"):            # 출혈: 체력을 잃을 때마다 더
             bleed = BLEED_HP * ccount("bleed")                 # (체력을 잃는 효과라 보호막으로 못 막음)
             msg = f"{msg} · 🩸 출혈 +{bleed}"
         tags = []
@@ -3820,7 +3821,7 @@ class Plan:
             self.step(f"😥 부담감! 체력 {n} 잃음", my=-n, pause=0.4, fx="hurt", speed=0.5)
         if ch["my"] < 0 and rcount("rageclaw") and self.hp["opp"] > 0:   # 분노의 발톱: 체력을 잃으면 반격
             n2, cm, cursed = curse_hit(CLAW_DMG * rcount("rageclaw"))
-            self.step(f"🐾 분노의 발톱! 상대 피해 {n2:,}", opp=-n2, pause=0.3, fx="zap", speed=0.5)
+            self.step(f"🐾 분노의 발톱! 상대 피해 {n2:,}", opp=-n2, pause=0.3, fx="zap", speed=min(speed, 0.5))
 
     def do(self, what):                       # "end" / "clear" / "lose"
         self.steps.append({"do": what})
@@ -4986,25 +4987,26 @@ elif s.phase == "throw":
                 hp_cost = SACRIFICE_HP // 2 if rcount("heartguard") else SACRIFICE_HP   # 심장 보호대: -50%
                 p = Plan()
                 if not p.dead("my"):
-                    p.step(f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 +{s.sac_n * eff('sacrifice')}%",
-                           my=-hp_cost, pause=0.4, fx="hurt", speed=FAST_LOG)
+                    # 유물 효과는 따로 로그를 띄우지 않고 한 줄에 붙임 (여러 번 눌러도 빠르게)
+                    tags = []
+                    if rcount("sacbleed"):            # 집중 출혈: 치명타 확률 영구 +1%
+                        s.perm_crit = s.get("perm_crit", 0) + SACBLEED_CRIT
+                        tags.append(f"💉 치명타 +{s.perm_crit}%")
+                    if rcount("lustheart") and relic_ab_owned("lustheart"):   # 살기의 심장: 3번마다 살기 +1
+                        s.sac_heart = s.get("sac_heart", 0) + 1
+                        if s.sac_heart % LUSTHEART_EVERY == 0:
+                            s.ab_lv["bloodlust"] = s.ab_lv.get("bloodlust", 1) + 1
+                            tags.append(f"💘 살기의 축복 Lv{s.ab_lv['bloodlust']}")
+                    if rcount("sacamp"):              # 희생의 증폭: 5번마다 레벨 +1
+                        s.sac_total = s.get("sac_total", 0) + 1
+                        if s.sac_total % SACAMP_EVERY == 0:
+                            s.ab_lv["sacrifice"] = s.ab_lv.get("sacrifice", 1) + 1
+                            tags.append(f"❤️‍🔥 피의 희생 Lv{s.ab_lv['sacrifice']}")
+                    p.step(" · ".join([f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 "
+                                       f"+{s.sac_n * eff('sacrifice')}%"] + tags),
+                           my=-hp_cost, pause=0.2, fx="hurt", speed=SAC_LOG)
                     if p.dead("my"):
                         p.do("lose")
-                    else:
-                        if rcount("sacbleed"):        # 집중 출혈: 치명타 확률 영구 +1%
-                            s.perm_crit = s.get("perm_crit", 0) + SACBLEED_CRIT
-                            p.step(f"💉 집중 출혈! 치명타 확률 영구 +{SACBLEED_CRIT}% (총 +{s.perm_crit}%)",
-                                   pause=0.3, speed=FAST_LOG)
-                        if rcount("lustheart") and relic_ab_owned("lustheart"):   # 살기의 심장: 3번마다 살기 +1
-                            s.sac_heart = s.get("sac_heart", 0) + 1
-                            if s.sac_heart % LUSTHEART_EVERY == 0:
-                                s.ab_lv["bloodlust"] = s.ab_lv.get("bloodlust", 1) + 1
-                                p.step(f"🫀 살기의 심장! 살기의 축복 레벨 {s.ab_lv['bloodlust']}", pause=0.5)
-                        if rcount("sacamp"):          # 희생의 증폭: 5번마다 레벨 +1
-                            s.sac_total = s.get("sac_total", 0) + 1
-                            if s.sac_total % SACAMP_EVERY == 0:
-                                s.ab_lv["sacrifice"] = s.ab_lv.get("sacrifice", 1) + 1
-                                p.step(f"❤️‍🔥 희생의 증폭! 피의 희생 레벨 {s.ab_lv['sacrifice']}", pause=0.5)
                     s.queue += p.steps
             elif s.abilities[clicked] == "fishbread":   # 붕어빵: 바로 회복 (취소 없음)
                 use_ability(clicked)
