@@ -2196,7 +2196,7 @@ SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
-             "pot", "pot_user", "pot_msg", "coupon_msg", "fast",
+             "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
@@ -2988,7 +2988,7 @@ SIDE_BOARD_CSS = """
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
     backdrop-filter: blur(4px); font-size: 0.9rem;
-    max-height: calc(100vh - 10.5rem); overflow-y: auto; }   /* 아래 구석은 고속 모드 버튼 자리 */
+    max-height: calc(100vh - 13.5rem); overflow-y: auto; }   /* 아래 구석은 고속 모드 버튼 자리 */
 .lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
 .lb-side table { width: 100%; border-collapse: collapse; }
 .lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
@@ -3416,10 +3416,18 @@ def toggle_fast():
     s.fast = not s.get("fast")
 
 
+def toggle_eco():
+    s.eco = not s.get("eco")
+
+
 st.markdown("""<style>
 .st-key-fastmode { position: fixed; right: 1.5rem; bottom: 1.2rem; width: 9.5rem; z-index: 60; }
-.st-key-fastmode button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.st-key-ecomode { position: fixed; right: 1.5rem; bottom: 4.4rem; width: 9.5rem; z-index: 60; }
+:is(.st-key-fastmode, .st-key-ecomode) button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 </style>""", unsafe_allow_html=True)
+with st.container(key="ecomode"):             # 고속 모드 위: 절약 모드 (전투 애니메이션 끄기)
+    st.button("🔋 절약 모드 ON" if s.get("eco") else "🪫 절약 모드 OFF", key="sv_eco",
+              on_click=toggle_eco, use_container_width=True, type="primary" if s.get("eco") else "secondary")
 with st.container(key="fastmode"):            # 오른쪽 아래 구석: 고속 모드 켜기/끄기
     st.button("⚡ 고속 모드 ON" if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
               on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
@@ -3921,6 +3929,9 @@ def draw_scene(fx=None, ball="snow"):
                    f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     global _scene_css_sent
+    if s.get("eco"):                      # 절약 모드: 전투 장면(눈싸움 애니메이션)을 그리지 않음
+        scene_ph.empty()
+        return
     if not _scene_css_sent:
         scene_css_ph.markdown("<style>.st-key-scenecss { display: none; }</style>"
                               + (SCENE_CSS_FAST if s.get("fast") else SCENE_CSS), unsafe_allow_html=True)
