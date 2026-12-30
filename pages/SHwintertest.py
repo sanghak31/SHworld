@@ -194,7 +194,7 @@ ABILITIES = {
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
-        name="피의 희생", icon="🫀", kind="post", cd=0,        # 쿨타임 0: 한 턴에 몇 번이든 사용
+        name="피의 희생", icon="🫀", kind="post", cd=1,        # 쿨타임 1: 한 턴에 한 번
         eff=lambda lv: 10 * lv,                       # 잃은 체력 1당 이번 눈덩이 피해 +10% (강화: +20%)
         desc="사용시 체력을 절반 잃습니다\n잃은 체력 1당 이번 눈덩이의\n피해량이 {v}% 증가합니다",
         up_name="피의 희생 강화",
@@ -347,7 +347,7 @@ def agile_dodge():
     return min(eff("agile"), 100)
 
 
-USE_MAX_LV = 100        # 사용 능력의 최대 레벨
+USE_MAX_LV = 10 ** 9    # 사용 능력의 최대 레벨 (제한 없음)
 
 
 def is_use(k):
@@ -679,7 +679,7 @@ RELICS = {
     "sacbleed": {"name": "집중 출혈", "icon": "💉", "grade": "전설", "price": 50000, "stack": False,
                  "desc": "피의 희생 사용시\n영구적으로 치명타 확률이\n1% 증가합니다"},
     "sacamp": {"name": "희생의 증폭", "icon": "❤️‍🔥", "grade": "신화", "price": 76000, "stack": False,
-                 "desc": "피의 희생을\n5번 사용시마다\n피의 희생의 레벨이\n1 증가합니다"},
+                 "desc": "피의 희생으로\n체력을 100 이상 잃었다면\n피의 희생의 레벨이\n1 증가합니다"},
     "lustcycle": {"name": "살기의 순환", "icon": "♻️", "grade": "영웅", "price": 18000, "stack": False,
                  "desc": "치명타 발생시\n살기의 축복의\n쿨타임이 1 감소합니다"},
     "lustvamp": {"name": "흡혈의 살기", "icon": "🧛", "grade": "전설", "price": 35000, "stack": False,
@@ -715,7 +715,7 @@ RELICS = {
     "icetome": {"name": "얼음 마법사의 고서", "icon": "📘", "grade": "초월", "price": 220000, "stack": False,
                  "desc": "빙결된 적이\n동결된 눈덩이로부터\n200%만큼 더 피해를 받습니다"},
     "lustheart": {"name": "살기의 심장", "icon": "💘", "grade": "초월", "price": 240000, "stack": False,
-                 "desc": "피의 희생을\n3번 사용시마다\n살기의 축복의 레벨이\n1 증가합니다"},
+                 "desc": "피의 희생으로\n체력을 50 이상 잃었다면\n살기의 축복의 레벨이\n1 증가합니다"},
     "guardsuit": {"name": "절대방어자의 옷", "icon": "🛡️", "grade": "초월", "price": 170000, "stack": False,
                  "desc": "패딩 착용시 구르기가 적용되고\n구르기 사용시\n패딩 착용이 적용됩니다"},
     "thornrock": {"name": "가시 박힌 짱돌", "icon": "🦔", "grade": "초월", "price": 230000, "stack": False,
@@ -767,7 +767,7 @@ PIZZA_RATE = 50                 # 피자 붕어빵: 이번 턴 내 눈덩이 피
 FOCUSWEAK_RATE = 1.2            # 약점 분석 사격: 적이 받는 피해 x1.2
 FOCUSAMP_CRIT = 2.0             # 증폭 사격: 치명타 피해 +200%
 SACBLEED_CRIT = 1               # 집중 출혈: 피의 희생 1번마다 치명타 확률 영구 +1%
-SACAMP_EVERY = 5                # 희생의 증폭: 5번 사용마다 피의 희생 레벨 +1
+SACAMP_HP = 100                 # 희생의 증폭: 피의 희생 한 번에 체력을 이만큼 이상 잃으면 피의 희생 레벨 +1
 LUSTVAMP_RATE = 0.1             # 흡혈의 살기: 준 피해의 10% 회복
 LUSTEXEC_LINE = 0.2             # 확신의 죽음: 체력이 최대의 20% 이하면 처형
 FREEZECURSE_RATE = 0.5          # 저주의 빙결: 빙결이 끝난 뒤 다음 적 피해 -50%
@@ -775,7 +775,7 @@ COLDBLOOD_RATE = 0.5            # 냉각 혈: 빙결 동안 적 회복 -50%
 FROSTHEAL_HP = 10               # 동결 치료: 동결된 눈덩이를 고르면 회복
 REFROST_P = 0.5                 # 재동결: 쿨타임 초기화 확률
 ICETOME_MULT = 3                # 얼음 마법사의 고서: 빙결 중 동결된 눈덩이 피해 +200%
-LUSTHEART_EVERY = 3             # 살기의 심장: 피의 희생 3번마다 살기의 축복 레벨 +1
+LUSTHEART_HP = 50               # 살기의 심장: 피의 희생 한 번에 체력을 이만큼 이상 잃으면 살기의 축복 레벨 +1
 THORNROCK_RATE = 0.5            # 가시 박힌 짱돌: 잃은 체력의 50% 추가피해
 COMBO_MULT = 3                  # 축복자의 옷·살기의 렌즈: 피해 +200%
 WEALTH_MULT = 11                # 부의 축복: 파밍 골드 +1000%
@@ -3821,7 +3821,7 @@ def use_card(k, state, cd_left):
     tag = {"active": "적용중 · 다시 누르면 취소", "ready": "클릭으로 사용 가능",
            "cool": f"남은 쿨타임 : {cd_left}", "off": "사용 불가"}[state]
     if k == "sacrifice" and s.get("sac_n"):       # 피의 희생: 이번 턴에 쓴 횟수와 늘어난 피해
-        tag = f"{s.sac_n}회 사용 · 피해 +{s.get('sac_lost', 0) * eff(k):,}% · 더 누르면 추가"
+        tag = f"사용함 · 피해 +{s.get('sac_lost', 0) * eff(k):,}%"
     return _card(f"act s-{state} still", a["icon"], a["name"], tag, desc_of(k))
 
 
@@ -5525,14 +5525,12 @@ elif s.phase == "throw":
                     if rcount("sacbleed"):            # 집중 출혈: 치명타 확률 영구 +1%
                         s.perm_crit = s.get("perm_crit", 0) + SACBLEED_CRIT
                         tags.append(f"💉 치명타 +{s.perm_crit}%")
-                    if rcount("lustheart") and relic_ab_owned("lustheart"):   # 살기의 심장: 3번마다 살기 +1
-                        s.sac_heart = s.get("sac_heart", 0) + 1
-                        if s.sac_heart % LUSTHEART_EVERY == 0 and lv_up("bloodlust"):
-                            tags.append(f"💘 살기의 축복 Lv{s.ab_lv['bloodlust']}")
-                    if rcount("sacamp"):              # 희생의 증폭: 5번마다 레벨 +1
-                        s.sac_total = s.get("sac_total", 0) + 1
-                        if s.sac_total % SACAMP_EVERY == 0 and lv_up("sacrifice"):
-                            tags.append(f"❤️‍🔥 피의 희생 Lv{s.ab_lv['sacrifice']}")
+                    # 살기의 심장 / 희생의 증폭: 이번에 실제로 잃은 체력이 50 / 100 이상이면 레벨 +1
+                    if (rcount("lustheart") and relic_ab_owned("lustheart") and hp_cost >= LUSTHEART_HP
+                            and lv_up("bloodlust")):
+                        tags.append(f"💘 살기의 축복 Lv{s.ab_lv['bloodlust']}")
+                    if rcount("sacamp") and hp_cost >= SACAMP_HP and lv_up("sacrifice"):
+                        tags.append(f"❤️‍🔥 피의 희생 Lv{s.ab_lv['sacrifice']}")
                     p.step(" · ".join([f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 "
                                        f"+{s.sac_lost * eff('sacrifice'):,}%"] + tags),
                            my=-hp_cost, pause=0.2, fx="hurt", speed=SAC_LOG)
