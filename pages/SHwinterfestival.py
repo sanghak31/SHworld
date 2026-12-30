@@ -3775,6 +3775,8 @@ def on_throw():
 
 
 hp_ph = st.empty()
+with st.container(key="scenecss"):         # 장면 CSS: 한 번만 보냄 (매 장면마다 같이 보내면 화면이 무거워짐)
+    scene_css_ph = st.empty()             # (자리를 차지하지 않게 숨김: style은 숨겨도 적용됨)
 scene_ph = st.empty()                     # HP 아래 눈싸움 장면 (나 vs 상대)
 
 SCENE_CSS = """
@@ -3862,6 +3864,7 @@ def _fast_css(css):
 
 
 SCENE_CSS_FAST = _fast_css(SCENE_CSS)
+_scene_css_sent = False                   # 이번 화면 그리기에서 장면 CSS를 이미 보냈는지
 
 
 def draw_scene(fx=None, ball="snow"):
@@ -3904,9 +3907,9 @@ def draw_scene(fx=None, ball="snow"):
     # 내리는 눈: 평소엔 약하게, 눈보라 1·2단계엔 더 많이, 바람에 왼쪽→오른쪽으로
     stage = min(storm_stage(), 2) if s.phase in ("show", "pick", "throw") else 0   # 눈 그림은 2단계까지
     # (눈 개수, 떨어지는 시간 배율, 왼쪽에서 시작하는 범위%, 눈 크기들)
-    count, speed, start, sizes = {0: (14, 1.0, 0, (3, 4, 4, 5, 6)),
-                                  1: (60, 0.45, -40, (3, 4, 5, 5, 6)),
-                                  2: (120, 0.25, -80, (4, 5, 5, 6, 7))}[stage]
+    count, speed, start, sizes = {0: (12, 1.0, 0, (3, 4, 4, 5, 6)),
+                                  1: (36, 0.45, -40, (3, 4, 5, 5, 6)),
+                                  2: (60, 0.25, -80, (4, 5, 5, 6, 7))}[stage]   # 눈 개수 (많으면 렉)
     rng = random.Random(7)                    # 같은 자리에 같은 눈 (화면이 다시 그려져도 이어서 내림)
     flakes = ""
     for _ in range(count):
@@ -3917,8 +3920,13 @@ def draw_scene(fx=None, ball="snow"):
         flakes += (f'<i class="flake f{stage}" style="left:{left:.1f}%;width:{size}px;height:{size}px;'
                    f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
+    global _scene_css_sent
+    if not _scene_css_sent:
+        scene_css_ph.markdown("<style>.st-key-scenecss { display: none; }</style>"
+                              + (SCENE_CSS_FAST if s.get("fast") else SCENE_CSS), unsafe_allow_html=True)
+        _scene_css_sent = True
     scene_ph.markdown(
-        f'{SCENE_CSS_FAST if s.get("fast") else SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
+        f'<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
         f'<div class="who me {me_cls}">나</div>'
         f'<div class="who op {op_cls}">상대{ice}</div>{balls}</div>',
         unsafe_allow_html=True,
