@@ -1718,6 +1718,11 @@ def clear_level():
     s.shop_pending = s.phase == "clear" and s.level >= next_shop_level(s.level) and not is_classic()
     if s.shop_pending:
         s.next_shop = s.level + SHOP_EVERY + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
+        welcome = 500 * has_node("6") + 3000 * has_node("6-1") + 10000 * has_node("6-1-1")
+        s.welcome_msg = None
+        if welcome:                                    # 잠재력 '상점의 환영': 상점에 오면 골드
+            s.gold += welcome
+            s.welcome_msg = f"🛒 상점의 환영! +{welcome:,}골드"
         lost = lose_max_hp(SHOPSLAM_MAX * ccount("shopslam"))   # 상점 강타
         if lost:
             s.slam_msg = f"🔨 상점 강타! 최대 체력 -{lost}"
@@ -2405,6 +2410,9 @@ POT_NODES = {
     "5":     ("⏱️", "쿨타임 제어", "쿨타임이 5 이상인 능력의 쿨타임을 1 감소시킵니다", 12000),
     "5-1":   ("⏱️", "상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 4 이상인 능력에도 적용이 됩니다", 80000),
     "5-1-1": ("⏱️", "최상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 3 이상인 능력에도 적용이 됩니다", 320000),
+    "6":     ("🛒", "상점의 환영", "상점 입장시 500골드를 제공받습니다", 2000),
+    "6-1":   ("🛒", "상점의 격한 환영", "상점 입장시 3000골드를 더 제공받습니다", 50000),
+    "6-1-1": ("🛒", "상점의 더 격한 환영", "상점 입장시 10000골드를 더 제공받습니다", 420000),
     "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
     "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
     "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
@@ -4440,6 +4448,8 @@ if s.phase == "curse":
 
 if s.phase == "shop":
     st.success("🛒 상점이 찾아왔어요!")
+    if s.get("welcome_msg"):
+        st.info(s.welcome_msg)
     if s.get("slam_msg"):
         st.error(s.slam_msg)
     if s.get("shop_msg"):
