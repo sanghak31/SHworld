@@ -182,7 +182,7 @@ ABILITIES = {
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "greed": dict(
         name="탐욕", icon="🤑", kind="passive", cd=0,
-        eff=lambda lv: 20 * lv,                       # 골드 획득량 증가율(%): 20 → 40 → ...
+        eff=lambda lv: int(20 * (1 + 0.5 * rcount("goldcoin")) + 0.5) * lv,   # 골드 획득량 증가율(%): 20 → 40 ... (금화면 더)
         desc="골드 획득량이\n{v}% 증가합니다"),
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
@@ -692,11 +692,17 @@ RELICS = {
                  "desc": "눈의 축복과 살기의 축복이\n모두 적용된 상태인 경우\n피해량이 200% 증가합니다"},
     "wealthbless": {"name": "부의 축복", "icon": "💸", "grade": "초월", "price": 180000, "stack": False,
                  "desc": "눈의 축복을 사용 후\n파밍할시 골드 획득량이\n1000% 증폭됩니다"},
+    "shuriken": {"name": "수리검", "icon": "✴️", "grade": "일반", "price": 1000, "stack": True,
+                 "desc": "턴 시작시\n적에게 2의 피해를 입힙니다"},
+    "goldcoin": {"name": "금화", "icon": "🪙", "grade": "일반", "price": 4000, "stack": True,
+                 "desc": "탐욕의 골드 획득량\n증가량이 50% 증가합니다"},
+    "gamble":   {"name": "즉석 도박", "icon": "🎲", "grade": "일반", "price": 3000, "stack": True,
+                 "desc": "구매시 50% 확률로\n현재 가격의 2배를\n골드로 얻습니다"},
     "lustlens": {"name": "살기의 렌즈", "icon": "🧿", "grade": "초월", "price": 300000, "stack": False,
                  "desc": "집중 사격과 살기의 축복이\n모두 적용된 경우\n피해량이 200% 증가합니다"},
 }
 # 유물이 강화하는 능력: 그 능력을 가지고 있으면 상점에 나올 중요도 +50%
-RELIC_AB = {"dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target": "precision",
+RELIC_AB = {"goldcoin": "greed", "dumbbell": "stamina", "cloak": "agile", "sprout": "regen", "target": "precision",
             "goldpick": "farming", "swiftpick": "farming", "greedpouch": "greed", "sand": "pebble",
             "farmrest": "farming", "padding2": "padding", "padleather": "padding", "padbounce": "padding",
             "rocksplit": "rock", "rocksmash": "rock", "rockgiant": "rock",
@@ -772,6 +778,8 @@ MAGNIFIER_P = 0.5               # 돋보기: 섞을 때 1개마다 50% 확률로
 PERFCLOAK_GOLD = 500            # 퍼포먼스 망토: 회피 성공 시 골드 (1개마다)
 SHIELDR_N = 20                  # 방패: 라운드 시작시 보호막 (1개마다)
 GUARDSTONE_N = 4                # 보호 스톤: 턴 시작시 보호막 (1개마다)
+SHURIKEN_DMG = 2                # 수리검: 턴 시작시 적에게 주는 피해 (1개마다)
+GAMBLE_P, GAMBLE_MULT = 0.5, 2  # 즉석 도박: 구매시 50% 확률로 산 가격의 2배
 EASECLOAK_HP = 10               # 여유의 망토: 회피 성공시 회복 (1개마다)
 LIFEEXT_MAX = 1                 # 생명 추출기: 처치시 최대 체력 (1개마다)
 LIGHTCLOAK_RATE = 0.2           # 빛의 망토: 모든 회복량 +20% (1개마다)
@@ -861,7 +869,7 @@ def relic_card(k, price_txt=None):
 
 def gift_relics():
     """상점의 인심으로 받을 수 있는 일반 유물 (가질 수 있는 것만)"""
-    return [k for k, r in RELICS.items() if r["grade"] == "일반"
+    return [k for k, r in RELICS.items() if r["grade"] == "일반" and k != "gamble"   # 즉석 도박은 사야 의미가 있음
             and ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
             and not (relic_kind(k) == "unique" and not relic_ab_owned(k))]
 
@@ -1501,6 +1509,9 @@ def start_level(level):
                     p.do("clear")
                     s.queue += p.steps
                     return
+        if shuriken_tick(p):                  # 수리검 (첫 턴)
+            s.queue += p.steps
+            return
         if not p.dead("my"):
             lose_gold_holes(p)
             turn_start_curses(p, first=True)
@@ -1561,6 +1572,7 @@ def reset_game():
     for node, rk in (("1-1-2-2", "sand"), ("1-1-2-2-1", "sand"), ("1-1-2-2-1-1", "sand"),     # 상비 모래
                      ("1-1-3-2", "cloak"), ("1-1-3-2-1", "cloak"), ("1-1-3-2-1-1", "cloak"),   # 상비 망토
                      ("1-1-4-2", "target"), ("1-1-4-2-1", "target"), ("1-1-4-2-1-1", "target"),   # 상비 과녁
+                     ("1-1-5-2", "goldcoin"), ("1-1-5-2-1", "goldcoin"), ("1-1-5-2-1-1", "goldcoin"),   # 상비 금화
                      ("1-1-6-2", "sprout"), ("1-1-6-2-1", "sprout"), ("1-1-6-2-1-1", "sprout")):  # 상비 새싹
         if has_node(node):
             buy_relic(rk)
@@ -1674,10 +1686,25 @@ def end_round():
     if not p.dead("my") and dot_tick(p):      # 출혈 가시·소각의 불꽃
         s.queue += p.steps
         return
+    if shuriken_tick(p):                      # 수리검
+        s.queue += p.steps
+        return
     if not p.dead("my"):
         lose_gold_holes(p)
         turn_start_curses(p, first=False)
     s.queue += p.steps
+
+
+def shuriken_tick(p):
+    """수리검: 턴 시작마다 적에게 피해 (1개마다 2). 상대가 쓰러지면 True"""
+    if p.dead("my") or not rcount("shuriken"):
+        return False
+    n2, cm, cursed = curse_hit(SHURIKEN_DMG * rcount("shuriken"))
+    p.step(f"✴️ 수리검! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
+    if p.dead("opp"):
+        p.do("clear")
+        return True
+    return False
 
 
 def dot_tick(p):
@@ -2449,6 +2476,9 @@ POT_NODES = {
     "1-1-4-2": ("🎯", "상비 과녁", "게임 시작시 과녁을 하나 얻습니다", 160000),
     "1-1-4-2-1": ("🎯", "추가 상비 과녁", "게임 시작시 과녁을 하나 더 얻습니다", 960000),
     "1-1-4-2-1-1": ("🎯", "최종 상비 과녁", "게임 시작시 과녁을 하나 더 얻습니다", 3200000),
+    "1-1-5-2": ("🪙", "상비 금화", "금화를 하나 얻고 시작합니다", 170000),
+    "1-1-5-2-1": ("🪙", "추가 금화", "금화를 하나 더 얻고 시작합니다", 850000),
+    "1-1-5-2-1-1": ("🪙", "최종 금화", "금화를 하나 더 얻고 시작합니다", 4500000),
     "1-1-6-2": ("🌱", "상비 새싹", "게임 시작시 자연의 새싹을 하나 얻습니다", 80000),
     "1-1-6-2-1": ("🌱", "추가 상비 새싹", "게임 시작시 자연의 새싹을 하나 더 얻습니다", 950000),
     "1-1-6-2-1-1": ("🌱", "최종 상비 새싹", "게임 시작시 자연의 새싹을 하나 더 얻습니다", 2100000),
@@ -4608,6 +4638,13 @@ if s.phase == "shop":
             s.shop_bought.append(slot)            # 한 진열에서 한 상품은 한 번만
             r = RELICS[k]
             s.gain_msg = f"🛒 {r['icon']} {r['name']} 구매!"
+            if k == "gamble":                     # 즉석 도박: 50% 확률로 산 가격의 2배
+                if random.random() < GAMBLE_P:
+                    win = price * GAMBLE_MULT
+                    s.gold += win
+                    s.gain_msg += f" 🎉 대박! +{win:,}골드"
+                else:
+                    s.gain_msg += " 😢 꽝..."
             back = int(price * payback_rate())    # 잠재력 '페이백'
             if back:
                 s.gold += back
