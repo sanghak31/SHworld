@@ -3411,9 +3411,6 @@ st.markdown("""<style>
 .st-key-fastmode { position: fixed; right: 1.5rem; bottom: 1.2rem; width: 9.5rem; z-index: 60; }
 .st-key-fastmode button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 </style>""", unsafe_allow_html=True)
-if s.get("fast"):                             # 고속 모드: 눈덩이·능력 카드 뒤집기 애니메이션도 8배 빠르게
-    st.markdown("<style>.sb-card.flip, .ab-card { animation-duration: 0.1s !important; }</style>",
-                unsafe_allow_html=True)
 with st.container(key="fastmode"):            # 오른쪽 아래 구석: 고속 모드 켜기/끄기
     st.button("⚡ 고속 모드 ON" if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
               on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
@@ -3841,10 +3838,11 @@ SCENE_CSS = """
 
 
 def _fast_css(css):
-    """고속 모드용 장면 CSS: 던지기·맞기·회복·이모티콘·해골 애니메이션의 시간과 지연을 1/8로
-    (제자리에서 흔들리는 동작 sc-bob은 그대로)"""
+    """고속 모드용 장면 CSS: 눈덩이를 던지는 애니메이션(날아가기와 그에 맞춘 맞기·피하기)만 1/8로
+    (회복·능력 피해·이모티콘·해골·제자리 흔들기는 그대로)"""
+    throw = (".to-op", ".to-me", ".ball i {", ".late", ".second", ".hit", ".hop")
     def scale(line):
-        if "animation" not in line or "sc-bob" in line:
+        if "animation" not in line or not any(t in line for t in throw):
             return line
         return re.sub(r"(?<![\w.-])(\d+(?:\.\d+)?)s\b", lambda m: f"{float(m.group(1)) * FAST_MODE:.3g}s", line)
     return "\n".join(scale(l) for l in css.split("\n"))
