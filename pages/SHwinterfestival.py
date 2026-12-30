@@ -1605,6 +1605,8 @@ def use_ability(idx):
     s.queue += p.steps
 
 
+FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
+FAST_FRAMES = 8            # 고속 모드: 체력 변화를 그리는 횟수도 줄임 (화면 그리기도 시간이 걸려서)
 POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
 DEATH_TIME = 1.4        # 사망 모션(해골) 길이(초)
 
@@ -3409,6 +3411,9 @@ st.markdown("""<style>
 .st-key-fastmode { position: fixed; right: 1.5rem; bottom: 1.2rem; width: 9.5rem; z-index: 60; }
 .st-key-fastmode button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 </style>""", unsafe_allow_html=True)
+if s.get("fast"):                             # 고속 모드: 눈덩이·능력 카드 뒤집기 애니메이션도 8배 빠르게
+    st.markdown("<style>.sb-card.flip, .ab-card { animation-duration: 0.1s !important; }</style>",
+                unsafe_allow_html=True)
 with st.container(key="fastmode"):            # 오른쪽 아래 구석: 고속 모드 켜기/끄기
     st.button("⚡ 고속 모드 ON" if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
               on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
@@ -3835,6 +3840,19 @@ SCENE_CSS = """
 """
 
 
+def _fast_css(css):
+    """고속 모드용 장면 CSS: 던지기·맞기·회복·이모티콘·해골 애니메이션의 시간과 지연을 1/8로
+    (제자리에서 흔들리는 동작 sc-bob은 그대로)"""
+    def scale(line):
+        if "animation" not in line or "sc-bob" in line:
+            return line
+        return re.sub(r"(?<![\w.-])(\d+(?:\.\d+)?)s\b", lambda m: f"{float(m.group(1)) * FAST_MODE:.3g}s", line)
+    return "\n".join(scale(l) for l in css.split("\n"))
+
+
+SCENE_CSS_FAST = _fast_css(SCENE_CSS)
+
+
 def draw_scene(fx=None, ball="snow"):
     """나(빨강) vs 상대(파랑) 눈싸움 장면. fx: 이번에 보여줄 동작
     me: 내가 던져 맞힘 / opp: 상대가 던져 맞음 / dodge: 상대 눈덩이 피함 / reflect: 반사
@@ -3889,7 +3907,7 @@ def draw_scene(fx=None, ball="snow"):
                    f'animation-duration:{dur:.2f}s;animation-delay:{delay:.2f}s"></i>')
     # 매번 내용이 조금씩 달라야 같은 동작이 이어져도 애니메이션이 다시 재생됨
     scene_ph.markdown(
-        f'{SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
+        f'{SCENE_CSS_FAST if s.get("fast") else SCENE_CSS}<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
         f'<div class="who me {me_cls}">나</div>'
         f'<div class="who op {op_cls}">상대{ice}</div>{balls}</div>',
         unsafe_allow_html=True,
@@ -4061,8 +4079,6 @@ BIG_DRAIN = 100          # 변화량이 이 값 이상이면 여러 칸씩 한 �
 BIG_DRAIN_FRAMES = 30    # 그때 화면을 몇 번에 나눠 그릴지
 
 
-FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
-FAST_FRAMES = 8            # 고속 모드: 체력 변화를 그리는 횟수도 줄임 (화면 그리기도 시간이 걸려서)
 
 
 def speed_mult():
