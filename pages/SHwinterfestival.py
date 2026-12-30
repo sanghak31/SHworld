@@ -418,10 +418,10 @@ def base_opp_hp(level):
 
 
 def tier_growth(level):
-    """10~49 구간의 매 레벨 추가 증가 (복리): 10~19 +1% / 20~29 +2% / 30~39 +3% / 40~49 +4%
-    (50부터는 hp_mult의 매 레벨 +5%가 이어받음)"""
+    """10~49 구간의 매 레벨 추가 증가 (복리): 10~19 +2% / 20~29 +4% / 30~39 +6% / 40~49 +8%
+    (50부터는 hp_mult의 매 레벨 +10%가 이어받음)"""
     m = 1.0
-    for start, rate in ((10, 0.01), (20, 0.02), (30, 0.03), (40, 0.04)):
+    for start, rate in ((10, 0.02), (20, 0.04), (30, 0.06), (40, 0.08)):
         if level >= start:
             m *= (1 + rate) ** (min(level, start + 9) - start + 1)
     return m
@@ -430,7 +430,7 @@ def tier_growth(level):
 def hp_mult(level):
     """적 체력 배율
     20~29: x2 / 30~49: 5레벨마다 2배 / 50~89: 4레벨마다 2배 / 90~99: 2레벨마다 2배 / 100~: 매 레벨 2배
-    + 50~: 매 레벨 5%씩 더 / 70~89: 10%씩 더 / 90~99: 20%씩 더 / 100~: 30%씩 더 (모두 복리)"""
+    + 50~: 매 레벨 10%씩 더 / 70~89: 20%씩 더 / 90~99: 40%씩 더 / 100~: 60%씩 더 (모두 복리)"""
     if level < 20:
         return 1
     if level < 30:
@@ -445,12 +445,12 @@ def hp_mult(level):
         d += level - 99                              # 100~ (매 레벨)
     m = 64 * 2 ** d
     if level >= 70:
-        m *= 1.1 ** (min(level, 89) - 69)            # 70~89: 매 레벨 +10%
+        m *= 1.2 ** (min(level, 89) - 69)            # 70~89: 매 레벨 +20%
     if level >= 90:
-        m *= 1.2 ** (min(level, 99) - 89)            # 90~99: 매 레벨 +20%
+        m *= 1.4 ** (min(level, 99) - 89)            # 90~99: 매 레벨 +40%
     if level >= 100:
-        m *= 1.3 ** (level - 99)                     # 100~: 매 레벨 +30%
-    m *= 1.05 ** (level - 49)                        # 50~: 매 레벨 +5% (위 증가와 따로 곱해짐)
+        m *= 1.6 ** (level - 99)                     # 100~: 매 레벨 +60%
+    m *= 1.1 ** (level - 49)                         # 50~: 매 레벨 +10% (위 증가와 따로 곱해짐)
     return m
 
 
@@ -1745,14 +1745,14 @@ RICH_KEY, PURIFY_KEY = "rich", "purify"
 SPECIAL_WEIGHT = {RANDOM_KEY: WEIGHT_RANDOM, RICH_KEY: 2, PURIFY_KEY: 1}
 SPECIALS = {
     RANDOM_KEY: {"icon": "🎲", "name": "랜덤 훈련!", "desc": f"무작위 능력을\n{RANDOM_COUNT}가지 얻습니다"},
-    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "n^2 +100n + 2500 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
+    RICH_KEY:   {"icon": "💰", "name": "벼락부자", "desc": "2 × (n^2 + 100n + 2500) 골드를 얻습니다\n(여기서 n은 이번에 클리어한 라운드)"},
     PURIFY_KEY: {"icon": "🕊️", "name": "정화", "desc": "내가 가진\n저주 하나를 제거합니다"},
 }
 
 
 def rich_gold(level):
-    """벼락부자: n^2 + 100n + 2500 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
-    return with_greed((level ** 2 + 100 * level + 2500) * (1 + LOTTO_RATE * rcount("lotto")))   # 로또
+    """벼락부자: 2 × (n^2 + 100n + 2500) 골드 (n = 이번에 클리어한 레벨, 탐욕이 있으면 증가)"""
+    return with_greed(2 * (level ** 2 + 100 * level + 2500) * (1 + LOTTO_RATE * rcount("lotto")))   # 기본 2배, 로또
 
 
 def special_weight(k):
