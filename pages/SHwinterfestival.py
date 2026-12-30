@@ -982,7 +982,7 @@ CURSES = {
                 "desc": "20% 확률로\n적을 맞히지 못합니다"},
     "cold":    {"name": "저체온증", "icon": "🥶", "stack": False,
                 "desc": "눈보라가 오면\n나의 피해가 60% 감소합니다"},
-    "burden":  {"name": "오만", "icon": "😏", "stack": False,
+    "burden":  {"name": "부담감", "icon": "😰", "stack": False,
                 "desc": "나의 체력이 50% 이상일 때\n회복량이 50% 감소합니다"},
     "shield":  {"name": "생체보호막", "icon": "🛡️", "stack": False,
                 "desc": "상대방은 한 번에\n최대체력의 60%보다 많이\n체력을 잃을 수 없습니다"},
@@ -1183,7 +1183,7 @@ def curse_desc(k, n=1, before=0):
     return d
 MISS_P = 0.2                # 실명 1개당 빗나갈 확률 (여러 개면 각각 따로 판정)
 COLD_MULT = 0.4             # 저체온증: 눈보라 중 내 피해 x0.4
-BURDEN_LINE = 0.5           # 오만: 체력이 최대의 50% 이상이면
+BURDEN_LINE = 0.5           # 부담감: 체력이 최대의 50% 이상이면
 BURDEN_MULT = 0.5           # 회복량 x0.5
 SHIELD_CAP = 0.6            # 생체보호막: 한 번에 최대체력의 60%까지만
 VITAL_RATE = 0.5            # 활력 저하: 잃은 체력의 50%만 회복
@@ -1420,8 +1420,8 @@ def hit_tail(label_parts, mult, total):
 
 
 def curse_heal(n, hp_now):
-    """오만: 체력이 50% 이상이면 회복량 절반 → (회복량, 저주 적용 여부)
-    빛의 망토: 회복량 +20% (1개마다, 오만보다 먼저)"""
+    """부담감: 체력이 50% 이상이면 회복량 절반 → (회복량, 저주 적용 여부)
+    빛의 망토: 회복량 +20% (1개마다, 부담감보다 먼저)"""
     if rcount("lightcloak"):
         n = int(n * (1 + LIGHTCLOAK_RATE * rcount("lightcloak")) + 0.5)
     if ccount("burden") and hp_now >= s.my_max * BURDEN_LINE:
@@ -5308,7 +5308,7 @@ elif s.phase == "pick":
         # 재생력 (체력이 가득이면 생략)
         regen = eff("regen") if p.hp["my"] < p.my_max else 0
         if regen:
-            regen, cursed = curse_heal(regen, p.hp["my"])   # 저주 '오만'
+            regen, cursed = curse_heal(regen, p.hp["my"])   # 저주 '부담감'
             p.step(f"🌱 재생력! {'저주! ' if cursed else ''}체력 {regen} 회복", my=regen, fx="heal")
         s.queue += p.steps
         s.phase = "throw"
@@ -5546,7 +5546,7 @@ elif s.phase == "throw":
                     if rcount("custard"):             # 슈크림 첨가: 최대 체력 +2
                         s.my_max += CUSTARD_MAX
                         p.my_max += CUSTARD_MAX
-                    n, cursed = curse_heal(eff("fishbread"), p.hp["my"])   # 저주 '오만'
+                    n, cursed = curse_heal(eff("fishbread"), p.hp["my"])   # 저주 '부담감'
                     over = max(0, p.hp["my"] + n - p.my_max)
                     p.step(f"🐟 붕어빵! {'저주! ' if cursed else ''}체력 {n} 회복"
                            + (f" · 🍮 최대 체력 +{CUSTARD_MAX}" if rcount("custard") else ""), my=n, fx="heal")
