@@ -869,7 +869,10 @@ def is_curse_level(level):
 
 
 def next_curse_level(level):
-    """이 레벨 이상에서 처음으로 저주를 고르는 레벨"""
+    """이 레벨 이상에서 처음으로 저주를 고르는 레벨
+    잠재력 '마녀의 지각': 첫 저주만 2라운드 늦게 (10 → 12, 그 뒤는 20, 25 ... 그대로)"""
+    if has_node("4") and level <= CURSE_FIRST + 2:
+        return CURSE_FIRST + 2
     lv, i = CURSE_FIRST, 0
     while lv < level:
         lv += CURSE_GAPS[i] if i < len(CURSE_GAPS) else 1
@@ -1496,6 +1499,7 @@ def reset_game():
     s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
+    s.creroll_free_used, s.cskip_free_used = 0, 0   # 잠재력 무료 저주 리롤·스킵을 쓴 횟수
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
@@ -1511,11 +1515,12 @@ def reset_game():
     s.snp_settled, s.snp_msg, s.save_wiped = False, None, False
     pot = my_pot() if "my_pot" in globals() else None   # 잠재력 강화: 로그인한 회원의 해금 노드 (처음 접속 때는 아직 없음)
     s.pot_nodes = list(pot["nodes"]) if pot else []
-    s.my_max += 10 * has_node("1") + 10 * has_node("1-1")      # 기초 훈련 / 추가 기초 훈련
+    s.my_max += 10 * has_node("1") + 10 * has_node("1-1") + 20 * has_node("1-1-1")   # 기초·추가 기초·더 기초 훈련
     if not is_classic():                                       # 기초 자본 / 상급 자본 (골드는 듀얼만)
         s.gold += 100 * has_node("1-2") + 1000 * has_node("1-2-1")
-    if has_node("1-1-2"):
-        gain("pebble")                                         # 상비 자갈돌
+    for k in ("1-1-2", "1-1-2-1"):                             # 상비 자갈돌 / 추가 상비 자갈돌
+        if has_node(k):
+            gain("pebble")
     if has_node("1-1-3"):
         gain("agile")                                          # 기초 민첩 훈련
     start_level(1)
@@ -1667,6 +1672,7 @@ def clear_level():
     msgs = []
     if rcount("lifeext"):                              # 생명 추출기: 처치하면 최대 체력 증가
         s.my_max += LIFEEXT_MAX * rcount("lifeext")
+    s.my_max += has_node("1-1-1-1") + has_node("1-1-1-1-1")   # 잠재력 극기 훈련 / 더 극한 훈련
     lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
     if lost:
         msgs.append(f"😠 원한! 최대 체력 -{lost}")
@@ -1833,12 +1839,28 @@ def boost_cost():
     return int(BOOST_BASE * BOOST_UP ** s.get("boost_n", 0) * price_mult() + 0.5)
 
 
+def curse_reroll_free():
+    """잠재력 '마녀의 인심': 이번 판에서 남은 무료 저주 리롤 수"""
+    return has_node("4-1-1") + has_node("4-1-1-1") - s.get("creroll_free_used", 0)
+
+
+def curse_skip_free():
+    """잠재력 '마녀의 자비': 이번 판에서 남은 무료 저주 스킵 수"""
+    return has_node("4-2-1") + has_node("4-2-1-1") - s.get("cskip_free_used", 0)
+
+
 def curse_reroll_cost():
-    return int(CREROLL_BASE * CREROLL_UP ** s.get("creroll_n", 0) * price_mult() + 0.5)
+    if curse_reroll_free() > 0:
+        return 0
+    off = 0.2 * has_node("4-1") + 0.3 * has_node("4-1-2")    # 저주 리롤 할인 / 파격 할인 (합쳐서 최대 50%)
+    return int(CREROLL_BASE * CREROLL_UP ** s.get("creroll_n", 0) * price_mult() * (1 - off) + 0.5)
 
 
 def curse_skip_cost():
-    return int(CSKIP_BASE * CSKIP_UP ** s.get("cskip_n", 0) * price_mult() + 0.5)
+    if curse_skip_free() > 0:
+        return 0
+    off = 0.2 * has_node("4-2") + 0.3 * has_node("4-2-2")    # 저주 스킵 할인 / 파격 할인 (합쳐서 최대 50%)
+    return int(CSKIP_BASE * CSKIP_UP ** s.get("cskip_n", 0) * price_mult() * (1 - off) + 0.5)
 
 
 def spend_gold(n):
@@ -2343,7 +2365,11 @@ POT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "potential.j
 POT_NODES = {
     "1":     ("💪", "기초 훈련", "최대 체력이 10 증가합니다", 100),
     "1-1":   ("💪", "추가 기초 훈련", "최대 체력이 10 증가합니다", 400),
+    "1-1-1": ("💪", "더 기초 훈련", "최대 체력이 20 증가합니다", 3000),
+    "1-1-1-1": ("🔥", "극기 훈련", "적 처치시 최대 체력이 1 증가합니다", 50000),
+    "1-1-1-1-1": ("🔥", "더 극한 훈련", "적 처치시 최대 체력이 1 더 증가합니다", 80000),
     "1-1-2": ("🪨", "상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 얻습니다", 500),
+    "1-1-2-1": ("🪨", "추가 상비 자갈돌", "게임 시작시 자갈돌 첨가를 하나 더 얻습니다", 7000),
     "1-1-3": ("🤸", "기초 민첩 훈련", "게임 시작시 민첩 훈련을 하나 얻습니다", 1500),
     "1-2":   ("💰", "기초 자본", "게임 시작시 100골드를 얻습니다", 1000),
     "1-2-1": ("💰", "상급 자본", "게임 시작시 1000골드를 추가로 얻습니다", 5000),
@@ -2352,6 +2378,15 @@ POT_NODES = {
     "2-2":   ("🤑", "욕심 전략 훈련", "첫 라운드 승리시 2개의 능력을 선택합니다", 20000),
     "3":     ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
     "3-1":   ("🤑", "욕심 전략적 선택", "두번째 라운드 승리시 2개의 능력을 선택합니다", 25000),
+    "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
+    "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
+    "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
+    "4-1-1-1": ("🎁", "추가 마녀의 인심", "두번째 저주 리롤도 무료가 됩니다", 23000),
+    "4-1-2": ("🔄", "저주 리롤 파격 할인", "저주 리롤의 가격이 30% 더 감소합니다", 18000),
+    "4-2":   ("⏭️", "저주 스킵 할인", "저주 스킵의 가격이 20% 감소합니다", 10000),
+    "4-2-1": ("🕊️", "마녀의 자비", "첫 저주 스킵은 무료가 됩니다", 80000),
+    "4-2-1-1": ("🕊️", "추가 마녀의 자비", "두번째 저주 스킵도 무료가 됩니다", 250000),
+    "4-2-2": ("⏭️", "저주 스킵 파격 할인", "저주 스킵의 가격이 30% 더 감소합니다", 25000),   # 가격은 임시
 }
 POT_VERSION = 3                 # 전략적 선택: 처음엔 '2-1' → 2판에 '2-2' → 3판부터 '3'
 POT_MOVE = {1: {"2-1": "3"}, 2: {"2-2": "3"}}   # 예전 판 기록의 노드 번호 옮기기
@@ -4340,16 +4375,22 @@ if s.phase == "curse":
     if s.get("shop_msg"):
         st.warning(s.shop_msg)
     cr, cs = curse_reroll_cost(), curse_skip_cost()
-    if st.button(f"🔄 저주 리롤 ({cr:,}골드)", key="bigbtn_curse_reroll", use_container_width=True,
-                 disabled=s.gold < cr):
-        spend_gold(cr)
-        s.creroll_n = s.get("creroll_n", 0) + 1   # 다음 저주 리롤은 50% 더 비쌈
+    if st.button(f"🔄 저주 리롤 ({cr:,}골드)" if cr or curse_reroll_free() <= 0 else "🔄 저주 리롤 (🎁 무료)",
+                 key="bigbtn_curse_reroll", use_container_width=True, disabled=s.gold < cr):
+        if curse_reroll_free() > 0:               # 마녀의 인심: 무료 (가격도 오르지 않음)
+            s.creroll_free_used = s.get("creroll_free_used", 0) + 1
+        else:
+            spend_gold(cr)
+            s.creroll_n = s.get("creroll_n", 0) + 1   # 다음 저주 리롤은 50% 더 비쌈
         s.curse_offer = make_curse_offer()        # 저주 선택지 3개를 새로
         st.rerun()
-    if st.button(f"⏭️ 저주 스킵 ({cs:,}골드)", key="bigbtn_curse_skip", use_container_width=True,
-                 disabled=s.gold < cs):
-        spend_gold(cs)
-        s.cskip_n = s.get("cskip_n", 0) + 1       # 다음 저주 스킵은 100% 더 비쌈 (2배)
+    if st.button(f"⏭️ 저주 스킵 ({cs:,}골드)" if cs or curse_skip_free() <= 0 else "⏭️ 저주 스킵 (🕊️ 무료)",
+                 key="bigbtn_curse_skip", use_container_width=True, disabled=s.gold < cs):
+        if curse_skip_free() > 0:                 # 마녀의 자비: 무료 (가격도 오르지 않음)
+            s.cskip_free_used = s.get("cskip_free_used", 0) + 1
+        else:
+            spend_gold(cs)
+            s.cskip_n = s.get("cskip_n", 0) + 1   # 다음 저주 스킵은 100% 더 비쌈 (2배)
         s.curse_offer = []
         s.phase = "shop" if s.get("shop_pending") else "clear"       # 저주 없이 상점 → 능력 선택으로
         st.rerun()
