@@ -97,7 +97,7 @@ def farm_gold(lv=None):
     """파밍으로 얻는 골드: 0.5n^2 + 10n + 100 (n = 지금 레벨) x 파밍 강화 · 탐욕 · 빈곤"""
     n = s.get("level", 1)
     g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
-    g *= 1 + 5 * rcount("goldpick")       # 황금 곡괭이: 1개마다 +500%
+    g *= 1 + 1 * rcount("goldpick")       # 황금 곡괭이: 1개마다 +100%
     if s.get("blessed_turn") and rcount("wealthbless") and relic_ab_owned("wealthbless"):
         g *= WEALTH_MULT                  # 부의 축복: 눈의 축복을 쓴 턴의 파밍 +1000%
     return with_greed(g)
@@ -344,9 +344,33 @@ def agile_dodge():
     return min(eff("agile"), 100)
 
 
+USE_MAX_LV = 100        # 사용 능력의 최대 레벨
+
+
+def is_use(k):
+    return ABILITIES[k]["kind"] != "passive"
+
+
+def cap_use_levels():
+    """사용 능력 레벨이 최대(100)를 넘으면 100으로 (예전 기록 정리)"""
+    for k, lv in list(s.get("ab_lv", {}).items()):
+        if k in ABILITIES and is_use(k) and lv > USE_MAX_LV:
+            s.ab_lv[k] = USE_MAX_LV
+
+
+def lv_up(k):
+    """능력 레벨 +1 (사용 능력은 최대 100까지). 올랐으면 True"""
+    if is_use(k) and s.ab_lv.get(k, 0) >= USE_MAX_LV:
+        return False
+    s.ab_lv[k] = s.ab_lv.get(k, 0) + 1
+    return True
+
+
 def is_maxed(k):
-    """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등)"""
+    """더 강화해도 효과가 그대로면 최대 단계 (확률 100%, 쿨타임 1 등). 사용 능력은 100레벨이 최대"""
     lv = lv_of(k)
+    if lv > 0 and is_use(k) and lv >= USE_MAX_LV:
+        return True
     if k == "agile":                      # 반응속도 저하로 깎인 만큼은 다시 채울 수 있음
         return lv > 0 and eff(k, lv) - SLOW_P * ccount("slow") >= 100
     return lv > 0 and eff(k, lv + 1) == eff(k, lv)
@@ -506,7 +530,7 @@ RELICS = {
     "perfcloak": {"name": "퍼포먼스 망토", "icon": "🎭", "grade": "일반", "price": 1000, "stack": True,
                   "desc": "회피 성공시\n500골드를 얻습니다"},
     "goldpick": {"name": "황금 곡괭이", "icon": "⛏️", "grade": "신화", "price": 60000, "stack": True,
-                 "desc": "파밍의 골드 획득량이\n500% 증폭됩니다"},
+                 "desc": "파밍의 골드 획득량이\n100% 증폭됩니다"},
     "swiftpick": {"name": "신속 곡괭이", "icon": "⚒️", "grade": "영웅", "price": 20000, "stack": False,
                   "desc": "파밍의 쿨타임이\n1 감소합니다"},
     "redcloak": {"name": "붉은 망토", "icon": "🟥", "grade": "일반", "price": 1000, "stack": True,
@@ -903,6 +927,11 @@ CURSE_FIRST = 10            # 첫 저주: 레벨 10 클리어
 # 저주 레벨: 10, 15, 20, 24, 28, 32, 34, 36, 38, 40, 41, 42 ...
 # (간격: 5 두 번 → 4 세 번 → 2 네 번 → 그 뒤로는 매 레벨)
 CURSE_GAPS = [5, 5, 4, 4, 4, 2, 2, 2, 2]
+CURSE_DOUBLE_LEVEL = 80     # 이 레벨부터는 매 라운드 저주를 2개 고름
+
+
+def curses_per_round(level):
+    return 2 if level >= CURSE_DOUBLE_LEVEL else 1
 
 
 def is_curse_level(level):
@@ -1558,6 +1587,7 @@ def reset_game():
     s.offer_boost = False
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
+    s.sac_nerfed = True                   # 새 판: 피의 희생 긴급 조정 대상 아님
     s.run_id = os.urandom(6).hex()        # 이번 판 번호 (SNP를 같은 판에서 두 번 받지 않게)
     s.snp_settled, s.snp_msg, s.save_wiped = False, None, False
     pot = my_pot() if "my_pot" in globals() else None   # 잠재력 강화: 로그인한 회원의 해금 노드 (처음 접속 때는 아직 없음)
@@ -1816,8 +1846,22 @@ def clear_level():
         s.phase = "shop"
     if s.phase in ("clear", "shop") and is_curse_level(s.level) and not is_classic():
         s.curse_offer = make_curse_offer()
+        s.curse_left = curses_per_round(s.level)       # 이번 라운드에 고를 저주 수 (80레벨부터 2개)
+        s.curse_msg = None
         if s.curse_offer:
             s.phase = "curse"
+
+
+def curse_next():
+    """저주 하나를 고르거나 건너뛴 뒤: 더 고를 게 남았으면 새 선택지, 아니면 상점 → 능력 선택"""
+    s.curse_left = s.get("curse_left", 1) - 1
+    if s.curse_left > 0:
+        s.curse_offer = make_curse_offer()
+        if s.curse_offer:
+            return
+    s.curse_left = 0
+    s.curse_offer = []
+    s.phase = "shop" if s.get("shop_pending") else "clear"   # 이어서 상점 → 능력 선택
 
 
 def can_offer(k):
@@ -1993,7 +2037,7 @@ def gain(k, core=True):
             gain(k, core=False)
         return name
     if k in s.ab_lv:
-        s.ab_lv[k] += 1
+        lv_up(k)                              # 사용 능력은 100레벨에서 멈춤
         name = a.get("up_name", a["name"])
     else:
         s.abilities.append(k)
@@ -2031,6 +2075,21 @@ if "turn" not in s:
     s.turn = 1                            # 하던 게임은 그대로 두고 턴 수만 새로 셈
 if any(key not in s for key in NEED_KEYS) or (s.balls and not isinstance(s.balls[0], dict)):
     reset_game()
+def sac_nerf():
+    """긴급 조정(한 번만): 피의 희생 레벨이 100을 넘으면 70% 감소. 새로 시작한 판은 해당 없음"""
+    if s.get("sac_nerfed"):
+        return
+    s.sac_nerfed = True
+    lv = s.get("ab_lv", {}).get("sacrifice", 0)
+    if lv > SAC_NERF_OVER:
+        new = max(1, int(lv * (1 - SAC_NERF_RATE) + 0.5))
+        s.ab_lv["sacrifice"] = new
+        s.gain_msg = f"⚖️ 밸런스 조정: 🫀 피의 희생 Lv{lv} → Lv{new}"
+
+
+SAC_NERF_OVER, SAC_NERF_RATE = 100, 0.7
+sac_nerf()
+cap_use_levels()                          # 사용 능력 최대 100레벨
 if any(k not in RELICS for k in s.get("relics", {})):   # 없어진 유물 정리 (증폭의 거울 등)
     s.relics = {k: v for k, v in s.relics.items() if k in RELICS}
 # 없어진 능력·눈덩이 정리 (쿠키 드롭, 쿠키)
@@ -2246,8 +2305,11 @@ def snapshot():
 def restore(blob):
     """저장된 문자열로 게임 상태를 되돌림"""
     data = json.loads(zlib.decompress(base64.b64decode(blob)).decode("utf-8"))
+    s.sac_nerfed = False                  # 예전 기록은 피의 희생 긴급 조정을 확인
     for k, v in data.items():
         s[k] = _dec(v)
+    sac_nerf()
+    cap_use_levels()
     s.queue, s.my_delta, s.opp_delta, s.head_msg, s.confirm_quit = [], 0, 0, None, False
     s.endless = True                      # 예전 기록도 항상 무한모드
     s.relics = {k: v for k, v in s.get("relics", {}).items() if k in RELICS}   # 없어진 유물은 빼고
@@ -4606,15 +4668,22 @@ if s.phase == "victory":
 
 if s.phase == "curse":
     st.success(f"🎉 레벨 {s.level} 클리어!" + gold_note())
-    st.subheader("저주를 하나 고르세요 (3가지 중 1)")
+    _cn = curses_per_round(s.level)
+    if _cn > 1:
+        _ci = _cn - s.get("curse_left", 1) + 1
+        st.subheader(f"저주를 하나 고르세요 (3가지 중 1) · {_ci}/{_cn}번째")
+    else:
+        st.subheader("저주를 하나 고르세요 (3가지 중 1)")
+    if s.get("curse_msg") and s.get("curse_left", 1) < _cn:   # 앞에서 고른 저주의 효과 안내
+        st.warning(s.curse_msg)
     cols = st.columns(3)
     for slot, (c, k) in enumerate(zip(cols, s.curse_offer)):
         c.markdown(curse_card(k), unsafe_allow_html=True)
         if c.button("선택", key=f"cu_{k}" if s.curse_offer.count(k) == 1 else f"cu_{k}_{slot}",
                     use_container_width=True):
-            s.curse_msg = "  \n".join(take_curse(k)) or None
-            s.curse_offer = []
-            s.phase = "shop" if s.get("shop_pending") else "clear"   # 이어서 상점 → 능력 선택
+            got = "  \n".join(take_curse(k))
+            s.curse_msg = "  \n".join(x for x in (s.get("curse_msg"), got) if x) or None
+            curse_next()
             st.rerun()
     st.write("")
     st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
@@ -4637,8 +4706,7 @@ if s.phase == "curse":
         else:
             spend_gold(cs)
             s.cskip_n = s.get("cskip_n", 0) + 1   # 다음 저주 스킵은 100% 더 비쌈 (2배)
-        s.curse_offer = []
-        s.phase = "shop" if s.get("shop_pending") else "clear"       # 저주 없이 상점 → 능력 선택으로
+        curse_next()                              # 이번 저주 하나만 건너뜀
         st.rerun()
     if s.endless:
         if st.button("🏳️ 포기하기", key="bigbtn_curse_quit", use_container_width=True):
@@ -5343,13 +5411,11 @@ elif s.phase == "throw":
                         tags.append(f"💉 치명타 +{s.perm_crit}%")
                     if rcount("lustheart") and relic_ab_owned("lustheart"):   # 살기의 심장: 3번마다 살기 +1
                         s.sac_heart = s.get("sac_heart", 0) + 1
-                        if s.sac_heart % LUSTHEART_EVERY == 0:
-                            s.ab_lv["bloodlust"] = s.ab_lv.get("bloodlust", 1) + 1
+                        if s.sac_heart % LUSTHEART_EVERY == 0 and lv_up("bloodlust"):
                             tags.append(f"💘 살기의 축복 Lv{s.ab_lv['bloodlust']}")
                     if rcount("sacamp"):              # 희생의 증폭: 5번마다 레벨 +1
                         s.sac_total = s.get("sac_total", 0) + 1
-                        if s.sac_total % SACAMP_EVERY == 0:
-                            s.ab_lv["sacrifice"] = s.ab_lv.get("sacrifice", 1) + 1
+                        if s.sac_total % SACAMP_EVERY == 0 and lv_up("sacrifice"):
                             tags.append(f"❤️‍🔥 피의 희생 Lv{s.ab_lv['sacrifice']}")
                     p.step(" · ".join([f"🫀 피의 희생! 체력 {hp_cost} 잃음 · 이번 눈덩이 피해 "
                                        f"+{s.sac_lost * eff('sacrifice'):,}%"] + tags),
