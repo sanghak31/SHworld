@@ -1687,10 +1687,12 @@ def clear_level():
         s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive" and can_offer(k)
                    and not (k in ENDLESS_ONLY and not s.endless) and not (is_classic() and k in CLASSIC_EXCLUDE)]
         s.offer_all = "상시"
-    elif s.level == 2 and has_node("2-1"):             # 잠재력 '전략적 선택': 모든 사용 능력 중 하나
+    elif s.level == 2 and has_node("2-2"):             # 잠재력 '전략적 선택': 모든 사용 능력 중 하나
         s.offer = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive" and can_offer(k)
                    and not (is_classic() and k in CLASSIC_EXCLUDE)]
         s.offer_all = "사용"
+    if s.level == 1 and has_node("2-1"):               # 잠재력 '상급 전략 훈련': 첫 라운드 보상은 무료 강화
+        s.offer_boost, s.boost_paid, s.boost_blood = True, 0, 0
     if rcount("upstone") and random.random() < UPSTONE_P and any(boostable(k) for k in s.offer):
         s.offer_boost, s.boost_paid, s.boost_blood = True, 0, 0   # 강화 스톤: 무료 강화
         msgs.append("🔮 강화 스톤! 선택지가 무료로 강화됐어요")
@@ -2343,8 +2345,10 @@ POT_NODES = {
     "1-2":   ("💰", "기초 자본", "게임 시작시 100골드를 얻습니다", 1000),
     "1-2-1": ("💰", "상급 자본", "게임 시작시 1000골드를 추가로 얻습니다", 5000),
     "2":     ("🧭", "전략적 훈련", "첫 라운드 승리시 모든 상시 능력 중에서 능력을 하나 고릅니다", 8000),
-    "2-1":   ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
+    "2-1":   ("✨", "상급 전략 훈련", "첫 라운드 승리시 얻는 모든 능력이 강화됩니다", 15000),
+    "2-2":   ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
 }
+POT_VERSION = 2                 # 2: 예전 '2-1'(전략적 선택)이 '2-2'로 바뀜
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
 
@@ -2373,7 +2377,10 @@ def pot_load(uid):
         except Exception:
             raw = None
     data = json.loads(raw) if raw else {}
-    return {"snp": int(data.get("snp", 0)), "nodes": list(data.get("nodes", [])), "runs": dict(data.get("runs", {}))}
+    nodes = list(data.get("nodes", []))
+    if data.get("v", 1) < 2:              # 예전 기록: '2-1'(전략적 선택)을 '2-2'로 옮김
+        nodes = ["2-2" if k == "2-1" else k for k in nodes]
+    return {"snp": int(data.get("snp", 0)), "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION}
 
 
 def pot_save(uid, data):
