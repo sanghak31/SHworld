@@ -2378,6 +2378,8 @@ POT_NODES = {
     "2-2":   ("🤑", "욕심 전략 훈련", "첫 라운드 승리시 2개의 능력을 선택합니다", 20000),
     "3":     ("🧭", "전략적 선택", "두번째 라운드 승리시 모든 사용 능력 중에서 능력을 하나 고릅니다", 10000),
     "3-1":   ("🤑", "욕심 전략적 선택", "두번째 라운드 승리시 2개의 능력을 선택합니다", 25000),
+    "3-1-1": ("⬆️", "탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력 중 하나를 선택하여 한번 강화합니다", 70000),
+    "3-1-1-1": ("⏫", "추가 탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력을 모두 한번 강화합니다", 180000),
     "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
     "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
     "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
@@ -4468,6 +4470,22 @@ if s.phase == "purify":
         st.rerun()
     st.stop()
 
+if s.phase == "pot_up":                   # 잠재력 '탐욕 강화의 전략적 선택': 고른 능력 중 하나 한 번 더 강화
+    st.subheader("⬆️ 탐욕 강화의 전략적 선택! 한 번 더 강화할 능력을 고르세요")
+    ups = [k for k in s.get("pot_up", []) if not is_maxed(k)]
+    cols = st.columns(3)
+    for c, k in zip(cols, ups):
+        c.markdown(offer_card(k), unsafe_allow_html=True)
+        if c.button("강화", key=f"pu_up_{k}", use_container_width=True):
+            s.gain_msg = "⬆️ 탐욕 강화의 전략적 선택! " + gain(k) + " 한 번 더 강화"
+            s.pot_up = []
+            autosave_and_next()
+            st.rerun()
+    if not ups:                               # 강화할 능력이 없으면 그냥 다음 레벨
+        autosave_and_next()
+        st.rerun()
+    st.stop()
+
 if s.phase == "clear":
     if s.new_record:
         if not s.get("balloons_done"):        # 풍선은 한 판에 한 번만
@@ -4526,6 +4544,8 @@ if s.phase == "clear":
                 g = with_greed(GREEDPOUCH_GOLD * rcount("greedpouch"))
                 s.gold += g
                 s.gain_msg = f"💰 탐욕의 주머니! +{g:,}골드"
+            if s.level == 2 and k in ABILITIES:   # 두번째 라운드에 고른 능력 (탐욕 강화의 전략적 선택용)
+                s.lv2_picks = s.get("lv2_picks", []) + [k]
             if s.get("picks_left", 1) > 1:     # 욕심 전략 훈련: 남은 선택지에서 하나 더
                 s.picks_left -= 1
                 s.offer = [x for x in s.offer if x != k]
@@ -4533,6 +4553,15 @@ if s.phase == "clear":
                     st.rerun()
             s.picks_left = 1
             s.offer_boost = False
+            picks = [x for x in dict.fromkeys(s.get("lv2_picks", [])) if not is_maxed(x)]
+            s.lv2_picks = []
+            if s.level == 2 and picks and has_node("3-1-1-1"):   # 추가 탐욕 강화: 고른 능력 모두 한 번 더
+                ups = [gain(x) for x in picks]
+                s.gain_msg = "⏫ 추가 탐욕 강화의 전략적 선택! 한 번 더 강화: " + ", ".join(ups)
+            elif s.level == 2 and picks and has_node("3-1-1"):  # 탐욕 강화: 고른 능력 중 하나를 골라 한 번 더
+                s.pot_up = picks
+                s.phase = "pot_up"
+                st.rerun()
             autosave_and_next()                # 로그인했으면 자동 저장
             st.rerun()
     if s.endless and not is_classic():        # 무한모드(듀얼): 골드로 리롤·강화
