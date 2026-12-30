@@ -1011,7 +1011,7 @@ CURSES = {
     "guilt":   {"name": "죄책감", "icon": "😔", "stack": True,
                 "desc": "체력을 잃지 않고 승리시\n최대체력을 3 잃습니다"},
     "tense":   {"name": "긴장", "icon": "😬", "stack": True,
-                "desc": "치명타 확률이\n60% 감소합니다"},
+                "desc": "치명타 확률이\n80% 감소합니다"},
     "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
                 "desc": "회피 확률이\n80% 감소합니다"},
     "weather": {"name": "기상 악화", "icon": "🌩️", "stack": True, "max": 2,
@@ -1029,7 +1029,7 @@ CURSES = {
     "jam":     {"name": "정화 방해", "icon": "🌀", "stack": False,
                 "desc": "정화 능력의 효과가\n랜덤으로 변경됩니다"},
     "lightning": {"name": "번개", "icon": "⛈️", "stack": True,
-                  "desc": "눈보라가 올 때\n체력을 18 잃습니다"},
+                  "desc": "눈보라가 올 때\n체력을 24 잃습니다"},
     "heavysnow": {"name": "폭설", "icon": "🌨️", "stack": True,
                   "desc": "눈보라가 올 때\n매 턴 체력을 6 잃습니다"},
     "bulk":    {"name": "거대화", "icon": "🗻", "stack": True,
@@ -1126,14 +1126,14 @@ CURSE_STACK_TEXT = {
     "grudge":  ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
     "blood":   ("최대 체력을 3 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
     "guilt":   ("최대체력을 3 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
-    "tense":   ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
+    "tense":   ("80% 감소합니다", "{v} 감소합니다", lambda n: f"{80 * n}%"),
     "slow":    ("80% 감소합니다", "{v} 감소합니다", lambda n: f"{80 * n}%"),
     "weather": ("50% 확률로\n눈보라가 즉시 시작합니다", "50% 확률로 {v}번\n눈보라가 한 단계씩\n즉시 시작합니다",
                 lambda n: f"{n}"),
     "deathtrap": ("체력을 44 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{44 * n}"),
     "cursed":  ("최대 체력이 2 감소합니다", "최대 체력이 {v} 감소합니다", lambda n: f"{2 * n}"),
     "linger":  ("체력을 24 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{24 * n}"),
-    "lightning": ("체력을 18 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{18 * n}"),
+    "lightning": ("체력을 24 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{24 * n}"),
     "heavysnow": ("체력을 6 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{6 * n}"),
     "bulk":    ("200% 증가합니다", "{v} 증가합니다", lambda n: f"{200 * n}%"),
     "oppregen": ("5%만큼", "{v}만큼", lambda n: f"{5 * n}%"),
@@ -1197,7 +1197,7 @@ PRICEY_UP = 0.5             # 바가지: 가격 +50%
 GRUDGE_MAX = 1              # 원한: 적 처치마다 최대 체력 -1
 BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -2
 GUILT_MAX = 3               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
-TENSE_P = 60                # 긴장: 치명타 확률 -60%p
+TENSE_P = 80                # 긴장: 치명타 확률 -60%p
 SLOW_P = 80                 # 반응속도 저하: 회피 확률 -60%p
 WEATHER_P = 0.5             # 기상 악화: 라운드(레벨) 시작마다 50% 확률로 눈보라 한 단계 (2개면 2단계까지)
 DEATHTRAP_HP = 44           # 죽음의 덫: 덫이 있는 눈덩이를 고르면 잃는 체력 (1개마다)
@@ -1220,7 +1220,7 @@ WHEEL_DELAY = 2             # 상점 사보타지: 상점이 2라운드씩 늦�
 FIRSTSTRIKE_P = 0.2         # 선제 타격: 적이 먼저 던질 확률 (1개마다 따로 판정)
 CONCUSSION_N = 2            # 뇌진탕: 라운드 시작마다 사용 능력 2개 쿨타임 +1 (1개마다)
 STORMUP_RATE = 4            # 눈보라의 축복: 적이 얻는 눈보라 효과 +200% (1개마다)
-LIGHTNING_HP = 18           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
+LIGHTNING_HP = 24           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
 HEAVYSNOW_HP = 6            # 폭설: 눈보라 중 매 턴 잃는 체력 (1개마다)
 LINGER_HP = 24              # 저주의 여한: 저주를 받은 다음 라운드 시작 때 잃는 체력 (1개마다)
 CURSED_MAX = 2              # 저주 강화: 저주를 고를 때마다 최대 체력 -2 (1개마다)
