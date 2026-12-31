@@ -45,7 +45,7 @@ BALL_GROUPS = {
         (15, (5, 3, 2)),
         (30, (10, 8, 7)),
     ]),
-    "giant_ice": ([52, 60, 68], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 2
+    "giant_ice": ([104, 120, 136], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 4 (기본 2배)
         (50, (5, 3, 2)),
     ]),
 }
@@ -75,9 +75,31 @@ def draw_ball():
         v += ice_bonus(s.level)
     elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
         v += ice_bonus(s.level) * GIANT_MULT
-    elif t == "giant_ice":                   # 거대 눈덩이의 2배
-        v += ice_bonus(s.level) * GIANT_MULT * 2
+    elif t == "giant_ice":                   # 거대 눈덩이의 2배를 다시 2배 (기본 거대 얼음덩이 피해 2배)
+        v += ice_bonus(s.level) * GIANT_MULT * 4
     return {"v": v, "t": t}
+
+
+def draw_giant():
+    """거대 눈덩이 하나 뽑기 (현재 레벨 기준, 아직 등장 전이면 균등 확률)"""
+    values, schedule = BALL_GROUPS["giant"]
+    now = [w for lv, w in schedule if s.level >= lv]
+    weights = now[-1] if now else [1] * len(values)
+    vs = [(v, w) for v, w in zip(values, weights) if w > 0] or [(v, 1) for v in values]
+    v = random.choices([x[0] for x in vs], weights=[x[1] for x in vs])[0]
+    return {"v": v + ice_bonus(s.level) * GIANT_MULT, "t": "giant"}
+
+
+def ensure_giants():
+    """눈보라 단계에 따라 거대 눈덩이 최소 개수 보장 (2단계 1개 / 3단계 2개 / 4단계 3개 ...)"""
+    need = min(max(0, storm_stage() - 1), len(s.balls))
+    have = sum(1 for b in s.balls if b["t"].startswith("giant"))
+    if have >= need:
+        return
+    non = [i for i, b in enumerate(s.balls) if not b["t"].startswith("giant")]
+    random.shuffle(non)
+    for i in non[:need - have]:
+        s.balls[i] = draw_giant()
 
 
 # ---------------------------------------------------------------- 능력 목록
@@ -1702,6 +1724,7 @@ DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 �
 # ---------------------------------------------------------------- 상태 관리
 def new_round():
     s.balls = [draw_ball() for _ in range(3)]   # 이번 라운드 눈덩이 3개
+    ensure_giants()                       # 눈보라 단계별 거대 눈덩이 최소 개수 보장
     s.phase = "show"                      # show -> pick -> throw
     s.my_idxs = []
     s.ai_idx = None
@@ -3610,7 +3633,7 @@ DEX_CSS = """
 <style>
 .dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
 .dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
-.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; scroll-margin-top: 4rem; }
+.dx-sec { font-size: 1.5rem; font-weight: 900; color: #29B6F6; margin: 26px 0 12px; scroll-margin-top: 4rem; }
 .dx-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
 .dx-nav a { padding: 6px 14px; border-radius: 999px; background: #E3F2FD; color: #1565C0 !important;
             font-weight: 800; text-decoration: none !important; border: 2px solid #90CAF9; }
@@ -3748,20 +3771,17 @@ def dex_unique_relics():
         return " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}' for x in RELIC_AB[k])
 
     collab = [k for k in RELIC_AB if relic_kind(k) == "collab" and RELICS[k]["grade"] == "초월"]
-    if collab:
-        html += ('<div class="dx-sec" id="dx-collab">초월 고유 유물</div>'
-                 '<div class="dx-sub">[초월] 등급 · 연결된 두 사용 능력의 고유 유물을 모두 가지고 있어야 '
-                 '상점에 나와요</div>')
-        cards = "".join(dex_relic(k, collab_note(k)) for k in order(collab))
-        html += f'<div class="dx-grid">{cards}</div>'
+    html += ('<div class="dx-sec" id="dx-collab">초월 고유 유물</div>'
+             '<div class="dx-sub">[초월] 등급 · 연결된 두 사용 능력의 고유 유물을 모두 가지고 있어야 상점에 나와요. '
+             '악마 계약 3종은 악마와의 거래 LV 4+부터 나와요</div>')
+    cards = "".join(dex_relic(k, collab_note(k)) for k in order(collab))
+    cards += "".join(dex_relic(k, "악마와의 거래 LV 4+") for k in order(list(CONTRACT)))   # 악마 계약 3종
+    html += f'<div class="dx-grid">{cards}</div>'
     # 악마 고유 유물
     demon = [k for k in RELICS if RELICS[k]["grade"] == "악마"]
     html += ('<div class="dx-sec" id="dx-demon">악마 고유 유물</div>'
              '<div class="dx-sub">[악마] 등급 · 악마 계약 3종(계약서·볼펜·서명)을 모두 얻고, '
              '연결된 두 능력의 고유 유물까지 있어야 상점에 나와요</div>')
-    contract_cards = "".join(dex_relic(k, "악마와의 거래 LV 4+") for k in order(list(CONTRACT)))
-    html += ('<div class="dx-sub" style="font-weight:800;margin-top:10px;">📜 악마 계약 (초월 등급)</div>'
-             f'<div class="dx-grid">{contract_cards}</div>')
     def demon_note(k):
         if k == "finaldevil":
             return "악마와의 거래 LV 44+"
