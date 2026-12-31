@@ -4232,6 +4232,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "💬 문의에 제작자의 답장 기능 추가 (문의하기 탭에서 확인)",
         "💎 PP 획득량 노드 조정: 추가 40% → 30%, 상급 60% → 40%, 최상급 80% → 60%",
         "💎 최종 라운드 1마다 받는 PP 보너스를 1% → 5%로 상향",
         "💎 10웨이브를 클리어할 때마다 PP 보상 증폭 (10웨이브 5%, 20웨이브 10%, 30웨이브 15% ...)",
@@ -4313,9 +4314,10 @@ def notice_screen():
 # ---------------------------------------------------------------- 문의하기 (로그인한 회원 전용) / 문의 확인 (제작자 전용)
 ADMIN_ID = "sanghak"            # 제작자 계정: '문의 확인' 탭이 보임
 INQ_SHEET = "inquiries"
-INQ_HEADER = ["번호", "아이디", "내용", "날짜", "상태"]
+INQ_HEADER = ["번호", "아이디", "내용", "날짜", "상태", "답장"]
 INQ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inquiries.json")
 INQ_MAX_LEN = 500               # 문의 한 개의 최대 글자 수
+INQ_REPLY_LEN = 1000            # 답장의 최대 글자 수
 INQ_MAX_OPEN = 5                # 한 사람이 확인 전 상태로 둘 수 있는 문의 수
 INQ_NEW, INQ_SEEN, INQ_CANCEL = "접수", "확인", "취소"
 
@@ -4324,34 +4326,46 @@ def is_admin():
     return s.get("user") == ADMIN_ID
 
 
+def inq_ws(conf):
+    """구글 시트의 문의 탭. 답장이 없던 때 만든 탭이면 '답장' 칸을 추가 (처음 한 번만)"""
+    ws, box = _tab(conf, INQ_SHEET, INQ_HEADER), _store()
+    if box.get("inq_ok") is not ws:
+        if ws.col_count < len(INQ_HEADER):
+            ws.resize(cols=len(INQ_HEADER))
+        if len(ws.row_values(1)) < len(INQ_HEADER):
+            ws.update_cell(1, len(INQ_HEADER), INQ_HEADER[-1])
+        box["inq_ok"] = ws
+    return ws
+
+
 def inq_rows():
-    """모든 문의 줄 [번호, 아이디, 내용, 날짜, 상태] (오래된 순)"""
+    """모든 문의 줄 [번호, 아이디, 내용, 날짜, 상태, 답장] (오래된 순)"""
     conf = _sheet_conf()
     if conf is not None:
-        rows = _tab(conf, INQ_SHEET, INQ_HEADER).get_all_values()[1:]
+        rows = inq_ws(conf).get_all_values()[1:]
     else:
         try:
             with open(INQ_FILE, encoding="utf-8") as f:
                 rows = json.load(f)
         except FileNotFoundError:
             rows = []
-    return [(list(r) + [""] * 5)[:5] for r in rows]
+    return [(list(r) + [""] * 6)[:6] for r in rows]
 
 
 def inq_add(text):
-    row = [os.urandom(6).hex(), s.user, text, datetime.now(KST).strftime("%Y-%m-%d %H:%M"), INQ_NEW]
+    row = [os.urandom(6).hex(), s.user, text, datetime.now(KST).strftime("%Y-%m-%d %H:%M"), INQ_NEW, ""]
     row[0] = "q" + row[0]                     # 시트가 숫자로 바꾸지 않게 글자로 시작
     conf = _sheet_conf()
     if conf is not None:
-        _tab(conf, INQ_SHEET, INQ_HEADER).append_row(row, value_input_option="RAW")
+        inq_ws(conf).append_row(row, value_input_option="RAW")
         return
     rows = inq_rows() + [row]
     with open(INQ_FILE, "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False)
 
 
-def inq_set(qid, state):
-    """문의 상태 바꾸기. 취소는 본인만, 확인은 제작자만. 바꿨으면 True"""
+def inq_set(qid, state, reply=None):
+    """문의 상태 바꾸기 (답장을 주면 함께 저장). 취소는 본인만, 확인·답장은 제작자만. 바꿨으면 True"""
     rows = inq_rows()                         # 다른 사람이 바꿨을 수 있어 바로 읽음
     i = next((i for i, r in enumerate(rows) if r[0] == qid), None)
     if i is None or rows[i][4] == INQ_CANCEL:
@@ -4360,11 +4374,12 @@ def inq_set(qid, state):
         return False
     rows[i][4] = state
     if state == INQ_CANCEL:
-        rows[i][2] = ""                       # 취소한 문의의 내용은 지움
+        rows[i][2] = rows[i][5] = ""          # 취소한 문의의 내용과 답장은 지움
+    elif reply is not None:
+        rows[i][5] = reply
     conf = _sheet_conf()
     if conf is not None:
-        _tab(conf, INQ_SHEET, INQ_HEADER).update(range_name=f"A{i + 2}:E{i + 2}", values=[rows[i]],
-                                                 value_input_option="RAW")
+        inq_ws(conf).update(range_name=f"A{i + 2}:F{i + 2}", values=[rows[i]], value_input_option="RAW")
     else:
         with open(INQ_FILE, "w", encoding="utf-8") as f:
             json.dump(rows, f, ensure_ascii=False)
@@ -4394,10 +4409,28 @@ def inq_do(work, ok, fail):
 
 def inq_card(r, who=False):
     """문의 하나의 내용 (입력한 글은 꾸밈 없이 글자 그대로 보여줌)"""
-    badge = "✅ 확인됨" if r[4] == INQ_SEEN else "🕓 확인 전"
+    badge = "💬 답장 완료" if r[5] else "✅ 확인됨" if r[4] == INQ_SEEN else "🕓 확인 전"
+    text = lambda t: "<br>".join(html_escape(x) for x in t.splitlines())
     st.markdown(f'<div style="font-size:14px;opacity:.75">{"👤 " + html_escape(r[1]) + " · " if who else ""}'
                 f'{html_escape(r[3])} · {badge}</div><div style="margin:4px 0 8px;overflow-wrap:anywhere">'
-                + "<br>".join(html_escape(x) for x in r[2].splitlines()) + '</div>', unsafe_allow_html=True)
+                + text(r[2]) + '</div>'
+                + (f'<div style="margin:0 0 10px;padding:8px 12px;border-left:4px solid #1E88E5;border-radius:6px;'
+                   f'background:rgba(30,136,229,.12);overflow-wrap:anywhere"><b>💬 제작자의 답장</b><br>{text(r[5])}</div>'
+                   if r[5] else ""), unsafe_allow_html=True)
+
+
+def inq_reply_form(r):
+    """제작자: 답장 쓰기 / 고치기"""
+    with st.form(f"inq_form_{r[0]}", border=False):
+        reply = st.text_area("답장", value=r[5], max_chars=INQ_REPLY_LEN, height=100, key=f"inq_reply_{r[0]}",
+                             placeholder=f"{r[1]}님에게 보낼 답장을 적어 주세요")
+        ok = st.form_submit_button("💬 답장 고치기" if r[5] else "💬 답장 보내기", type="primary")
+    if ok:
+        reply = (reply or "").strip()
+        if not reply:
+            s.inq_msg = "답장 내용을 입력해 주세요."
+            st.rerun()
+        inq_do(lambda: inq_set(r[0], INQ_SEEN, reply), f"💬 {r[1]}님에게 답장을 보냈어요.", "이미 취소된 문의예요.")
 
 
 def inquiry_screen():
@@ -4459,6 +4492,11 @@ def inquiry_admin_screen():
         for r in part:
             with st.container(border=True):
                 inq_card(r, who=True)
+                if state == INQ_NEW:
+                    inq_reply_form(r)
+                else:
+                    with st.expander("✏️ 답장 고치기" if r[5] else "💬 답장 쓰기"):
+                        inq_reply_form(r)
                 if state == INQ_NEW and st.button("✅ 확인 완료", key=f"inq_seen_{r[0]}"):
                     inq_do(lambda: inq_set(r[0], INQ_SEEN), "확인 완료로 바꿨어요.", "이미 취소된 문의예요.")
 
