@@ -2041,6 +2041,11 @@ def has_node(k):
     return k in s.get("pot_nodes", ())
 
 
+def use_kind_max(kind):
+    """종류별(섞기 전 / 고르기 전 / 던지기 전) 사용 능력의 최대 보유 수 (잠재력 '확장 트리'로 +1)"""
+    return USE_KIND_MAX + has_node({"shuffle": "10-1", "pre": "10-2", "post": "10-3"}[kind])
+
+
 def skip_until():
     """잠재력 '스킵 트리': 스킵의 단검을 쓸 수 있는 마지막 라운드 (없으면 0)"""
     return max((n for k, n in (("9", 2), ("9-1", 4), ("9-1-1", 7), ("9-1-1-1", 10), ("9-1-1-1-1", 15)) if has_node(k)),
@@ -2402,7 +2407,7 @@ def can_offer(k):
     if lv_of(k) or kind == "passive":
         return True
     # 새 사용 능력: 같은 종류(섞기 전/고르기 전/던지기 전)를 이미 3가지 가졌으면 제외
-    return sum(ABILITIES[h]["kind"] == kind for h in s.abilities) < USE_KIND_MAX
+    return sum(ABILITIES[h]["kind"] == kind for h in s.abilities) < use_kind_max(kind)
 
 
 def weight_of(k):
@@ -3496,9 +3501,13 @@ POT_NODES = {
     "9-1-1": ("🗡️", "상급 기초 스킵", "스킵이 7라운드까지 가능해집니다", 26000),
     "9-1-1-1": ("🗡️", "최상급 기초 스킵", "스킵이 10라운드까지 가능해집니다", 170000),
     "9-1-1-1-1": ("🗡️", "최종 기초 스킵", "스킵이 15라운드까지 가능해집니다", 720000),
+    "10":    ("🌌", "확장의 기초", "사용 능력의 수가 제한되는 것이 지겨운 자의 시작", 1000000),
+    "10-1":  ("🔀", "섞기 전 확장", "섞기 전에 사용할 수 있는 능력의 최대 보유 개수가 1 증가하며 다른 확장 노드들의 비용이 증가합니다", 10000000),
+    "10-2":  ("👆", "고르기 전 확장", "고르기 전에 사용할 수 있는 능력의 최대 보유 개수가 1 증가하며 다른 확장 노드들의 비용이 증가합니다", 10000000),
+    "10-3":  ("🎯", "던지기 전 확장", "던지기 전에 사용할 수 있는 능력의 최대 보유 개수가 1 증가하며 다른 확장 노드들의 비용이 증가합니다", 10000000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
-                  "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리", "8": "PP 효율 트리", "9": "스킵 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
+                  "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리", "8": "PP 효율 트리", "9": "스킵 트리", "10": "확장 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
 POT_REFUND = {"5-6-3-2-1-1": 12600000}   # 없어진 노드: 산 사람에게 돌려줄 PP
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
@@ -3525,9 +3534,19 @@ def chain_pct(nodes, top):
     return sum(r for i, r in enumerate((2, 3, 5, 10)) if top + "-1" * i in nodes)
 
 
+EXPAND_NODES = ("10-1", "10-2", "10-3")
+EXPAND_UP = 10                  # 확장 노드를 하나 살 때마다 나머지 확장 노드의 가격이 10배
+
+
+def node_full(nodes, k):
+    """노드 k의 할인 전 가격 (확장 노드는 이미 산 다른 확장 노드 1개마다 10배)"""
+    up = EXPAND_UP ** sum(x in nodes for x in EXPAND_NODES if x != k) if k in EXPAND_NODES else 1
+    return POT_NODES[k][3] * up
+
+
 def node_cost(nodes, k):
     """노드 k의 지금 가격 (잠재력 가격 감소 적용)"""
-    return (POT_NODES[k][3] * (100 - chain_pct(nodes, "8-3")) + 50) // 100
+    return (node_full(nodes, k) * (100 - chain_pct(nodes, "8-3")) + 50) // 100
 
 
 def node_parent(k):
@@ -3704,7 +3723,8 @@ POT_CSS = """<style>
 
 def pot_detail(pot, k):
     """고른 노드의 설명과 해금 버튼"""
-    icon, name, desc, full = POT_NODES[k]
+    icon, name, desc, _ = POT_NODES[k]
+    full = node_full(pot["nodes"], k)
     cost = node_cost(pot["nodes"], k)
     par = node_parent(k)
     ready = par is None or par in pot["nodes"]
@@ -4237,6 +4257,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "🌌 확장 트리 추가: 사용 능력을 종류별로 하나씩 더 가질 수 있음",
         "💬 문의에 제작자의 답장 기능 추가 (문의하기 탭에서 확인)",
         "💎 PP 획득량 노드 조정: 추가 40% → 30%, 상급 60% → 40%, 최상급 80% → 60%",
         "💎 최종 라운드 1마다 받는 PP 보너스를 1% → 5%로 상향",
