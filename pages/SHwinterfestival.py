@@ -2613,7 +2613,7 @@ SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
-                    "use_", "side_", "FormSubmitter", "sv_", "$$")
+                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
@@ -3272,6 +3272,162 @@ def coupon_sidebar():
         st.info(s.coupon_msg)
 
 
+def pot_trees():
+    return sorted({k.split("-")[0] for k in POT_NODES}, key=int)
+
+
+def tree_nodes(t):
+    """트리 t의 노드들 (번호 순서)"""
+    return sorted((k for k in POT_NODES if k.split("-")[0] == t), key=lambda k: [int(n) for n in k.split("-")])
+
+
+def pick_tree(t):
+    s.pt_tree, s.pt_sel, s.pot_msg = t, None, None
+
+
+def pick_node(k):
+    s.pt_sel, s.pot_msg = k, None
+
+
+def tree_layout(t):
+    """트리 배치: ({노드: 가로 위치(잎 단위)}, 잎 수, 층 수). 부모는 자식들의 가운데에 놓임"""
+    ks = tree_nodes(t)
+    kids = {k: [c for c in ks if node_parent(c) == k] for k in ks}
+    pos, n = {}, 0
+
+    def place(k):
+        nonlocal n
+        for c in kids[k]:
+            place(c)
+        if kids[k]:
+            pos[k] = (pos[kids[k][0]] + pos[kids[k][-1]]) / 2
+        else:
+            pos[k] = n + 0.5
+            n += 1
+    place(t)
+    return pos, n, max(k.count("-") for k in ks) + 1
+
+
+PT_ROW, PT_H = 156, 118         # 한 층 높이, 노드 높이 (px)
+POT_WIDE_CSS = """<style>
+.stApp [data-testid="stMainBlockContainer"] { max-width: 1240px; }
+</style>"""
+POT_CSS = """<style>
+.st-key-pt_tabs { flex-direction: row !important; flex-wrap: wrap !important; gap: 8px !important; }
+.st-key-pt_tabs > div { width: auto !important; flex: 0 0 auto !important; }
+.st-key-pt_tabs button { border-radius: 999px; font-weight: 800; }
+/* 설명칸은 스크롤해도 위에 붙어 있음 */
+.stApp :is([data-testid="stLayoutWrapper"], [data-testid="stVerticalBlockBorderWrapper"]):has(> .st-key-pt_detail) {
+  position: sticky; top: var(--pt-top, 3.9rem); z-index: 20; }
+.st-key-pt_detail { background: #fff; gap: .5rem !important; box-shadow: 0 4px 12px rgba(0,0,0,.10); }
+.st-key-pt_scroll { overflow-x: auto; background: #EEF5FB; border-radius: 16px; padding: 18px 10px 6px; }
+.st-key-pt_canvas { position: relative !important; margin: 0 auto; flex-shrink: 0; gap: 0 !important; }
+.st-key-pt_canvas > .stElementContainer { position: absolute !important; }
+.st-key-pt_canvas > .stElementContainer:has(.pt-art) { inset: 0; width: 100% !important; }
+.pt-art { position: relative; width: 100%; }
+.pt-art i { position: absolute; background: #B0BEC5; }
+.pt-art i.on { background: #43A047; }
+.pt-n { position: absolute; transform: translateX(-50%); box-sizing: border-box; border-radius: 12px; padding: 6px 4px;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+  background: #fff; border: 2px solid #90A4AE; color: #263238; }
+.pt-n .ic { font-size: 24px; line-height: 1.2; }
+.pt-n .nm { font-size: 13px; font-weight: 800; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
+.pt-n .co { font-size: 12px; font-weight: 700; color: #546E7A; white-space: nowrap; }
+.pt-n.own { background: #E8F5E9; border-color: #43A047; }
+.pt-n.own .co { color: #2E7D32; }
+.pt-n.buy { background: #FFF8E1; border-color: #FB8C00; }
+.pt-n.buy .co { color: #BF5B00; }
+.pt-n.lock { background: #E3E9ED; border-color: #B0BEC5; color: #546E7A; }
+.pt-n.lock .ic { filter: grayscale(1); opacity: .6; }
+.pt-n.sel { outline: 3px solid #1E88E5; outline-offset: 2px; }
+/* 그림 위에 얹는 투명한 버튼 */
+[class*="st-key-pt_n_"] button { background: transparent !important; border: none !important; color: transparent !important;
+  box-shadow: none !important; padding: 0 !important; min-height: 0 !important; border-radius: 12px !important; overflow: hidden; }
+[class*="st-key-pt_n_"] button * { color: transparent !important; font-size: 0 !important; }
+[class*="st-key-pt_n_"] button:hover { background: rgba(30,136,229,.10) !important; }
+[class*="st-key-pt_n_"] button:focus-visible { outline: 3px solid #0D47A1 !important; }
+.pt-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: #546E7A; }
+.pt-legend b { display: inline-block; width: 13px; height: 13px; border-radius: 4px; border: 2px solid; margin-right: 5px; vertical-align: -2px; }
+</style>"""
+
+
+def pot_detail(pot, k):
+    """고른 노드의 설명과 해금 버튼"""
+    icon, name, desc, cost = POT_NODES[k]
+    par = node_parent(k)
+    ready = par is None or par in pot["nodes"]
+    with st.container(border=True, key="pt_detail"):
+        st.markdown(f"#### {icon} {name}\n{desc}")
+        if k in pot["nodes"]:
+            st.button("✅ 해금됨", key="pt_owned", disabled=True, use_container_width=True)
+        elif not ready:
+            st.button(f"🔒 '{POT_NODES[par][1]}' 먼저 해금", key="pt_locked", disabled=True, use_container_width=True)
+        elif st.button(f"🌱 {cost:,} SNP로 해금" if pot["snp"] >= cost
+                       else f"{cost:,} SNP 필요 ({cost - pot['snp']:,} 부족)", key=f"pt_buy_{k}",
+                       type="primary", disabled=pot["snp"] < cost, use_container_width=True):
+            try:
+                cur = pot_load(s.user)
+                if k not in cur["nodes"] and cur["snp"] >= cost and (par is None or par in cur["nodes"]):
+                    cur["snp"] -= cost
+                    cur["nodes"].append(k)
+                    pot_save(s.user, cur)
+                    s.pot = cur
+                    s.pot_msg = f"🌱 {name} 해금! 다음 게임부터 적용돼요."
+                else:
+                    s.pot = cur
+                    s.pot_msg = "해금할 수 없어요. (SNP가 부족하거나 이전 노드가 필요해요)"
+            except Exception as e:
+                s.pot_msg = f"해금하지 못했어요: {e}"
+            st.rerun()
+
+
+def pot_tree(pot, t):
+    """세로 트리: 위에서 아래로 이어지는 노드 그림 + 그 위의 투명한 버튼"""
+    pos, n, rows = tree_layout(t)
+    x = lambda k: pos[k] / n * 100            # 가로 위치(%)
+    y = lambda k: k.count("-") * PT_ROW + 6
+    width = f"min(calc({100 / n:.4f}% - 8px), 170px)"
+    height = rows * PT_ROW - (PT_ROW - PT_H) + 16
+    art, css = [], [f".st-key-pt_canvas {{ width: 100% !important; min-width: {n * 88}px; max-width: {n * 210}px; "
+                    f"height: {height}px; min-height: {height}px; }}",
+                    # 다시 그려지는 순간에도 칸 크기를 유지해서 스크롤 위치가 되돌아가지 않게 함
+                    f".st-key-pt_scroll {{ min-height: {height + 26}px; }}\n.st-key-pt_scroll::after {{ content: ''; "
+                    f"flex: 0 0 1px; width: {n * 88}px; margin-top: -1rem; }}"]
+    for k in pos:                             # 연결선: 부모 아래 → 가로 → 자식 위
+        par = node_parent(k)
+        if par:
+            on = ' class="on"' if k in pot["nodes"] else ""
+            z = "z-index:1;" if on else ""
+            top, mid = y(par) + PT_H, y(k) - (PT_ROW - PT_H) // 2
+            lo, hi = sorted((x(par), x(k)))
+            art.append(f'<i{on} style="{z}left:calc({x(par):.3f}% - 2px);top:{top}px;width:4px;height:{mid - top + 2}px"></i>'
+                       f'<i{on} style="{z}left:calc({lo:.3f}% - 2px);top:{mid - 2}px;width:calc({hi - lo:.3f}% + 4px);height:4px"></i>'
+                       f'<i{on} style="{z}left:calc({x(k):.3f}% - 2px);top:{mid}px;width:4px;height:{y(k) - mid}px"></i>')
+    for k in pos:
+        icon, name, _, cost = POT_NODES[k]
+        par = node_parent(k)
+        ready = par is None or par in pot["nodes"]
+        cls = "own" if k in pot["nodes"] else "lock" if not ready else "buy" if pot["snp"] >= cost else ""
+        note = "✅ 해금됨" if cls == "own" else ("🔒 " if cls == "lock" else "") + f"{cost:,}"
+        art.append(f'<div class="pt-n {cls}{" sel" if k == s.pt_sel else ""}" style="left:{x(k):.3f}%;top:{y(k)}px;'
+                   f'width:{width};height:{PT_H}px"><span class="ic">{icon}</span><span class="nm">{name}</span>'
+                   f'<span class="co">{note}</span></div>')
+        css.append(f".st-key-pt_n_{k} {{ left: {x(k):.3f}%; top: {y(k)}px; width: {width} !important; "
+                   f"transform: translateX(-50%); z-index: 2; }}\n.st-key-pt_n_{k} button {{ height: {PT_H}px; width: 100%; }}")
+    st.markdown("<style>" + "\n".join(css) + "</style>"
+                '<div class="pt-legend"><span><b style="background:#E8F5E9;border-color:#43A047"></b>해금됨</span>'
+                '<span><b style="background:#FFF8E1;border-color:#FB8C00"></b>지금 해금 가능</span>'
+                '<span><b style="background:#fff;border-color:#90A4AE"></b>SNP 부족</span>'
+                '<span><b style="background:#E3E9ED;border-color:#B0BEC5"></b>이전 노드 필요</span></div>',
+                unsafe_allow_html=True)
+    with st.container(key="pt_scroll"):
+        with st.container(key="pt_canvas"):
+            st.markdown(f'<div class="pt-art" style="height:{height}px">' + "".join(art) + "</div>",
+                        unsafe_allow_html=True)
+            for k in pos:
+                st.button(POT_NODES[k][1], key=f"pt_n_{k}", on_click=pick_node, args=(k,), use_container_width=True)
+
+
 def potential_screen():
     """잠재력 강화 화면: SNP로 노드 순서대로 영구 강화 해금"""
     st.markdown(TITLE_CSS, unsafe_allow_html=True)
@@ -3289,47 +3445,23 @@ def potential_screen():
                "해금한 강화는 다음 게임부터 적용돼요.")
     if s.get("pot_msg"):
         st.info(s.pot_msg)
-    trees = sorted({k.split("-")[0] for k in POT_NODES}, key=int)
-    st.markdown(                              # 트리 빠른 이동
-        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px;">'
-        + "".join(f'<a href="#pt-{t}" style="padding:6px 14px;border-radius:999px;background:#E8F5E9;'
-                  f'color:#2E7D32;font-weight:800;text-decoration:none;border:2px solid #A5D6A7;">'
-                  f'🌳 {POT_TREE_NAMES.get(t, f"{t}번째 트리")}</a>' for t in trees) + '</div>',
-        unsafe_allow_html=True)
-    for t in trees:
-        st.markdown(f'<div id="pt-{t}" style="scroll-margin-top:4rem"></div>', unsafe_allow_html=True)
-        with st.container(border=True):
-            st.markdown(f"#### 🌳 {t}. {POT_TREE_NAMES.get(t, f'{t}번째 트리')}")
-            for k in sorted((x for x in POT_NODES if x.split("-")[0] == t),
-                            key=lambda x: [int(n) for n in x.split("-")]):
-                icon, name, desc, cost = POT_NODES[k]
-                depth = k.count("-")
-                par = node_parent(k)
-                owned = k in pot["nodes"]
-                ready = par is None or par in pot["nodes"]
-                c0, c1, c2 = st.columns([0.06 + 0.06 * depth, 3, 1.2])
-                c0.markdown(f"<div style='text-align:right;color:#90a4ae;font-weight:800'>{'└' if depth else ''}</div>",
-                            unsafe_allow_html=True)
-                c1.markdown(f"**{icon} {k} · {name}** — {desc}  \n"
-                            + (f"<span style='color:#43a047;font-weight:700'>✅ 해금됨</span>" if owned
-                               else f"<span style='color:#607d8b'>필요 SNP {cost:,}"
-                                    + ("" if ready else f" · 🔒 {par} 먼저 해금") + "</span>"),
-                            unsafe_allow_html=True)
-                if not owned and c2.button(f"{cost:,} SNP 해금", key=f"pt_buy_{k}", use_container_width=True,
-                                           disabled=not ready or pot["snp"] < cost):
-                    try:
-                        cur = pot_load(s.user)
-                        if k not in cur["nodes"] and cur["snp"] >= cost and (par is None or par in cur["nodes"]):
-                            cur["snp"] -= cost
-                            cur["nodes"].append(k)
-                            pot_save(s.user, cur)
-                            s.pot_msg = f"🌱 {name} 해금! 다음 게임부터 적용돼요."
-                        else:
-                            s.pot = cur
-                            s.pot_msg = "해금할 수 없어요. (SNP가 부족하거나 이전 노드가 필요해요)"
-                    except Exception as e:
-                        s.pot_msg = f"해금하지 못했어요: {e}"
-                    st.rerun()
+    trees = pot_trees()
+    if s.get("pt_tree") not in trees:
+        s.pt_tree = trees[0]
+    st.markdown(POT_CSS + ("<style>.stApp { --pt-top: 6.5rem; }</style>" if s.get("mobile") else POT_WIDE_CSS), unsafe_allow_html=True)
+    with st.container(key="pt_tabs"):         # 트리 고르기
+        for t in trees:
+            ks = tree_nodes(t)
+            st.button(f"{POT_NODES[t][0]} {POT_TREE_NAMES.get(t, f'{t}번째 트리')} "
+                      f"{sum(k in pot['nodes'] for k in ks)}/{len(ks)}",
+                      key=f"pt_tab_{t}", on_click=pick_tree, args=(t,),
+                      type="primary" if t == s.pt_tree else "secondary")
+    t = s.pt_tree
+    if s.get("pt_sel") not in tree_nodes(t):  # 처음 열면 다음에 해금할 노드를 골라 둠
+        s.pt_sel = next((k for k in tree_nodes(t) if k not in pot["nodes"]
+                         and node_parent(k) in (None, *pot["nodes"])), t)
+    pot_detail(pot, s.pt_sel)
+    pot_tree(pot, t)
     if st.button("🏠 처음 화면으로", key="pt_back", use_container_width=True):
         s.screen, s.pot_msg = "title", None
         st.rerun()
