@@ -1905,7 +1905,7 @@ def reset_game():
     s.curse_offer = []
     s.run_best = 0                        # 이번 판에서 리더보드 1등 기록을 넘은 레벨
     s.sac_nerfed = True                   # 새 판: 피의 희생 긴급 조정 대상 아님
-    s.run_id = os.urandom(6).hex()        # 이번 판 번호 (SNP를 같은 판에서 두 번 받지 않게)
+    s.run_id = os.urandom(6).hex()        # 이번 판 번호 (PP를 같은 판에서 두 번 받지 않게)
     s.snp_settled, s.snp_msg, s.save_wiped = False, None, False
     pot = my_pot() if "my_pot" in globals() else None   # 잠재력 강화: 로그인한 회원의 해금 노드 (처음 접속 때는 아직 없음)
     s.pot_nodes = list(pot["nodes"]) if pot and not is_classic() else []   # 클래식 모드: 잠재력 적용 안 함
@@ -3149,7 +3149,7 @@ POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관
 
 
 def snp_of_level(n):
-    """라운드 n 클리어 보상 SNP"""
+    """라운드 n 클리어 보상 PP"""
     return n * n + 10 * n + 100
 
 
@@ -3217,7 +3217,7 @@ def my_pot():
 
 
 def settle_snp(cleared):
-    """게임 종료: 이번 판에서 클리어한 라운드 보상 SNP를 한 번에 정산 (같은 판은 한 번만)"""
+    """게임 종료: 이번 판에서 클리어한 라운드 보상 PP를 한 번에 정산 (같은 판은 한 번만)"""
     pot = pot_load(s.user)                # 다른 창에서 바뀌었을 수 있어 바로 읽음
     rid = s.get("run_id") or "none"
     paid = int(pot["runs"].get(rid, 0))
@@ -3233,7 +3233,7 @@ def settle_snp(cleared):
     return gain_, pot["snp"]
 
 
-COUPON_SNP = "givemeSNP:"        # 쿠폰 "givemeSNP:n" → SNP n
+COUPON_PP = ("givemePP:", "givemeSNP:")   # 쿠폰 "givemePP:n" → PP n (예전 쿠폰 이름도 그대로 사용 가능)
 
 
 def use_coupon(code):
@@ -3241,9 +3241,9 @@ def use_coupon(code):
     code = (code or "").strip()
     if not s.get("user"):
         return "쿠폰은 로그인한 회원만 쓸 수 있어요."
-    if code.startswith(COUPON_SNP):
+    if code.startswith(COUPON_PP):
         try:
-            n = int(code[len(COUPON_SNP):].strip().replace(",", ""))
+            n = int(code.split(":", 1)[1].strip().replace(",", ""))
         except ValueError:
             return "쿠폰 형식이 맞지 않아요."
         if n <= 0:
@@ -3254,7 +3254,7 @@ def use_coupon(code):
             pot_save(s.user, pot)
         except Exception as e:
             return f"쿠폰을 적용하지 못했어요: {e}"
-        return f"🎁 쿠폰 적용! SNP +{n:,} (보유 SNP {pot['snp']:,})"
+        return f"🎁 쿠폰 적용! PP +{n:,} (보유 PP {pot['snp']:,})"
     return "없는 쿠폰이에요."
 
 
@@ -3362,8 +3362,8 @@ def pot_detail(pot, k):
             st.button("✅ 해금됨", key="pt_owned", disabled=True, use_container_width=True)
         elif not ready:
             st.button(f"🔒 '{POT_NODES[par][1]}' 먼저 해금", key="pt_locked", disabled=True, use_container_width=True)
-        elif st.button(f"🌱 {cost:,} SNP로 해금" if pot["snp"] >= cost
-                       else f"{cost:,} SNP 필요 ({cost - pot['snp']:,} 부족)", key=f"pt_buy_{k}",
+        elif st.button(f"🌱 {cost:,} PP로 해금" if pot["snp"] >= cost
+                       else f"{cost:,} PP 필요 ({cost - pot['snp']:,} 부족)", key=f"pt_buy_{k}",
                        type="primary", disabled=pot["snp"] < cost, use_container_width=True):
             try:
                 cur = pot_load(s.user)
@@ -3375,7 +3375,7 @@ def pot_detail(pot, k):
                     s.pot_msg = f"🌱 {name} 해금! 다음 게임부터 적용돼요."
                 else:
                     s.pot = cur
-                    s.pot_msg = "해금할 수 없어요. (SNP가 부족하거나 이전 노드가 필요해요)"
+                    s.pot_msg = "해금할 수 없어요. (PP가 부족하거나 이전 노드가 필요해요)"
             except Exception as e:
                 s.pot_msg = f"해금하지 못했어요: {e}"
             st.rerun()
@@ -3417,7 +3417,7 @@ def pot_tree(pot, t):
     st.markdown("<style>" + "\n".join(css) + "</style>"
                 '<div class="pt-legend"><span><b style="background:#E8F5E9;border-color:#43A047"></b>해금됨</span>'
                 '<span><b style="background:#FFF8E1;border-color:#FB8C00"></b>지금 해금 가능</span>'
-                '<span><b style="background:#fff;border-color:#90A4AE"></b>SNP 부족</span>'
+                '<span><b style="background:#fff;border-color:#90A4AE"></b>PP 부족</span>'
                 '<span><b style="background:#E3E9ED;border-color:#B0BEC5"></b>이전 노드 필요</span></div>',
                 unsafe_allow_html=True)
     with st.container(key="pt_scroll"):
@@ -3429,7 +3429,7 @@ def pot_tree(pot, t):
 
 
 def potential_screen():
-    """잠재력 강화 화면: SNP로 노드 순서대로 영구 강화 해금"""
+    """잠재력 강화 화면: PP로 노드 순서대로 영구 강화 해금"""
     st.markdown(TITLE_CSS, unsafe_allow_html=True)
     st.markdown('<div class="tt-title" style="font-size:3rem;text-align:left">🌱 잠재력 강화</div>',
                 unsafe_allow_html=True)
@@ -3440,8 +3440,8 @@ def potential_screen():
             st.rerun()
         return
     pot = my_pot()
-    st.markdown(f"### 💎 보유 SNP : {pot['snp']:,}")
-    st.caption("SNP는 라운드를 클리어할 때마다 (n² + 10n + 100)만큼 쌓이고, 게임이 끝날 때 한 번에 정산돼요. "
+    st.markdown(f"### 💎 보유 PP : {pot['snp']:,}")
+    st.caption("PP는 라운드를 클리어할 때마다 (n² + 10n + 100)만큼 쌓이고, 게임이 끝날 때 한 번에 정산돼요. "
                "해금한 강화는 다음 게임부터 적용돼요.")
     if s.get("pot_msg"):
         st.info(s.pot_msg)
@@ -3960,7 +3960,7 @@ def title_screen():
     # 모드 전환: 듀얼(저주·골드·상점·유물) ↔ 클래식(골드가 생기기 전 버전)
     load_button()                             # 저장 기록이 있으면 이어하기
     if s.get("user") and st.button("🌱 잠재력 강화", key="bigbtn_potential", use_container_width=True):
-        s.screen, s.pot_msg, s.pot_user = "potential", None, None   # 들어갈 때 SNP 새로 읽기
+        s.screen, s.pot_msg, s.pot_user = "potential", None, None   # 들어갈 때 PP 새로 읽기
         st.rerun()
     if st.button("🔁 듀얼 모드로 전환" if classic else "🔁 클래식 모드로 전환", key="bigbtn_mode",
                  use_container_width=True):
@@ -4797,7 +4797,7 @@ def draw_scene(fx=None, ball="snow"):
     )
 
 
-ABCD_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d,]*\s*(?:골드|SNP|%|라운드|레벨|번|개))')
+ABCD_RE = re.compile(r'(?<![\d.])(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d,]*\s*(?:골드|PP|%|라운드|레벨|번|개))')
 
 
 def abcd(n):
@@ -4820,7 +4820,7 @@ def abcd(n):
 
 
 def abcd_text(t):
-    """글 속의 1000 이상 숫자(피해·체력)를 ABCD 표시로 (골드·SNP·%·라운드 등은 그대로)"""
+    """글 속의 1000 이상 숫자(피해·체력)를 ABCD 표시로 (골드·PP·%·라운드 등은 그대로)"""
     if not t:
         return t
     t = str(t)
@@ -5777,17 +5777,17 @@ if s.phase == "lose":
             save_delete(acct_code())
         except Exception as e:
             st.warning(f"이어하기 기록을 지우지 못했어요: {e}")
-    if s.get("user") and not s.get("snp_settled") and is_classic():   # 클래식 모드: SNP 없음
+    if s.get("user") and not s.get("snp_settled") and is_classic():   # 클래식 모드: PP 없음
         s.snp_settled = True
         s.snp_msg = None
-    if s.get("user") and not s.get("snp_settled"):       # 잠재력: 이번 판 SNP 정산
+    if s.get("user") and not s.get("snp_settled"):       # 잠재력: 이번 판 PP 정산
         s.snp_settled = True
         try:
             got, total = settle_snp(cleared)
-            s.snp_msg = (f"💎 SNP +{got:,} 정산! (보유 SNP {total:,})" if got
-                         else f"💎 이번 판에 받을 SNP가 없어요. (보유 SNP {total:,})")
+            s.snp_msg = (f"💎 PP +{got:,} 정산! (보유 PP {total:,})" if got
+                         else f"💎 이번 판에 받을 PP가 없어요. (보유 PP {total:,})")
         except Exception as e:
-            s.snp_msg = f"SNP를 정산하지 못했어요: {e}"
+            s.snp_msg = f"PP를 정산하지 못했어요: {e}"
     if s.get("snp_msg"):
         st.success(s.snp_msg)
     step = s.get("rec_step", "ask")
