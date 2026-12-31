@@ -2069,6 +2069,7 @@ def reset_game():
     s.gift_done, s.gift_choose, s.gift_msg = False, None, None   # 잠재력: 상점의 인심
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
+    s.skipped_lv = []                     # 스킵의 단검으로 넘긴 라운드 (PP 정산에서 제외)
     s.strat_hp = 0                        # 책략가의 자질로 얻은 최대 체력 합계 (책략의 되풀이용)
     s.golden_n = 0                        # 황금 리롤 횟수 (비용이 계속 오름)
     s.shop_free_used, s.golden_free_used = 0, 0   # 잠재력 맛보기: 이번 판에 쓴 무료 상점 리롤·황금 리롤
@@ -3563,7 +3564,7 @@ def settle_snp(cleared):
     pot = pot_load(s.user)                # 다른 창에서 바뀌었을 수 있어 바로 읽음
     rid = s.get("run_id") or "none"
     paid = int(pot["runs"].get(rid, 0))
-    gain_ = sum(pp_gain(n) for n in range(paid + 1, cleared + 1))
+    gain_ = sum(pp_gain(n) for n in range(paid + 1, cleared + 1) if n not in s.get("skipped_lv", []))   # 스킵한 라운드는 제외
     gain_ = gain_ * (100 + s.level) // 100    # 최종 라운드 1마다 +1% (다른 증가 효과와 곱해짐)
     if gain_ <= 0:
         return 0, pot["snp"]
@@ -6635,6 +6636,7 @@ if s.phase == "show":
                         unsafe_allow_html=True)
             if st.button(" ", key="use_skip"):
                 cancel_mode()
+                s.skipped_lv = s.get("skipped_lv", []) + [s.level]
                 p = Plan()
                 p.step("🗡️ 스킵의 단검! 라운드를 즉시 클리어해요", opp=-(p.hp["opp"] + p.sh["opp"]), pause=0.6, fx="zap")
                 p.do("clear")
