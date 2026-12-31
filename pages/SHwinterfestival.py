@@ -144,7 +144,7 @@ ABILITIES = {
     "rock": dict(
         name="짱돌 첨가", icon="🗿", kind="post", cd=4,
         eff=lambda lv: 5 * lv,
-        desc="사용시 다음 나의 눈덩이의\n데미지가 {v} 증가합니다",
+        desc="사용시 나의 피해량이\n{v} 증가합니다",
         up_name="짱돌 강화",
         up="짱돌 첨가의 피해 증가량이 {a}→{b}{ro} 증가합니다"),
     "agile": dict(
@@ -154,13 +154,13 @@ ABILITIES = {
     "roll": dict(
         name="구르기", icon="🌀", kind="post", cd=4,
         eff=lambda lv: min(80 + 20 * (lv - 1), 100),  # 80% → 100%
-        desc="사용시 다음 상대방의 눈덩이를 {v}% 확률로 피합니다",
+        desc="사용시 다음 눈덩이를\n{v}% 확률로 회피합니다",
         up_name="구르기 강화",
         up="구르기의 회피 확률이 {a}%→{b}%로 증가합니다"),
     "radar": dict(
         name="감지 레이더", icon="🔍", kind="pre", cd=4,
         eff=lambda lv: min(50 * (lv - 1), 100),      # 다른 눈덩이도 알려줄 확률(%): 0 → 50 → 100
-        desc="사용시 선택한 눈덩이 1개의\n데미지 정보를 알려줍니다",
+        desc="사용시 선택한 눈덩이의\n데미지 정보를 알려줍니다",
         up_name="감지 레이더 강화",
         up="감지 레이더의 추가 정보 확률이 {a}%→{b}%로 증가합니다"),
     "ambi": dict(
@@ -172,7 +172,7 @@ ABILITIES = {
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="사용시 눈덩이를 고르고\n그 눈덩이를 상대가 고르면\n상대가 {v} 피해를 입습니다",
+        desc="사용시 눈덩이를 고르고\n상대가 그 눈덩이를\n고르면 {v} 피해를 줍니다",
         up_name="가시 함정 강화",
         up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
     "stamina": dict(
@@ -186,7 +186,7 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        desc="사용시 지정한\n눈덩이를 없애고\n상대방에게 피해를 {v} 줍니다",
+        desc="사용시 지정한\n눈덩이를 없애고\n상대에게 {v} 피해를 줍니다",
         up_name="점화 강화",
         up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
     "reflect": dict(
@@ -204,7 +204,7 @@ ABILITIES = {
     "fishbread": dict(
         name="붕어빵", icon="🐟", kind="post", cd=5,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="사용시 체력을 {v} 회복합니다",
+        desc="사용시 즉시 체력 {v} 회복",
         up_name="붕어빵 강화",
         up="붕어빵의 체력 회복량이 {a}→{b}{ro} 증가합니다"),
     "greed": dict(
@@ -214,11 +214,11 @@ ABILITIES = {
     "precision": dict(
         name="정밀 훈련", icon="🎯", kind="passive", cd=0,
         eff=lambda lv: int(20 * (1 + 0.5 * rcount("target")) + 0.5) * lv,   # 20 → 40 ... (과녁이면 더)
-        desc="치명타 확률이 {v}% 증가합니다\n초과된 확률은 치명타\n피해 증가로 전환됩니다"),
+        desc="치명타 확률 {v}% 증가\n초과 확률은 치명타\n피해 증가로 전환됩니다"),
     "focus": dict(
         name="집중 사격", icon="🔭", kind="post", cd=4,
         eff=lambda lv: min(60 + 40 * (lv - 1), 100),  # 이번 눈덩이 치명타 확률(%): 60 → 100
-        desc="사용시 이번 눈덩이의\n치명타 확률이 {v}% 증가합니다",
+        desc="사용시 눈덩이의 치명타\n확률이 {v}% 증가합니다",
         up_name="집중 사격 강화",
         up="집중 사격의 치명타 확률\n증가량이 {a}%→{b}%로 증가합니다"),
     "sacrifice": dict(
@@ -248,13 +248,13 @@ ABILITIES = {
     "freeze": dict(
         name="빙결", icon="🧊", kind="pre", cd=5,
         eff=lambda lv: 40 * (lv - 1),                 # 이번 턴 상대가 받는 피해 증가율(%): 0 → 40 → 80
-        desc="사용시 상대방이 이번 턴에\n눈덩이를 고르지 않습니다",
+        desc="사용시 상대방이 이번에\n눈덩이를 고르지 않습니다",
         up_name="빙결 강화",
         up="빙결의 피해 증가량이\n+{a}%→+{b}%로 증가합니다"),
     "frost": dict(
         name="동결", icon="💠", kind="shuffle", cd=4,
         eff=lambda lv: 150 * lv,                      # 선택한 눈덩이 피해 증가율(%): 150 → 300 → 450
-        desc="사용시 선택한 눈덩이 하나의\n피해를 {v}% 증가시킵니다",
+        desc="사용시 선택한 눈덩이의\n피해량을 {v}%\n증가시킵니다",
         up_name="동결 강화",
         up="동결의 피해 증가량이\n{a}%→{b}%로 증가합니다"),
     "merge": dict(
@@ -266,19 +266,19 @@ ABILITIES = {
     "powerfocus": dict(
         name="위력 집중", icon="🔆", kind="shuffle", cd=5,
         eff=lambda lv: 100 * lv,                      # 선택한 눈덩이에 더할 양 = 나머지 감소량의 100% (강화 +100%)
-        desc="사용시 나머지 눈덩이의\n피해량을 절반으로 줄이고\n감소한 만큼 선택한 눈덩이의\n피해량을 {v}% 올립니다",
+        desc="사용시 나머지 눈덩이의\n피해량을 절반으로 줄이고\n감소량의 {v}%만큼 고른\n눈덩이의 피해를 올립니다",
         up_name="위력 집중 강화",
         up="위력 집중의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
     "powercopy": dict(
         name="위력 복제", icon="🧬", kind="shuffle", cd=6,
         eff=lambda lv: 100 * lv,                      # 약한 눈덩이에 더할 양 = 강한 눈덩이의 100% (강화 +100%)
-        desc="사용시 선택한 두 눈덩이 중\n약한 쪽의 피해량을 강한 쪽\n피해량의 {v}%만큼 올립니다",
+        desc="사용시 고른 두 눈덩이 중\n약한 쪽의 피해량을\n강한 쪽 피해량의\n{v}%만큼 올립니다",
         up_name="위력 복제 강화",
         up="위력 복제의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
     "devildeal": dict(
         name="악마와의 거래", icon="👿", kind="pre", cd=4,
         eff=lambda lv: 200 * lv,                      # 모든 눈덩이 피해 +200% (강화 +400%)
-        desc="사용시 최대 체력의 44%만큼\n체력을 잃고\n모든 눈덩이의 피해량을\n{v}% 증가시킵니다\n(체력이 부족하면 사용 불가)",
+        desc="사용시 최대 체력의 44%\n만큼 체력을 잃고\n모든 눈덩이의 피해를\n{v}% 증가시킵니다",
         up_name="악마와의 거래 강화",
         up="악마와의 거래의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
 }
@@ -5588,7 +5588,7 @@ if s.phase == "clear":
                 st.rerun()
             autosave_and_next()                # 로그인했으면 자동 저장
             st.rerun()
-    if s.endless and not is_classic():        # 무한모드(듀얼): 골드로 리롤·강화
+    if s.endless and not is_classic() and not s.get("offer_all"):   # 골드로 리롤·강화 (잠재력 노드 선택에서는 불가)
         st.write("")
         st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
         if s.get("shop_msg"):
