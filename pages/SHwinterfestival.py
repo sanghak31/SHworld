@@ -2814,7 +2814,7 @@ SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
-                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "$$")
+                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
@@ -2892,6 +2892,18 @@ def _tab(conf, name, header):
             ws.append_row(header)
         box[key] = ws
     return box[key]
+
+
+def _tab_wide(conf, name, header):
+    """_tab과 같지만, 예전에 만든 탭에 없는 칸이 있으면 오른쪽에 추가 (처음 한 번만)"""
+    ws, box = _tab(conf, name, header), _store()
+    if box.get(f"wide_{name}") is not ws:
+        if ws.col_count < len(header):
+            ws.resize(cols=len(header))
+        for i in range(len(ws.row_values(1)), len(header)):
+            ws.update_cell(1, i + 1, header[i])
+        box[f"wide_{name}"] = ws
+    return ws
 
 
 def _save_ws(conf):
@@ -2989,7 +3001,7 @@ def save_peek(code):
 # 계정은 구글 시트의 'users' 탭(없으면 users.json)에: 아이디, 소금값, 비밀번호 해시(PBKDF2), 가입일
 # 비밀번호 자체는 어디에도 저장하지 않음. 계정 저장 기록은 saves 탭에 '@아이디' 코드로 보관
 USER_SHEET = "users"
-USER_HEADER = ["아이디", "salt", "hash", "가입일"]
+USER_HEADER = ["아이디", "salt", "hash", "가입일", "마지막 로그인"]
 USER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
 ID_MIN, ID_MAX, PW_MIN = 2, 12, 4
 PW_ROUNDS = 120_000
@@ -3034,20 +3046,41 @@ def sign_up(uid, pw, pw2):
         now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
         conf = _sheet_conf()
         if conf is not None:
-            _tab(conf, USER_SHEET, USER_HEADER).append_row([uid, salt, h, now], value_input_option="RAW")
+            _tab_wide(conf, USER_SHEET, USER_HEADER).append_row([uid, salt, h, now, now], value_input_option="RAW")
         else:
             try:
                 with open(USER_FILE, encoding="utf-8") as f:
                     data = json.load(f)
             except Exception:
                 data = {}
-            data[uid] = {"salt": salt, "hash": h, "date": now}
+            data[uid] = {"salt": salt, "hash": h, "date": now, "last": now}
             with open(USER_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
     except Exception as e:
         return False, f"가입하지 못했어요: {e}"
     s.user = uid
     return True, f"🎉 가입을 환영해요, {uid}님! 이제 게임이 자동으로 저장돼요."
+
+
+def touch_login(uid):
+    """마지막 로그인 날짜 기록 (유저 관리용). 실패해도 로그인에는 영향 없음"""
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    try:
+        conf = _sheet_conf()
+        if conf is not None:
+            ws = _tab_wide(conf, USER_SHEET, USER_HEADER)
+            ids = ws.col_values(1)
+            if uid in ids[1:]:
+                ws.update(range_name=f"E{ids.index(uid) + 1}", values=[[now]], value_input_option="RAW")
+            return
+        with open(USER_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if uid in data:
+            data[uid]["last"] = now
+            with open(USER_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def log_in(uid, pw):
@@ -3059,6 +3092,7 @@ def log_in(uid, pw):
     if row is None or not hmac.compare_digest(_pw_hash(pw or "", row[0]), row[1]):
         return False, "아이디 또는 비밀번호가 맞지 않아요."
     s.user = uid
+    touch_login(uid)
     return True, f"👋 {uid}님, 어서 오세요!"
 
 
@@ -3165,6 +3199,7 @@ def login_by_token(token):
             if r[2] < _today() or r[3] != _login_mark(r[1]):
                 return False
             s.user, s.cookie_token = r[1], token
+            touch_login(r[1])
             return True
     return False
 
@@ -3514,13 +3549,20 @@ def pot_load(uid):
                 raw = json.load(f).get(uid)
         except Exception:
             raw = None
+    return pot_parse(raw)
+
+
+def pot_parse(raw):
+    """저장된 글자 → 잠재력 기록. total: 지금까지 얻은 PP의 합 (기록이 없던 회원은 보유 PP + 산 노드의 가격으로 추정)"""
     data = json.loads(raw) if raw else {}
     nodes = list(data.get("nodes", []))
     v = data.get("v", 1)
     nodes = [move_node(k, v) for k in nodes]    # 예전 기록의 노드 번호를 지금 번호로
     back = sum(POT_REFUND.get(k, 0) for k in nodes)   # 없어진 노드는 빼고 PP를 돌려줌
     nodes = [k for k in nodes if k not in POT_REFUND]
-    return {"snp": int(data.get("snp", 0)) + back, "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION}
+    snp = int(data.get("snp", 0)) + back
+    total = int(data.get("total", snp + sum(POT_NODES[k][3] for k in nodes if k in POT_NODES)))
+    return {"snp": snp, "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION, "total": total}
 
 
 def pot_save(uid, data):
@@ -3544,7 +3586,8 @@ def pot_save(uid, data):
         allp[uid] = raw
         with open(POT_FILE, "w", encoding="utf-8") as f:
             json.dump(allp, f, ensure_ascii=False)
-    s.pot = data
+    if uid == s.get("user"):              # 제작자가 다른 회원에게 지급할 때는 내 화면을 바꾸지 않음
+        s.pot = data
 
 
 def my_pot():
@@ -3571,6 +3614,7 @@ def settle_snp(cleared):
     if gain_ <= 0:
         return 0, pot["snp"]
     pot["snp"] += gain_
+    pot["total"] += gain_
     pot["runs"][rid] = cleared
     if len(pot["runs"]) > POT_RUNS_KEEP:  # 오래된 판 기록은 정리
         for old in list(pot["runs"])[:-POT_RUNS_KEEP]:
@@ -3597,6 +3641,7 @@ def use_coupon(code):
         try:
             pot = pot_load(s.user)
             pot["snp"] += n
+            pot["total"] += n
             pot_save(s.user, pot)
         except Exception as e:
             return f"쿠폰을 적용하지 못했어요: {e}"
@@ -4327,15 +4372,7 @@ def is_admin():
 
 
 def inq_ws(conf):
-    """구글 시트의 문의 탭. 답장이 없던 때 만든 탭이면 '답장' 칸을 추가 (처음 한 번만)"""
-    ws, box = _tab(conf, INQ_SHEET, INQ_HEADER), _store()
-    if box.get("inq_ok") is not ws:
-        if ws.col_count < len(INQ_HEADER):
-            ws.resize(cols=len(INQ_HEADER))
-        if len(ws.row_values(1)) < len(INQ_HEADER):
-            ws.update_cell(1, len(INQ_HEADER), INQ_HEADER[-1])
-        box["inq_ok"] = ws
-    return ws
+    return _tab_wide(conf, INQ_SHEET, INQ_HEADER)
 
 
 def inq_rows():
@@ -4499,6 +4536,110 @@ def inquiry_admin_screen():
                         inq_reply_form(r)
                 if state == INQ_NEW and st.button("✅ 확인 완료", key=f"inq_seen_{r[0]}"):
                     inq_do(lambda: inq_set(r[0], INQ_SEEN), "확인 완료로 바꿨어요.", "이미 취소된 문의예요.")
+
+
+# ---------------------------------------------------------------- 유저 관리 (제작자 전용)
+def adm_load():
+    """모든 회원의 정보 (비밀번호 관련 값은 꺼내지 않음)"""
+    conf = _sheet_conf()
+    if conf is not None:
+        users = [((list(r) + [""] * 5)[0], (list(r) + [""] * 5)[3], (list(r) + [""] * 5)[4])
+                 for r in _tab_wide(conf, USER_SHEET, USER_HEADER).get_all_values()[1:]]
+        pots = {r[0]: r[1] for r in _tab(conf, POT_SHEET, POT_HEADER).get_all_values()[1:] if len(r) > 1}
+    else:
+        def read(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return json.load(f)
+            except FileNotFoundError:
+                return {}
+        users = [(k, u.get("date", ""), u.get("last", "")) for k, u in read(USER_FILE).items()]
+        pots = read(POT_FILE)
+    best = {}                                 # 리더보드의 듀얼 최고기록
+    for r in _fetch_rows(conf):
+        if r["계정"] and row_mode(r) == DUAL:
+            best[r["계정"]] = max(best.get(r["계정"], 0), r["클리어 레벨"])
+    out = []
+    for uid, joined, last in users:
+        if not uid:
+            continue
+        try:
+            pot = pot_parse(pots.get(uid))
+        except Exception:                     # 기록이 깨진 회원이 있어도 나머지는 보여줌
+            pot = pot_parse(None)
+        runs = [int(x) for x in pot["runs"].values()]
+        out.append({"아이디": uid, "가입 날짜": joined or "-", "마지막 로그인": last or "-",
+                    "최고 웨이브": max([best.get(uid, 0)] + runs), "최근 판 웨이브": runs[-1] if runs else 0,
+                    "총 PP 획득량": pot["total"], "보유 PP": pot["snp"]})
+    return out
+
+
+def adm_grant(uid, n):
+    """회원에게 PP 지급 (제작자만) → 지급한 뒤의 보유 PP"""
+    if not is_admin():
+        raise PermissionError("제작자만 할 수 있어요")
+    if n <= 0 or _user_row(uid) is None:
+        raise ValueError("회원이나 PP 값이 올바르지 않아요")
+    pot = pot_load(uid)                       # 그 회원이 방금 쓴 PP까지 반영되게 바로 읽음
+    pot["snp"] += n
+    pot["total"] += n
+    pot_save(uid, pot)
+    return pot["snp"]
+
+
+def user_admin_screen():
+    if not is_admin():                        # 버튼이 안 보이는 것과 별개로 화면에서도 확인
+        s.screen = "title"
+        st.rerun()
+    menu_title("👥 유저 관리")
+    if s.get("adm_msg"):
+        st.info(s.adm_msg)
+    if st.button("🔄 새로고침", key="adm_reload", use_container_width=True):
+        s.adm_list, s.adm_msg, s.adm_ask = None, None, None
+        st.rerun()
+    if s.get("adm_list") is None:
+        try:
+            s.adm_list = adm_load()
+        except Exception as e:
+            st.error(f"회원 정보를 읽지 못했어요: {e}")
+            return
+    rows = {u["아이디"]: u for u in s.adm_list}
+    if not rows:
+        st.caption("가입한 회원이 없어요.")
+        return
+    uid = st.selectbox(f"회원 선택 (전체 {len(rows)}명)", list(rows), key="adm_pick")
+    u = rows[uid]
+    with st.container(border=True):
+        st.markdown(f"#### 👤 {html_escape(uid)}\n"
+                    f"- 📅 가입 날짜: **{html_escape(u['가입 날짜'])}**\n"
+                    f"- 🕓 마지막 로그인: **{html_escape(u['마지막 로그인']) if u['마지막 로그인'] != '-' else '기록 없음'}**\n"
+                    f"- 🌊 최고 웨이브: **{u['최고 웨이브']:,}** (최근 판: {u['최근 판 웨이브']:,})\n"
+                    f"- 💎 총 PP 획득량: **{u['총 PP 획득량']:,}** (지금 보유: {u['보유 PP']:,})")
+        with st.form("adm_form"):
+            n = st.number_input("지급할 PP", min_value=1, max_value=10 ** 12, value=1000, step=1000, key="adm_n")
+            ok = st.form_submit_button("💎 PP 지급", type="primary", use_container_width=True)
+        if ok:
+            s.adm_ask, s.adm_msg = (uid, int(n)), None
+            st.rerun()
+        ask = s.get("adm_ask")
+        if ask and ask[0] == uid:             # 잘못 누르지 않게 한 번 더 확인
+            st.warning(f"{uid}님에게 {ask[1]:,} PP를 지급할까요?")
+            c1, c2 = st.columns(2)
+            if c1.button("예, 지급", key="adm_yes", type="primary", use_container_width=True):
+                s.adm_ask = None              # 두 번 지급되지 않게 먼저 지움
+                try:
+                    now = adm_grant(uid, ask[1])
+                    s.adm_msg = f"💎 {uid}님에게 {ask[1]:,} PP를 지급했어요. (보유 PP {now:,})"
+                except Exception as e:
+                    s.adm_msg = f"지급하지 못했어요: {e}"
+                s.adm_list = None
+                st.rerun()
+            if c2.button("아니오", key="adm_no", use_container_width=True):
+                s.adm_ask = None
+                st.rerun()
+    st.subheader("전체 회원")
+    st.caption("칸 제목을 누르면 순서대로 볼 수 있어요.")
+    st.dataframe(s.adm_list, use_container_width=True, hide_index=True)
 
 
 # ---------------------------------------------------------------- 시작 화면
@@ -4842,7 +4983,7 @@ if not s.get("modes_hidden"):
         st.button("📱 모바일 버전 ON" if s.mobile else "📱 모바일 버전 OFF", key="sv_mobile",
                   on_click=toggle_mobile, use_container_width=True, type="primary" if s.mobile else "secondary")
 
-if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inquiry", "inquiry_admin"):
+if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inquiry", "inquiry_admin", "user_admin"):
     auto_login()                          # 쿠키로 자동 로그인 (게임 중에는 하지 않음)
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
@@ -4869,6 +5010,10 @@ if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inqu
                                     disabled=s.screen == "inquiry_admin"):   # 제작자에게만 보임
             s.screen, s.inq_list, s.inq_msg = "inquiry_admin", None, None
             st.rerun()
+        if is_admin() and st.button("👥 유저 관리", key="side_user_admin", use_container_width=True,
+                                    disabled=s.screen == "user_admin"):      # 제작자에게만 보임
+            s.screen, s.adm_list, s.adm_msg, s.adm_ask = "user_admin", None, None, None
+            st.rerun()
         coupon_sidebar()
     if s.screen == "title":
         title_screen()
@@ -4884,6 +5029,8 @@ if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inqu
         inquiry_screen()
     elif s.screen == "inquiry_admin":
         inquiry_admin_screen()
+    elif s.screen == "user_admin":
+        user_admin_screen()
     else:
         board_screen()
     st.stop()
