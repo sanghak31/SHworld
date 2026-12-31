@@ -2,11 +2,15 @@ import base64
 import re
 import hashlib
 import hmac
+import importlib.util
 from html import escape as html_escape
 import json
 import os
 import zlib
 import random
+import secrets
+import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -220,7 +224,7 @@ ABILITIES = {
     "sacrifice": dict(
         name="피의 희생", icon="🫀", kind="post", cd=1,        # 쿨타임 1: 한 턴에 한 번
         eff=lambda lv: 10 * lv,                       # 잃은 체력 1당 이번 눈덩이 피해 +10% (강화: +20%)
-        desc="사용시 체력을 절반 잃습니다\n잃은 체력 1당 이번 눈덩이의\n피해량이 {v}% 증가합니다",
+        desc="사용시 체력을 절반\n잃고 잃은 체력 1당\n피해량 {v}% 증가",
         up_name="피의 희생 강화",
         up="피의 희생의 잃은 체력 1당\n피해량 증가량 {a}%→{b}%"),
     "bloodlust": dict(
@@ -232,7 +236,7 @@ ABILITIES = {
     "farming": dict(
         name="파밍", icon="🌾", kind="post", cd=2,
         eff=lambda lv: 50 * (lv - 1),                 # 골드 추가 획득률(%): 0 → 50 → 100 ...
-        desc="사용시 턴을 스킵하고\n{v}만큼의 골드를 얻습니다\n매 라운드마다 이 골드량이 증가합니다",
+        desc="사용시 턴을 스킵하고\n{v}골드를 얻습니다\n(골드량은 점차 증가)",
         up_name="파밍 강화",
         up="파밍으로 얻는 골드량이\n50% 증가합니다"),
     "bless": dict(
@@ -2611,7 +2615,7 @@ SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
-             "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden",
+             "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
@@ -2855,6 +2859,177 @@ def log_in(uid, pw):
     return True, f"👋 {uid}님, 어서 오세요!"
 
 
+# ---- 자동 로그인 (쿠키)
+# 쿠키에는 무작위 토큰만 넣고, 시트의 'logins' 탭에는 그 토큰의 해시만 저장 (아이디·비밀번호는 쿠키에 없음)
+# Streamlit Cloud는 서버로 가는 쿠키를 걸러내서, 브라우저 안의 작은 컴포넌트가 쿠키를 읽어 알려줌
+LOGIN_SHEET = "logins"
+LOGIN_HEADER = ["토큰해시", "아이디", "만료", "확인"]
+LOGIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logins.json")
+LOGIN_DAYS = 30
+COOKIE_HTML = """<!DOCTYPE html><html><body><script>
+const NAME = "snowfight_login";
+function send(type, data) {
+  window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: type}, data), "*");
+}
+function put(v, age) {
+  document.cookie = NAME + "=" + v + "; path=/; max-age=" + age + "; SameSite=Strict"
+    + (location.protocol === "https:" ? "; Secure" : "");
+}
+let last = null;
+window.addEventListener("message", function (e) {
+  if (e.source !== window.parent || !e.data || e.data.type !== "streamlit:render") return;
+  const a = e.data.args;
+  if (a.n === last) return;
+  last = a.n;
+  let token = "";
+  try {
+    if (a.op === "set") put(a.token, a.days * 86400);
+    if (a.op === "clear") put("", 0);
+    const m = document.cookie.match(new RegExp("(?:^|; )" + NAME + "=([^;]*)"));
+    token = m ? m[1] : "";
+  } catch (err) {}
+  send("streamlit:setComponentValue", {value: {n: a.n, token: token}, dataType: "json"});
+});
+send("streamlit:componentReady", {apiVersion: 1});
+send("streamlit:setFrameHeight", {height: 0});
+</script></body></html>"""
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _login_mark(uid):
+    """비밀번호가 바뀌거나 계정이 지워지면 자동 로그인도 풀리게 하는 확인값"""
+    row = _user_row(uid)
+    return hashlib.sha256(row[1].encode("utf-8")).hexdigest()[:16] if row else None
+
+
+def _login_rows(conf):
+    if conf is not None:
+        return _tab(conf, LOGIN_SHEET, LOGIN_HEADER).get_all_values()[1:]
+    try:
+        with open(LOGIN_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _login_write(conf, i, row, rows):
+    """i번째 줄을 row로 바꿈 (i가 None이면 새 줄 추가)"""
+    if conf is not None:
+        ws = _tab(conf, LOGIN_SHEET, LOGIN_HEADER)
+        if i is None:
+            ws.append_row(row, value_input_option="RAW")
+        else:
+            ws.update(range_name=f"A{i + 2}:D{i + 2}", values=[row], value_input_option="RAW")
+        return
+    if i is None:
+        rows.append(row)
+    else:
+        rows[i] = row
+    with open(LOGIN_FILE, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+
+
+def _today():
+    return datetime.now(KST).strftime("%Y-%m-%d")
+
+
+def cookie_do(op, token=""):
+    """브라우저 쿠키에 할 일 예약: get(읽기) / set(저장) / clear(지우기)"""
+    s.cookie_n = s.get("cookie_n", 0) + 1
+    s.cookie_op = (op, token, f"{op}-{s.cookie_n}")
+
+
+def remember_login():
+    """이 기기에서 자동 로그인 켜기"""
+    token = secrets.token_urlsafe(32)
+    until = (datetime.now(KST) + timedelta(days=LOGIN_DAYS)).strftime("%Y-%m-%d")
+    conf = _sheet_conf()
+    rows = _login_rows(conf)
+    free = next((i for i, r in enumerate(rows) if len(r) < 4 or r[2] < _today()), None)   # 만료된 줄 재사용
+    _login_write(conf, free, [_token_hash(token), s.user, until, _login_mark(s.user)], rows)
+    s.cookie_token = token
+    cookie_do("set", token)
+
+
+def login_by_token(token):
+    """쿠키의 토큰으로 로그인. 맞으면 True, 틀리거나 만료면 False"""
+    h = _token_hash(token)
+    for r in _login_rows(_sheet_conf()):
+        if len(r) >= 4 and hmac.compare_digest(r[0], h):
+            if r[2] < _today() or r[3] != _login_mark(r[1]):
+                return False
+            s.user, s.cookie_token = r[1], token
+            return True
+    return False
+
+
+def forget_login():
+    """로그아웃: 이 기기의 토큰을 못 쓰게 만들고 쿠키도 지움"""
+    token, s.cookie_token = s.get("cookie_token"), None
+    cookie_do("clear")
+    if token:
+        try:
+            conf = _sheet_conf()
+            rows = _login_rows(conf)
+            for i, r in enumerate(rows):
+                if r and r[0] == _token_hash(token):
+                    _login_write(conf, i, ["-", "-", "0000-00-00", "-"], rows)
+        except Exception:
+            pass                              # 시트 오류여도 쿠키는 지워짐
+
+
+def _cookie_box():
+    """쿠키 컴포넌트 (서버가 켜진 뒤 처음 한 번만 등록)
+    pages 안의 파일에서는 바로 등록할 수 없어서, 임시 폴더에 작은 모듈을 만들어 거기서 등록"""
+    name = "snowfight_cookie_v1"
+    mod = sys.modules.get(name)
+    if mod is None or not hasattr(mod, "box"):
+        path = tempfile.mkdtemp(prefix="snowfight_")
+        with open(os.path.join(path, "index.html"), "w", encoding="utf-8") as f:
+            f.write(COOKIE_HTML)
+        file = os.path.join(path, name + ".py")
+        with open(file, "w", encoding="utf-8") as f:
+            f.write("import streamlit.components.v1 as components\n"
+                    f"box = components.declare_component('cookie', path={path!r})\n")
+        spec = importlib.util.spec_from_file_location(name, file)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return mod.box
+
+
+def auto_login():
+    """접속하면 쿠키를 한 번 읽어 자동 로그인. 예약된 쿠키 저장·삭제도 여기서 처리"""
+    if "cookie_op" not in s:
+        cookie_do("get")
+    if not s.cookie_op:
+        return
+    op, token, n = s.cookie_op
+    try:
+        with st.container(key="cookiebox"):
+            st.markdown("<style>.st-key-cookiebox { position: absolute; height: 0; overflow: hidden; }</style>",
+                        unsafe_allow_html=True)
+            got = _cookie_box()(op=op, token=token, days=LOGIN_DAYS, n=n, key="sv_cookiebox", default=None)
+    except Exception:
+        s.cookie_op = None                    # 컴포넌트를 못 쓰면 자동 로그인 없이 진행
+        return
+    if not got or got.get("n") != n:          # 아직 브라우저의 답을 기다리는 중
+        return
+    s.cookie_op = None
+    if op == "get" and got.get("token") and not s.get("user"):
+        try:
+            if login_by_token(got["token"]):
+                s.acct_msg = f"👋 {s.user}님, 자동으로 로그인했어요!"
+            else:
+                cookie_do("clear")            # 만료됐거나 잘못된 쿠키
+        except Exception:
+            return                            # 시트 오류: 쿠키는 남겨 두고 다음 접속 때 다시
+        st.rerun()
+
+
 def acct_code():
     """로그인한 사람의 저장 기록 코드"""
     return f"@{s.user}" if s.get("user") else None
@@ -2867,6 +3042,7 @@ def account_sidebar():
         st.caption("능력을 고를 때마다 내 계정에 자동 저장돼요 (가장 최근 기록 하나만 남아요)")
         account_save_box(in_game=False)
         if st.button("로그아웃", key="sv_logout", use_container_width=True):
+            forget_login()
             s.user = None
             s.acct_msg = "로그아웃했어요."
             st.rerun()
@@ -3183,12 +3359,19 @@ def account_screen():
         pw = st.text_input("비밀번호", type="password",
                            placeholder=f"{PW_MIN}글자 이상" if mode == "join" else "")
         pw2 = st.text_input("비밀번호 확인", type="password") if mode == "join" else None
+        keep = st.checkbox(f"이 기기에서 자동 로그인 ({LOGIN_DAYS}일)",
+                           help="함께 쓰는 컴퓨터에서는 켜지 마세요. 로그아웃하면 풀려요.")
         ok = st.form_submit_button("로그인" if mode == "login" else "가입하기", type="primary",
                                    use_container_width=True)
     if ok:
         good, msg = log_in(uid, pw) if mode == "login" else sign_up(uid, pw, pw2)
         s.acct_msg = msg
         if good:                              # 성공: 처음 화면으로
+            if keep:
+                try:
+                    remember_login()
+                except Exception:
+                    s.acct_msg = msg + " (자동 로그인은 켜지 못했어요)"
             s.acct_mode = None
             s.screen = "title"
         st.rerun()
@@ -3425,7 +3608,7 @@ SIDE_BOARD_CSS = """
     padding: 0.8rem 0.9rem 0.6rem; border-radius: 14px;
     background: rgba(120, 170, 220, 0.10); border: 1px solid rgba(120, 170, 220, 0.45);
     backdrop-filter: blur(4px); font-size: 0.9rem;
-    max-height: calc(100vh - 19.9rem); overflow-y: auto; }   /* 아래 구석은 고속 모드 버튼 자리 */
+    max-height: calc(100vh - 7rem); overflow-y: auto; }
 .lb-side h4 { margin: 0 0 0.5rem; padding: 0; font-size: 1.05rem; }
 .lb-side table { width: 100%; border-collapse: collapse; }
 .lb-side table, .lb-side tr, .lb-side td { border: none !important; background: transparent !important; }
@@ -3832,7 +4015,7 @@ def dex_unique_relics():
 if "screen" not in s:
     s.screen = "title"                    # 처음 접속하면 시작 화면부터
 
-# ---------------------------------------------------------------- 모바일 버전 (오른쪽 아래 버튼)
+# ---------------------------------------------------------------- 모바일 버전 (왼쪽 아래 버튼)
 MOBILE_W = 640                            # 모바일 버전: 이 폭의 PC 화면을 휴대폰 폭에 맞게 통째로 축소
 
 
@@ -3851,6 +4034,9 @@ html {{ -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }}
 {size(0.6)}
 @media (max-width: 640px) {{ {size(0.75)} }}
 {steps}
+.stApp {{ --modes-left: 1rem; }}
+@media (min-width: 769px) {{
+  .stApp:has([data-testid="stSidebar"]:is([data-collapsed="false"], [aria-expanded="true"])) {{ --modes-left: calc(500px + 1.2rem); }} }}
 /* 좁은 화면에서도 칸을 세로로 쌓지 않음 */
 {main} [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; }}
 {main} [data-testid="stColumn"] {{ min-width: 0 !important; }}
@@ -3880,8 +4066,12 @@ def toggle_modes():
 if "mobile" not in s:
     s.mobile = st.query_params.get("m") == "1"
 st.markdown("""<style>
-.st-key-modelist { position: fixed; right: 1.5rem; bottom: 1.2rem; width: 9.5rem; z-index: 60; }
-.st-key-mobilemode { position: fixed; right: 1.5rem; bottom: %s; width: 9.5rem; z-index: 60; }
+/* 모드 버튼은 왼쪽 아래 구석 (사이드바가 열려 있으면 그 옆) */
+.stApp { --modes-left: 1.5rem; }
+@media (min-width: 769px) {
+  .stApp:has([data-testid="stSidebar"]:is([data-collapsed="false"], [aria-expanded="true"])) { --modes-left: calc(300px + 1.2rem); } }
+.st-key-modelist { position: fixed; left: var(--modes-left, 1.5rem); bottom: 1.2rem; width: 9.5rem; z-index: 60; }
+.st-key-mobilemode { position: fixed; left: var(--modes-left, 1.5rem); bottom: %s; width: 9.5rem; z-index: 60; }
 :is(.st-key-mobilemode, .st-key-modelist) button { border-radius: 999px; font-weight: 800;
     box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 </style>""" % ("10.8rem" if s.screen == "game" else "4.4rem"), unsafe_allow_html=True)
@@ -3896,6 +4086,7 @@ if not s.get("modes_hidden"):
                   on_click=toggle_mobile, use_container_width=True, type="primary" if s.mobile else "secondary")
 
 if s.screen in ("title", "dex", "board", "account", "potential"):
+    auto_login()                          # 쿠키로 자동 로그인 (게임 중에는 하지 않음)
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
                      disabled=s.screen == "title"):
@@ -3937,8 +4128,8 @@ def toggle_eco():
 
 
 st.markdown("""<style>
-.st-key-fastmode { position: fixed; right: 1.5rem; bottom: 4.4rem; width: 9.5rem; z-index: 60; }
-.st-key-ecomode { position: fixed; right: 1.5rem; bottom: 7.6rem; width: 9.5rem; z-index: 60; }
+.st-key-fastmode { position: fixed; left: var(--modes-left, 1.5rem); bottom: 4.4rem; width: 9.5rem; z-index: 60; }
+.st-key-ecomode { position: fixed; left: var(--modes-left, 1.5rem); bottom: 7.6rem; width: 9.5rem; z-index: 60; }
 :is(.st-key-fastmode, .st-key-ecomode) button { border-radius: 999px; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 </style>""", unsafe_allow_html=True)
 if not s.get("modes_hidden"):                 # 모드 목록을 숨기면 버튼만 사라지고 켜 둔 모드는 그대로
@@ -5955,17 +6146,12 @@ elif s.phase == "throw":
 
     # 눈덩이와 능력 사이에 던지기 버튼
     # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
-    bc = st.columns([3, 2])
-    bc[0].button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
-                 disabled=s.throw_pending, on_click=on_throw)
-    if not s.throw_pending and s.my_idxs:         # 던지기 전: 치명타 확률 · 총 배율 안내
-        crit_pct = round(c["crit_p"] * 100)
+    throw_label = "🎯 던지기!"
+    if s.my_idxs:                                 # 버튼 안에 치명타 확률 · 총 배율(치명타일 때) 안내
         total_mult = round(c["crit_mult"] * c["freeze_mult"], 2)
-        total_mult = int(total_mult) if total_mult == int(total_mult) else total_mult
-        bc[1].markdown(
-            f"<div style='text-align:center;font-weight:800;color:#1565C0;padding-top:.55rem;'>"
-            f"(치명타 확률 : {crit_pct}% / 총 배율 : {total_mult})</div>",
-            unsafe_allow_html=True)
+        throw_label += f" (치명타 확률 : {round(c['crit_p'] * 100)}% / 총 배율 : {total_mult:g})"
+    st.button(throw_label, key="bigbtn_throw", use_container_width=True,
+              disabled=s.throw_pending, on_click=on_throw)
 
     # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
