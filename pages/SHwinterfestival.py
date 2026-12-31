@@ -1007,8 +1007,8 @@ def relic_price(k):
 
 
 def reroll_price(base, up, n, off_nodes, slow_nodes):
-    """리롤 가격. off_nodes: 할인 노드, slow_nodes: 가격 증가폭 감소 노드 (각각 10% + 20% + 20%)"""
-    cut = lambda nodes: sum(r * has_node(k) for r, k in zip((0.1, 0.2, 0.2), nodes))
+    """리롤 가격. off_nodes: 할인 노드, slow_nodes: 가격 증가폭 감소 노드 {노드: 감소율}"""
+    cut = lambda nodes: sum(r * has_node(k) for k, r in nodes.items())
     return int(base * (1 + (up - 1) * (1 - cut(slow_nodes))) ** n * price_mult() * (1 - cut(off_nodes)) + 0.5)
 
 
@@ -1034,14 +1034,16 @@ def shop_reroll_cost():
     if shop_reroll_free():
         return 0
     return reroll_price(SHOP_REROLL_BASE, SHOP_REROLL_UP, s.get("shop_reroll_n", 0),
-                        ("5-4", "5-4-1", "5-4-1-1"), ("5-4-2", "5-4-2-1", "5-4-2-1-1"))
+                        {"5-4": 0.1, "5-4-1": 0.2, "5-4-1-1": 0.2},
+                        {"5-4-2": 0.1, "5-4-2-1": 0.2, "5-4-2-1-1": 0.2})
 
 
 def golden_cost():
     if golden_free():
         return 0
     return reroll_price(GOLDEN_BASE, GOLDEN_UP, s.get("golden_n", 0),
-                        ("5-5-3", "5-5-3-1", "5-5-3-1-1"), ("5-5-3-2", "5-5-3-2-1", "5-5-3-2-1-1"))
+                        {"5-5-3": 0.1, "5-5-3-1": 0.2, "5-5-3-1-1": 0.2},
+                        {"5-5-3-2": 0.2, "5-5-3-2-1": 0.3})
 
 
 def grade_rank(g):
@@ -3278,9 +3280,8 @@ POT_NODES = {
     "5-5-3": ("💛", "황금 리롤 할인", "황금 리롤의 가격이 10% 감소합니다", 80000),
     "5-5-3-1": ("💛", "추가 황금 리롤 할인", "황금 리롤의 가격이 20% 더 감소합니다", 260000),
     "5-5-3-1-1": ("💛", "최종 황금 리롤 할인", "황금 리롤의 가격이 20% 더 감소합니다", 1750000),
-    "5-5-3-2": ("📉", "황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 10% 감소합니다", 450000),
-    "5-5-3-2-1": ("📉", "추가 황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 20% 더 감소합니다", 1600000),
-    "5-5-3-2-1-1": ("📉", "최종 황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 20% 더 감소합니다", 12600000),
+    "5-5-3-2": ("📉", "황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 20% 감소합니다", 800000),
+    "5-5-3-2-1": ("📉", "추가 황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 30% 더 감소합니다", 4300000),
     "5-5-4": ("🍯", "황금 리롤 맛보기", "첫 황금 리롤은 무료가 됩니다", 50000),
     "5-5-4-1": ("🍯", "황금 리롤 추가 맛보기", "두번째 황금 리롤까지 무료가 됩니다", 150000),
     "5-5-4-2": ("🎫", "황금 리롤 제공", "매 상점 방문시 황금 리롤을 1회 무료로 할 수 있습니다", 450000),
@@ -3321,6 +3322,7 @@ POT_NODES = {
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
                   "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
+POT_REFUND = {"5-5-3-2-1-1": 12600000}   # 없어진 노드: 산 사람에게 돌려줄 PP
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
 
@@ -3352,7 +3354,9 @@ def pot_load(uid):
     nodes = list(data.get("nodes", []))
     v = data.get("v", 1)
     nodes = [move_node(k, v) for k in nodes]    # 예전 기록의 노드 번호를 지금 번호로
-    return {"snp": int(data.get("snp", 0)), "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION}
+    back = sum(POT_REFUND.get(k, 0) for k in nodes)   # 없어진 노드는 빼고 PP를 돌려줌
+    nodes = [k for k in nodes if k not in POT_REFUND]
+    return {"snp": int(data.get("snp", 0)) + back, "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION}
 
 
 def pot_save(uid, data):
