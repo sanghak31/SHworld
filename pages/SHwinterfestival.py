@@ -3319,8 +3319,8 @@ POT_CSS = """<style>
 /* 설명칸은 스크롤해도 위에 붙어 있음 */
 .stApp :is([data-testid="stLayoutWrapper"], [data-testid="stVerticalBlockBorderWrapper"]):has(> .st-key-pt_detail) {
   position: sticky; top: var(--pt-top, 3.9rem); z-index: 20; }
-.st-key-pt_detail { background: #fff; gap: .5rem !important; box-shadow: 0 4px 12px rgba(0,0,0,.10); }
-.st-key-pt_scroll { overflow-x: auto; background: #EEF5FB; border-radius: 16px; padding: 18px 10px 6px; }
+.st-key-pt_detail { background: #fff; background: light-dark(#fff, #0E1117); gap: .5rem !important; box-shadow: 0 4px 12px rgba(0,0,0,.10); }
+.st-key-pt_scroll { overflow-x: auto; background: #EEF5FB; background: light-dark(#EEF5FB, #1A212C); border-radius: 16px; padding: 18px 10px 6px; }
 .st-key-pt_canvas { position: relative !important; margin: 0 auto; flex-shrink: 0; gap: 0 !important; }
 .st-key-pt_canvas > .stElementContainer { position: absolute !important; }
 .st-key-pt_canvas > .stElementContainer:has(.pt-art) { inset: 0; width: 100% !important; }
@@ -3346,7 +3346,7 @@ POT_CSS = """<style>
 [class*="st-key-pt_n_"] button * { color: transparent !important; font-size: 0 !important; }
 [class*="st-key-pt_n_"] button:hover { background: rgba(30,136,229,.10) !important; }
 [class*="st-key-pt_n_"] button:focus-visible { outline: 3px solid #0D47A1 !important; }
-.pt-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: #546E7A; }
+.pt-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: #546E7A; color: light-dark(#546E7A, #CFD8DC); }
 .pt-legend b { display: inline-block; width: 13px; height: 13px; border-radius: 4px; border: 2px solid; margin-right: 5px; vertical-align: -2px; }
 </style>"""
 
