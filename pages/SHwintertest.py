@@ -349,6 +349,9 @@ def cd_of(k):
         line = 3 if has_node("5-1-1") else 4 if has_node("5-1") else 5
         if cd >= line:
             cd -= 1
+    if has_node("5-3") and ABILITIES[k]["cd"] >= 4:   # 강력 스킬 쿨타임 제어: cd 4+ & 레벨 높으면 -1
+        if lv_of(k) >= (5 if has_node("5-3-1") else 10):
+            cd = max(1, cd - 1)
     if k == "farming" and rcount("swiftpick"):
         cd = max(1, cd - 1)
     if k == "ambi" and rcount("ambiswift"):     # 신속 양손잡이
@@ -2011,6 +2014,12 @@ def end_round():
     s.injured = False                         # 저주 '부상'은 첫 턴만
     ready = sum(1 for i, c in enumerate(s.cd) if c == 1 and ABILITIES[s.abilities[i]]["kind"] != "passive")
     s.cd = [max(0, c - 1) for c in s.cd]
+    extra_cd = (1 if has_node("5-2") else 0) + (1 if has_node("5-2-1") else 0)   # 쿨타임 추가/최종 감소
+    if extra_cd:
+        cand = [i for i, k in enumerate(s.abilities) if is_use(k) and s.cd[i] > 0]
+        random.shuffle(cand)
+        for i in cand[:extra_cd]:
+            s.cd[i] = max(0, s.cd[i] - 1)
     was_frozen = frozen()
     carry = rcount("supercool") > 0 and any(s.abilities[i] == "freeze" for i in s.active)   # 초냉각의 장갑
     before = storm_stage()
@@ -2282,13 +2291,26 @@ def with_greed(g):
     return int(g * (100 + eff("greed")) / 100 * poor * contract + 0.5)
 
 
+def reward_bonus(level):
+    """잠재력 '골드 트리': 라운드 승리 골드의 (고정 증가량, % 증가량)"""
+    flat = 100 * has_node("7") + 200 * has_node("7-1") + 1000 * has_node("7-1-1")
+    if has_node("7-3"):                       # 기초 약탈 증가: 5라운드까지 (지속 노드마다 +5라운드)
+        last = 5 + 5 * (has_node("7-3-2") + has_node("7-3-2-1") + has_node("7-3-2-1-1"))
+        if level <= last:
+            flat += 200 + 400 * has_node("7-3-1") + 800 * has_node("7-3-1-1")
+    pct = 10 * has_node("7-2") + 20 * has_node("7-2-1") + 30 * has_node("7-2-1-1")
+    return flat, pct
+
+
 def gold_reward(level):
     """레벨 n을 클리어하면 받는 골드 (탐욕·빈곤 반영)
-    n^2 + 5n + 250 (기본 50 증가)"""
+    (n^2 + 5n + 250 + 골드 트리 고정 증가) x 골드 트리 % x 황금 지갑 x 탐욕"""
     w = 1 + GOLDWALLET_RATE * rcount("goldwallet")    # 황금 지갑
+    flat, pct = reward_bonus(level)
+    w *= (100 + pct) / 100
     if s.get("endless"):
-        return with_greed((level ** 2 + 5 * level + 250) * w)
-    return with_greed(((level - 1) ** 2 + 150) * w)
+        return with_greed((level ** 2 + 5 * level + 250 + flat) * w)
+    return with_greed(((level - 1) ** 2 + 150 + flat) * w)
 
 
 def price_mult():
@@ -2909,6 +2931,10 @@ POT_NODES = {
     "5":     ("⏱️", "쿨타임 제어", "쿨타임이 5 이상인 능력의 쿨타임을 1 감소시킵니다", 12000),
     "5-1":   ("⏱️", "상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 4 이상인 능력에도 적용이 됩니다", 80000),
     "5-1-1": ("⏱️", "최상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 3 이상인 능력에도 적용이 됩니다", 320000),
+    "5-2":   ("🔁", "쿨타임 추가 감소", "턴 종료시 무작위 사용 능력의 쿨타임이 1 더 감소합니다", 40000),
+    "5-2-1": ("🔁", "쿨타임 최종 감소", "턴 종료시 무작위 사용 능력 하나의 쿨타임이 1 더 감소합니다 (총 2개)", 800000),
+    "5-3":   ("💥", "강력 스킬 쿨타임 제어", "쿨타임이 4 이상인 능력이 레벨 10 이상이면 쿨타임이 1 감소합니다", 160000),
+    "5-3-1": ("💥", "효율 강력 스킬 쿨타임 제어", "강력 스킬 쿨타임 제어의 레벨 기준이 5로 낮아집니다", 180000),
     "6":     ("🛒", "상점의 환영", "상점 입장시 500골드를 제공받습니다", 2000),
     "6-1":   ("🛒", "상점의 격한 환영", "상점 입장시 3000골드를 더 제공받습니다", 50000),
     "6-1-1": ("🛒", "상점의 더 격한 환영", "상점 입장시 10000골드를 더 제공받습니다", 420000),
@@ -2917,6 +2943,18 @@ POT_NODES = {
     "6-3":   ("💸", "페이백", "상점에서 유물을 구매시 유물 가격의 1%를 제공 받습니다", 5000),
     "6-3-1": ("💸", "고강도 페이백", "페이백의 효과가 5배가 됩니다 (5%)", 60000),
     "6-3-1-1": ("💸", "초고강도 페이백", "페이백의 효과가 10배가 됩니다 (10%)", 280000),
+    "7":     ("💰", "보상 증가", "라운드 승리시 얻는 골드가 100 증가합니다", 800),
+    "7-1":   ("💰", "추가 보상 증가", "라운드 승리시 얻는 골드가 200 더 증가합니다", 4000),
+    "7-1-1": ("💰", "최종 보상 증가", "라운드 승리시 얻는 골드가 1000 더 증가합니다", 370000),
+    "7-2":   ("🏴‍☠️", "약탈 증가", "라운드 승리시 얻는 골드가 10% 증가합니다", 25000),
+    "7-2-1": ("🏴‍☠️", "약탈 추가 증가", "라운드 승리시 얻는 골드가 20% 더 증가합니다", 620000),
+    "7-2-1-1": ("🏴‍☠️", "약탈 최종 증가", "라운드 승리시 얻는 골드가 30% 더 증가합니다", 1420000),
+    "7-3":   ("👝", "기초 약탈 증가", "5라운드까지 라운드 승리시 얻는 골드가 200 증가합니다", 6000),
+    "7-3-1": ("👝", "추가 약탈 골드 증가", "기초 약탈 증가의 골드 획득량이 400 더 증가합니다", 70000),
+    "7-3-1-1": ("👝", "최종 약탈 추가 증가", "기초 약탈 증가의 골드 획득량이 800 더 증가합니다", 670000),
+    "7-3-2": ("⏳", "지속 기초 약탈", "기초 약탈 증가의 지속 라운드 수가 5 증가합니다", 80000),
+    "7-3-2-1": ("⏳", "추가 지속 기초 약탈", "기초 약탈 증가의 지속 라운드 수가 5 증가합니다", 580000),
+    "7-3-2-1-1": ("⏳", "최종 지속 기초 약탈", "기초 약탈 증가의 지속 라운드 수가 5 증가합니다", 2780000),
     "4":     ("🧙", "마녀의 지각", "첫 저주 선택을 2 라운드 미룹니다 (그 뒤의 저주 주기는 그대로)", 4000),
     "4-1":   ("🔄", "저주 리롤 할인", "저주 리롤의 가격이 20% 감소합니다", 8000),
     "4-1-1": ("🎁", "마녀의 인심", "첫 저주 리롤은 무료가 됩니다", 6000),
@@ -2928,7 +2966,7 @@ POT_NODES = {
     "4-2-2": ("⏭️", "저주 스킵 파격 할인", "저주 스킵의 가격이 30% 더 감소합니다", 150000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략적 훈련 트리", "3": "전략적 선택 트리",
-                  "4": "마녀 트리", "5": "쿨타임 트리", "6": "상점 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
+                  "4": "마녀 트리", "5": "쿨타임 트리", "6": "상점 트리", "7": "골드 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
 POT_VERSION = 3                 # 전략적 선택: 처음엔 '2-1' → 2판에 '2-2' → 3판부터 '3'
 POT_MOVE = {1: {"2-1": "3"}, 2: {"2-2": "3"}}   # 예전 판 기록의 노드 번호 옮기기
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
@@ -5852,8 +5890,17 @@ elif s.phase == "throw":
 
     # 눈덩이와 능력 사이에 던지기 버튼
     # 한 번 누르면 바로 잠김 → 연출 중에 다시 눌러도 두 번 던지지 않음
-    st.button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
-              disabled=s.throw_pending, on_click=on_throw)
+    bc = st.columns([3, 2])
+    bc[0].button("🎯 던지기!", key="bigbtn_throw", use_container_width=True,
+                 disabled=s.throw_pending, on_click=on_throw)
+    if not s.throw_pending and s.my_idxs:         # 던지기 전: 치명타 확률 · 총 배율 안내
+        crit_pct = round(c["crit_p"] * 100)
+        total_mult = round(c["crit_mult"] * c["freeze_mult"], 2)
+        total_mult = int(total_mult) if total_mult == int(total_mult) else total_mult
+        bc[1].markdown(
+            f"<div style='text-align:center;font-weight:800;color:#1565C0;padding-top:.55rem;'>"
+            f"(치명타 확률 : {crit_pct}% / 총 배율 : {total_mult})</div>",
+            unsafe_allow_html=True)
 
     # 던지기 버튼 아래에 능력 카드 (적용중인 카드를 다시 누르면 취소)
     post = [i for i, k in enumerate(s.abilities) if ABILITIES[k]["kind"] == "post"]
