@@ -2613,7 +2613,7 @@ SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
-                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "$$")
+                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
@@ -3876,6 +3876,225 @@ def board_screen():
         show_board(mode)
 
 
+# ---------------------------------------------------------------- 공지사항 (패치 내역)
+# 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
+NOTICES = [
+    ("2026-12-31", [
+        "📢 공지사항과 ✉️ 문의하기 추가",
+        "🌱 잠재력 강화 화면을 세로 트리로 개편하고, 트리마다 탭 추가 (검은 화면 지원)",
+        "💎 잠재력 포인트의 이름을 SNP에서 PP로 변경 (모은 포인트는 그대로)",
+        "💰 잠재력에 골드 트리와 쿨타임 강화 노드 추가",
+        "🧭 잠재력 노드로 능력을 고를 때는 리롤·강화·강화 취소 불가",
+        "📱 모바일 버전과 자동 로그인(30일) 추가",
+        "🎯 던지기 버튼에 치명타 확률과 총 배율 표시",
+        "🌨️ 눈보라가 강해질수록 거대 눈덩이가 더 많이 등장, 거대 얼음덩이의 기본 피해 2배",
+        "📝 여러 능력의 설명을 더 짧고 읽기 쉽게 정리",
+    ]),
+    ("2026-12-30", [
+        "🌱 잠재력 강화 추가: 라운드를 클리어해 모은 포인트로 영구 강화",
+        "🔆 새 능력: 위력 집중, 위력 복제, 악마와의 거래",
+        "👿 악마 등급 유물과 새 초월 유물 추가",
+        "🏅 새 일반 유물: 수리검, 금화, 즉석 도박",
+        "🌨️ 눈보라의 배율이 5턴마다 계속 증가 (2배 → 3배 → 4배 ...)",
+        "😈 새 저주 추가와 저주 밸런스 조정, 80레벨부터 저주를 라운드마다 2개씩 선택",
+        "🛒 상점이 10라운드 이후 5라운드마다 등장",
+        "🫀 피의 희생 개편, 사용 능력의 최대 레벨을 100으로 제한",
+        "🐇 고속 모드와 🪫 절약 모드 추가, 렉 감소",
+    ]),
+    ("2026-12-28", [
+        "👤 회원가입과 로그인 추가",
+        "💾 자동 저장과 이어하기 추가",
+    ]),
+    ("2026-12-27", [
+        "✨ 초월 등급 유물과 두 능력을 잇는 콜라보 유물 추가",
+        "📖 게임 도감 추가",
+    ]),
+    ("2026-12-26", [
+        "🎮 클래식 모드 추가",
+    ]),
+    ("2026-12-25", [
+        "🛒 상점과 유물 추가",
+    ]),
+    ("2026-12-24", [
+        "😈 저주와 💰 골드 추가",
+        "🫀 새 능력: 탐욕, 피의 희생, 살기의 축복, 파밍",
+        "🕊️ 특별 능력 벼락부자와 정화 추가",
+    ]),
+    ("2026-12-23", [
+        "🏆 리더보드 추가",
+    ]),
+    ("2026-12-22", [
+        "🧊 새 능력: 빙결, 동결",
+    ]),
+]
+
+
+def menu_title(text):
+    st.markdown(TITLE_CSS, unsafe_allow_html=True)
+    st.markdown(f'<div class="tt-title" style="font-size:3rem;text-align:left">{text}</div>', unsafe_allow_html=True)
+
+
+def notice_screen():
+    menu_title("📢 공지사항")
+    st.caption("패치 내역이에요. 최근 패치가 위에 있어요.")
+    for i, (day, items) in enumerate(NOTICES):
+        with st.container(border=True):
+            st.markdown(f"#### {day} 패치" + (" 🆕" if i == 0 else "") + "\n" + "\n".join(f"- {x}" for x in items))
+
+
+# ---------------------------------------------------------------- 문의하기 (로그인한 회원 전용) / 문의 확인 (제작자 전용)
+ADMIN_ID = "sanghak"            # 제작자 계정: '문의 확인' 탭이 보임
+INQ_SHEET = "inquiries"
+INQ_HEADER = ["번호", "아이디", "내용", "날짜", "상태"]
+INQ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inquiries.json")
+INQ_MAX_LEN = 500               # 문의 한 개의 최대 글자 수
+INQ_MAX_OPEN = 5                # 한 사람이 확인 전 상태로 둘 수 있는 문의 수
+INQ_NEW, INQ_SEEN, INQ_CANCEL = "접수", "확인", "취소"
+
+
+def is_admin():
+    return s.get("user") == ADMIN_ID
+
+
+def inq_rows():
+    """모든 문의 줄 [번호, 아이디, 내용, 날짜, 상태] (오래된 순)"""
+    conf = _sheet_conf()
+    if conf is not None:
+        rows = _tab(conf, INQ_SHEET, INQ_HEADER).get_all_values()[1:]
+    else:
+        try:
+            with open(INQ_FILE, encoding="utf-8") as f:
+                rows = json.load(f)
+        except FileNotFoundError:
+            rows = []
+    return [(list(r) + [""] * 5)[:5] for r in rows]
+
+
+def inq_add(text):
+    row = [os.urandom(6).hex(), s.user, text, datetime.now(KST).strftime("%Y-%m-%d %H:%M"), INQ_NEW]
+    row[0] = "q" + row[0]                     # 시트가 숫자로 바꾸지 않게 글자로 시작
+    conf = _sheet_conf()
+    if conf is not None:
+        _tab(conf, INQ_SHEET, INQ_HEADER).append_row(row, value_input_option="RAW")
+        return
+    rows = inq_rows() + [row]
+    with open(INQ_FILE, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+
+
+def inq_set(qid, state):
+    """문의 상태 바꾸기. 취소는 본인만, 확인은 제작자만. 바꿨으면 True"""
+    rows = inq_rows()                         # 다른 사람이 바꿨을 수 있어 바로 읽음
+    i = next((i for i, r in enumerate(rows) if r[0] == qid), None)
+    if i is None or rows[i][4] == INQ_CANCEL:
+        return False
+    if not (rows[i][1] == s.get("user") if state == INQ_CANCEL else is_admin()):
+        return False
+    rows[i][4] = state
+    if state == INQ_CANCEL:
+        rows[i][2] = ""                       # 취소한 문의의 내용은 지움
+    conf = _sheet_conf()
+    if conf is not None:
+        _tab(conf, INQ_SHEET, INQ_HEADER).update(range_name=f"A{i + 2}:E{i + 2}", values=[rows[i]],
+                                                 value_input_option="RAW")
+    else:
+        with open(INQ_FILE, "w", encoding="utf-8") as f:
+            json.dump(rows, f, ensure_ascii=False)
+    return True
+
+
+def inq_cached():
+    """문의 목록 (화면에 들어올 때와 바뀐 뒤에만 다시 읽음). 못 읽으면 None"""
+    if s.get("inq_list") is None:
+        try:
+            s.inq_list = inq_rows()
+        except Exception as e:
+            st.error(f"문의 목록을 읽지 못했어요: {e}")
+            return None
+    return s.inq_list
+
+
+def inq_do(work, ok, fail):
+    """문의 등록·취소·확인을 하고 안내를 남긴 뒤 목록을 새로 읽음"""
+    try:
+        s.inq_msg = ok if work() is not False else fail
+    except Exception as e:
+        s.inq_msg = f"처리하지 못했어요: {e}"
+    s.inq_list = None
+    st.rerun()
+
+
+def inq_card(r, who=False):
+    """문의 하나의 내용 (입력한 글은 꾸밈 없이 글자 그대로 보여줌)"""
+    badge = "✅ 확인됨" if r[4] == INQ_SEEN else "🕓 확인 전"
+    st.markdown(f'<div style="font-size:14px;opacity:.75">{"👤 " + html_escape(r[1]) + " · " if who else ""}'
+                f'{html_escape(r[3])} · {badge}</div><div style="margin:4px 0 8px;overflow-wrap:anywhere">'
+                + "<br>".join(html_escape(x) for x in r[2].splitlines()) + '</div>', unsafe_allow_html=True)
+
+
+def inquiry_screen():
+    menu_title("✉️ 문의하기")
+    if not s.get("user"):
+        st.warning("로그인한 회원만 문의할 수 있어요.")
+        if st.button("👤 로그인 / 회원가입", key="inq_login", type="primary", use_container_width=True):
+            s.screen, s.acct_msg = "account", None
+            st.rerun()
+        return
+    st.caption("등록한 문의는 나와 제작자만 볼 수 있어요. 비밀번호 같은 개인정보는 적지 마세요.")
+    if s.get("inq_msg"):
+        st.info(s.inq_msg)
+    rows = inq_cached()
+    if rows is None:
+        return
+    mine = [r for r in rows if r[1] == s.user and r[4] != INQ_CANCEL]
+    with st.form("inq_form", clear_on_submit=True):
+        text = st.text_area("문의 내용", max_chars=INQ_MAX_LEN, height=140, key="inq_text",
+                            placeholder="버그, 건의할 점 등을 적어 주세요")
+        ok = st.form_submit_button("문의 등록", type="primary", use_container_width=True)
+    if ok:
+        text = (text or "").strip()
+        if not text:
+            s.inq_msg = "문의 내용을 입력해 주세요."
+            st.rerun()
+        if sum(r[4] != INQ_SEEN for r in mine) >= INQ_MAX_OPEN:
+            s.inq_msg = f"확인 전인 문의는 {INQ_MAX_OPEN}개까지 등록할 수 있어요."
+            st.rerun()
+        inq_do(lambda: inq_add(text), "✉️ 문의를 등록했어요.", "")
+    st.subheader(f"내 문의 ({len(mine)})")
+    if not mine:
+        st.caption("등록한 문의가 없어요.")
+    for r in reversed(mine):                  # 최근 문의가 위
+        with st.container(border=True):
+            inq_card(r)
+            if st.button("문의 취소", key=f"inq_cancel_{r[0]}"):
+                inq_do(lambda: inq_set(r[0], INQ_CANCEL), "문의를 취소했어요.", "이미 취소된 문의예요.")
+
+
+def inquiry_admin_screen():
+    if not is_admin():                        # 버튼이 안 보이는 것과 별개로 화면에서도 확인
+        s.screen = "title"
+        st.rerun()
+    menu_title("📬 문의 확인")
+    if s.get("inq_msg"):
+        st.info(s.inq_msg)
+    if st.button("🔄 새로고침", key="inq_reload", use_container_width=True):
+        s.inq_list, s.inq_msg = None, None
+        st.rerun()
+    rows = inq_cached()
+    if rows is None:
+        return
+    for title, state in (("🕓 확인 전", INQ_NEW), ("✅ 확인한 문의", INQ_SEEN)):
+        part = [r for r in reversed(rows) if r[4] == state]
+        st.subheader(f"{title} ({len(part)})")
+        if not part:
+            st.caption("문의가 없어요.")
+        for r in part:
+            with st.container(border=True):
+                inq_card(r, who=True)
+                if state == INQ_NEW and st.button("✅ 확인 완료", key=f"inq_seen_{r[0]}"):
+                    inq_do(lambda: inq_set(r[0], INQ_SEEN), "확인 완료로 바꿨어요.", "이미 취소된 문의예요.")
+
+
 # ---------------------------------------------------------------- 시작 화면
 TITLE_CSS = """
 <style>
@@ -4217,7 +4436,7 @@ if not s.get("modes_hidden"):
         st.button("📱 모바일 버전 ON" if s.mobile else "📱 모바일 버전 OFF", key="sv_mobile",
                   on_click=toggle_mobile, use_container_width=True, type="primary" if s.mobile else "secondary")
 
-if s.screen in ("title", "dex", "board", "account", "potential"):
+if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inquiry", "inquiry_admin"):
     auto_login()                          # 쿠키로 자동 로그인 (게임 중에는 하지 않음)
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
@@ -4232,6 +4451,18 @@ if s.screen in ("title", "dex", "board", "account", "potential"):
                      disabled=s.screen == "board"):
             s.screen = "board"
             st.rerun()
+        if st.button("📢 공지사항", key="side_notice", use_container_width=True,
+                     disabled=s.screen == "notice"):
+            s.screen = "notice"
+            st.rerun()
+        if st.button("✉️ 문의하기", key="side_inquiry", use_container_width=True,
+                     disabled=s.screen == "inquiry"):
+            s.screen, s.inq_list, s.inq_msg = "inquiry", None, None
+            st.rerun()
+        if is_admin() and st.button("📬 문의 확인", key="side_inquiry_admin", use_container_width=True,
+                                    disabled=s.screen == "inquiry_admin"):   # 제작자에게만 보임
+            s.screen, s.inq_list, s.inq_msg = "inquiry_admin", None, None
+            st.rerun()
         coupon_sidebar()
     if s.screen == "title":
         title_screen()
@@ -4241,6 +4472,12 @@ if s.screen in ("title", "dex", "board", "account", "potential"):
         account_screen()
     elif s.screen == "potential":
         potential_screen()
+    elif s.screen == "notice":
+        notice_screen()
+    elif s.screen == "inquiry":
+        inquiry_screen()
+    elif s.screen == "inquiry_admin":
+        inquiry_admin_screen()
     else:
         board_screen()
     st.stop()
