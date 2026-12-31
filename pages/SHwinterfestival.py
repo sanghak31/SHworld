@@ -3344,9 +3344,26 @@ POT_NODES = {
     "7-3-1": ("💢", "더 추가피해 강화", "모든 추가 피해량이 3% 더 증가합니다", 50000),
     "7-3-1-1": ("💢", "상급 추가피해 강화", "모든 추가 피해량이 5% 더 증가합니다", 230000),
     "7-3-1-1-1": ("💢", "최종 추가피해 강화", "모든 추가 피해량이 10% 더 증가합니다", 1560000),
+    "8":     ("💎", "PP 획득량 증가", "PP 획득량이 20% 증가합니다", 600),
+    "8-1":   ("💎", "PP 획득량 추가 증가", "PP 획득량이 40% 더 증가합니다", 7800),
+    "8-1-1": ("💎", "PP 획득량 상급 증가", "PP 획득량이 60% 더 증가합니다", 45200),
+    "8-1-1-1": ("💎", "PP 획득량 최상급 증가", "PP 획득량이 80% 더 증가합니다", 452300),
+    "8-1-1-1-1": ("💎", "PP 획득량 최종 증가", "PP 획득량이 100% 더 증가합니다", 2683500),
+    "8-2":   ("📥", "PP 추가 수급", "라운드 클리어시 PP 획득량이 100만큼 증가합니다", 8000),
+    "8-2-1": ("📥", "상급 PP 추가 수급", "라운드 클리어시 PP 획득량이 300만큼 더 증가합니다", 72000),
+    "8-2-1-1": ("📥", "최상급 PP 추가 수급", "라운드 클리어시 PP 획득량이 1000만큼 더 증가합니다", 548000),
+    "8-2-1-1-1": ("📥", "최종 PP 추가 수급", "라운드 클리어시 PP 획득량이 3000만큼 더 증가합니다", 3623860),
+    "8-3":   ("🏷️", "잠재력 가격 감소", "모든 잠재력 능력들의 PP 가격이 2% 감소합니다", 8000),
+    "8-3-1": ("🏷️", "상급 잠재력 가격 감소", "모든 잠재력 능력들의 PP 가격이 3% 더 감소합니다", 72000),
+    "8-3-1-1": ("🏷️", "최상급 잠재력 가격 감소", "모든 잠재력 능력들의 PP 가격이 5% 더 감소합니다", 420000),
+    "8-3-1-1-1": ("🏷️", "최종 잠재력 가격 감소", "모든 잠재력 능력들의 PP 가격이 10% 더 감소합니다", 2328000),
+    "8-4":   ("💸", "PP 페이백", "PP 사용시 사용량의 2%만큼 PP를 얻습니다", 12000),
+    "8-4-1": ("💸", "상급 PP 페이백", "PP 사용시 사용량의 3%만큼 PP를 더 얻습니다", 93000),
+    "8-4-1-1": ("💸", "최상급 PP 페이백", "PP 사용시 사용량의 5%만큼 PP를 더 얻습니다", 575000),
+    "8-4-1-1-1": ("💸", "최종 PP 페이백", "PP 사용시 사용량의 10%만큼 PP를 더 얻습니다", 2275000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
-                  "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
+                  "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리", "8": "PP 효율 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
 POT_REFUND = {"5-5-3-2-1-1": 12600000}   # 없어진 노드: 산 사람에게 돌려줄 PP
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
@@ -3354,6 +3371,24 @@ POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관
 def snp_of_level(n):
     """라운드 n 클리어 보상 PP"""
     return n * n + 10 * n + 100
+
+
+def pp_gain(n):
+    """이번 판에서 라운드 n 클리어로 받는 PP: (기본 + 추가 수급) x (1 + 획득량 증가)"""
+    flat = 100 * has_node("8-2") + 300 * has_node("8-2-1") + 1000 * has_node("8-2-1-1") + 3000 * has_node("8-2-1-1-1")
+    pct = (20 * has_node("8") + 40 * has_node("8-1") + 60 * has_node("8-1-1") + 80 * has_node("8-1-1-1")
+           + 100 * has_node("8-1-1-1-1"))
+    return (snp_of_level(n) + flat) * (100 + pct) // 100
+
+
+def chain_pct(nodes, top):
+    """잠재력 가격 감소(8-3)·PP 페이백(8-4): 해금한 단계까지 2 + 3 + 5 + 10%. 해금하면 바로 적용"""
+    return sum(r for i, r in enumerate((2, 3, 5, 10)) if top + "-1" * i in nodes)
+
+
+def node_cost(nodes, k):
+    """노드 k의 지금 가격 (잠재력 가격 감소 적용)"""
+    return (POT_NODES[k][3] * (100 - chain_pct(nodes, "8-3")) + 50) // 100
 
 
 def node_parent(k):
@@ -3426,7 +3461,7 @@ def settle_snp(cleared):
     pot = pot_load(s.user)                # 다른 창에서 바뀌었을 수 있어 바로 읽음
     rid = s.get("run_id") or "none"
     paid = int(pot["runs"].get(rid, 0))
-    gain_ = sum(snp_of_level(n) for n in range(paid + 1, cleared + 1))
+    gain_ = sum(pp_gain(n) for n in range(paid + 1, cleared + 1))
     if gain_ <= 0:
         return 0, pot["snp"]
     pot["snp"] += gain_
@@ -3558,11 +3593,13 @@ POT_CSS = """<style>
 
 def pot_detail(pot, k):
     """고른 노드의 설명과 해금 버튼"""
-    icon, name, desc, cost = POT_NODES[k]
+    icon, name, desc, full = POT_NODES[k]
+    cost = node_cost(pot["nodes"], k)
     par = node_parent(k)
     ready = par is None or par in pot["nodes"]
     with st.container(border=True, key="pt_detail"):
-        st.markdown(f"#### {icon} {name}\n{desc}")
+        st.markdown(f"#### {icon} {name}\n{desc}"
+                    + (f"  \n🏷️ 할인: {full:,} → **{cost:,} PP**" if cost < full and k not in pot["nodes"] else ""))
         if k in pot["nodes"]:
             st.button("✅ 해금됨", key="pt_owned", disabled=True, use_container_width=True)
         elif not ready:
@@ -3572,12 +3609,15 @@ def pot_detail(pot, k):
                        type="primary", disabled=pot["snp"] < cost, use_container_width=True):
             try:
                 cur = pot_load(s.user)
+                cost = node_cost(cur["nodes"], k)
                 if k not in cur["nodes"] and cur["snp"] >= cost and (par is None or par in cur["nodes"]):
-                    cur["snp"] -= cost
+                    back = cost * chain_pct(cur["nodes"], "8-4") // 100   # PP 페이백
+                    cur["snp"] += back - cost
                     cur["nodes"].append(k)
                     pot_save(s.user, cur)
                     s.pot = cur
-                    s.pot_msg = f"🌱 {name} 해금! 다음 게임부터 적용돼요."
+                    s.pot_msg = (f"🌱 {name} 해금! " + ("바로 적용돼요." if k.startswith(("8-3", "8-4")) else "다음 게임부터 적용돼요.")
+                                 + (f" · 💸 페이백 +{back:,} PP" if back else ""))
                 else:
                     s.pot = cur
                     s.pot_msg = "해금할 수 없어요. (PP가 부족하거나 이전 노드가 필요해요)"
@@ -3609,7 +3649,8 @@ def pot_tree(pot, t):
                        f'<i{on} style="{z}left:calc({lo:.3f}% - 2px);top:{mid - 2}px;width:calc({hi - lo:.3f}% + 4px);height:4px"></i>'
                        f'<i{on} style="{z}left:calc({x(k):.3f}% - 2px);top:{mid}px;width:4px;height:{y(k) - mid}px"></i>')
     for k in pos:
-        icon, name, _, cost = POT_NODES[k]
+        icon, name = POT_NODES[k][:2]
+        cost = node_cost(pot["nodes"], k)
         par = node_parent(k)
         ready = par is None or par in pot["nodes"]
         cls = "own" if k in pot["nodes"] else "lock" if not ready else "buy" if pot["snp"] >= cost else ""
@@ -4089,6 +4130,7 @@ NOTICES = [
         "🌱 잠재력 강화 화면을 세로 트리로 개편하고, 트리마다 탭 추가 (검은 화면 지원)",
         "💎 잠재력 포인트의 이름을 SNP에서 PP로 변경 (모은 포인트는 그대로)",
         "🎓 전략적 훈련 트리와 전략적 선택 트리를 전략 트리로 합치고, 새 노드 책략가의 자질 추가",
+        "💎 PP 효율 트리 추가: PP 획득량 증가, 잠재력 가격 감소, PP 페이백",
         "🏹 전략 트리에 관통자의 자질과 책략의 되풀이, 대비 트리에 최종 극기 훈련과 최종 절대적 자본 추가",
         "🌟 상점 트리에 리롤 할인·무료 리롤 노드와 황금 리롤(영웅 등급 이상만 등장) 추가",
         "⚔️ 잠재력에 피해량 트리 추가: 최종 피해와 추가 피해 증가",
