@@ -1399,7 +1399,7 @@ CURSES = {
                 "desc": "무작위 저주 하나를 얻습니다\n다음 저주 선택지가 모두\n미지의 저주가 됩니다"},
     "plating": {"name": "갑옷 무장", "icon": "🛡️", "stack": True,
                 "desc": "매 턴 시작시 적이\n최대체력의 40%만큼의\n보호막을 얻습니다"},
-    "bleed":   {"name": "출혈", "icon": "🩸", "stack": True,
+    "bleed":   {"name": "깊은 상처", "icon": "🩸", "stack": True,
                 "desc": "체력을 잃을때\n체력을 2 더 잃습니다"},
     "injury":  {"name": "부상", "icon": "🤕", "stack": True,
                 "desc": "첫 턴에는 모든 사용능력의\n레벨이 일시적으로\n1 감소합니다"},
@@ -1743,7 +1743,72 @@ def extra_dmg(n):
     return (int(n) * (100 + pc) + 50) // 100 if pc else n
 
 
-def curse_hit(n):
+# ---------------------------------------------------------------- 상태이상 (나와 상대 모두, 라운드가 끝날 때까지)
+STATUS = {   # 종류: (아이콘, 이름, 칩 색, 설명)
+    "wound":  ("🩹", "상처", "#FFCCBC", "스택 1당 눈덩이와\n상태이상으로 받는 피해가\n1% 증가합니다"),
+    "burn":   ("🔥", "화염", "#FFE0B2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
+    "bleeding": ("🩸", "출혈", "#FFCDD2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막을 무시합니다"),
+    "poison": ("☠️", "중독", "#E1BEE7", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n이 효과로 잃은 체력의 비율만큼\n던지는 눈덩이의 피해가 감소합니다"),
+}
+STATUS_HIDDEN = ("wound",)      # 도감에 아직 보여주지 않는 상태이상 (확정되면 여기서 빼면 됨)
+BURN_SHIELD = 5                 # 화염: 보호막에는 5배
+
+
+def st_n(who, kind):
+    """who("my" / "opp")의 상태이상 스택 수"""
+    return s.get("status", {}).get(who, {}).get(kind, 0)
+
+
+def add_status(who, kind, n=1):
+    """상태이상 부여: add_status("opp", "burn", 3) → 상대에게 화염 3스택. 로그에 쓸 글을 돌려줌"""
+    icon, name = STATUS[kind][:2]
+    box = s.get("status") or {"my": {}, "opp": {}}
+    box[who][kind] = box[who].get(kind, 0) + n
+    s.status = box
+    return f"{icon} {'나' if who == 'my' else '상대'}에게 {name} +{n:,}"
+
+
+def wound_up(who, n):
+    """상처: 받는 피해 증가 (1스택당 1%)"""
+    w = st_n(who, "wound")
+    return (int(n) * (100 + w) + 50) // 100 if w and n > 0 else n
+
+
+def status_tick(p, who):
+    """who가 눈덩이를 던지기 직전: 화염 → 출혈 → 중독 피해. (쓰러졌는지, 이번 눈덩이의 피해 배율)"""
+    keep = 1.0
+    target = "나의" if who == "my" else "상대"
+    for kind in ("burn", "bleeding", "poison"):
+        n = wound_up(who, st_n(who, kind))
+        if n <= 0:
+            continue
+        if who == "opp":                      # 내가 주는 피해: 최종 피해 증가와 저주 적용 (눈더미는 쓰지 않음)
+            n = curse_hit(n, pile=False)[0]
+        if rcount("devilstaff"):              # 악마의 지팡이: 받는 피해 x1.5
+            n = int(n * DEVIL_MULT + 0.5)
+        sh, dmg = p.sh[who], n
+        if kind == "burn" and sh > 0:         # 보호막에는 5배, 보호막을 부수고 남은 만큼만 체력에
+            dmg = n * BURN_SHIELD if n * BURN_SHIELD <= sh else sh + n - -(-sh // BURN_SHIELD)
+        icon, name = STATUS[kind][:2]
+        i, before = len(p.steps), p.hp[who]
+        p.step(f"{icon} {name}! {target} 피해 {dmg:,}", pause=0.4, fx="hurt" if who == "my" else "zap",
+               hit=True, raw=True, pierce=kind == "bleeding", **{who: -dmg})
+        if kind == "poison":
+            top = p.my_max if who == "my" else opp_max_hp(s.level)
+            rate = min(max(before - p.hp[who], 0) / top, 1) if top > 0 else 0
+            keep = 1 - rate
+            if rate >= 0.001:
+                p.steps[i]["msg"] += f" · 눈덩이 피해 -{rate * 100:.1f}%"
+        if p.dead("my"):
+            p.do("lose")
+            return True, keep
+        if p.dead("opp"):
+            p.do("clear")
+            return True, keep
+    return False, keep
+
+
+def curse_hit(n, pile=True):
     """상대에게 주는 피해에 최종 피해 증가(잠재력)와 저주를 적용 → (최종 피해, 저주 배율, 저주가 적용됐는지)
     저체온증(눈보라 중 x0.4) → 눈더미(이번 레벨 첫 피해 x0.2) → 생체보호막(최대체력 60%까지)"""
     if n <= 0:
@@ -1752,7 +1817,7 @@ def curse_hit(n):
     m = 1.0
     if ccount("cold") and storm_stage():
         m *= COLD_MULT
-    if ccount("pile") and not s.get("pile_used"):
+    if pile and ccount("pile") and not s.get("pile_used"):
         m *= PILE_MULT
         s.pile_used = True
     out = int(n * m + 0.5) if m != 1 else n
@@ -1917,6 +1982,7 @@ def start_level(level):
     s.opp_taken = 0                       # 저주 '복수심': 이번 라운드에 적이 받은 피해
     s.injured = ccount("injury") > 0      # 저주 '부상': 첫 턴만
     s.dots = []                           # 출혈 가시·소각의 불꽃: 다음 턴들에 줄 피해
+    s.status = {"my": {}, "opp": {}}      # 상태이상은 라운드가 끝나면 모두 사라짐
     s.freeze_carry = False                # 초냉각의 장갑: 다음 턴까지 빙결
     s.freeze_weak = False                 # 저주의 빙결: 다음 적 피해 -50%
     s.slam_msg = None
@@ -2287,6 +2353,7 @@ CLASSIC_EXCLUDE = {"greed", "farming"}            # 클래식 모드에는 나�
 
 
 def clear_level():
+    s.status = {"my": {}, "opp": {}}                   # 상태이상은 라운드 종료까지
     s.lv_down = {}                                     # 브레인 스모그는 이번 레벨까지만
     msgs = []
     if ccount("robbery"):                              # 저주 '강탈': 보상을 받기 전 보유 골드의 10% (1개마다)
@@ -4816,7 +4883,7 @@ def dex_screen():
     """모든 능력의 설명을 보여주는 도감"""
     st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
     nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
-           ("special", "🎲 특별 능력"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
+           ("special", "🎲 특별 능력"), ("status", "☠️ 상태이상"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
            ("unique", "🗝️ 고유 유물"), ("collab", "🌈 초월 고유 유물"),
            ("demon", "👿 악마 고유 유물"), ("curse", "😈 저주")]
     st.markdown('<div class="dx-head">📖 게임 도감</div>'
@@ -4828,6 +4895,7 @@ def dex_screen():
     rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
     normal = [k for k in RELICS if relic_kind(k) == "normal"
               and k not in CONTRACT and RELICS[k]["grade"] != "악마"]
+    shown_status = [v for k, v in STATUS.items() if k not in STATUS_HIDDEN]
     st.markdown(
         f'<div class="dx-sec" id="dx-passive">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
@@ -4836,6 +4904,9 @@ def dex_screen():
         f'<div class="dx-sec" id="dx-up">사용 능력 강화</div>'
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
         f'<div class="dx-sec" id="dx-special">특별 능력</div><div class="dx-grid">{rnd}</div>'
+        f'<div class="dx-sec" id="dx-status">상태이상 ({len(shown_status)})</div>'
+        f'<div class="dx-sub">나와 상대 모두 걸릴 수 있고, 라운드가 끝나면 모두 사라져요</div>'
+        f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in shown_status)}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
@@ -5617,11 +5688,20 @@ def hp_row(label, hp, max_hp, color, track, shield=0):
     )
 
 
+def status_row(who):
+    """HP 아래에 걸려 있는 상태이상과 스택 수 (없으면 빈 글자)"""
+    chips = "".join(
+        f'<span title="{html_escape(desc.replace(chr(10), " "))}" style="background:{color};color:#212121;border-radius:999px;'
+        f'padding:2px 10px;font-size:14px;font-weight:800;white-space:nowrap">{icon} {name} {st_n(who, k):,}</span>'
+        for k, (icon, name, color, desc) in STATUS.items() if st_n(who, k) > 0)
+    return f'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 90px">{chips}</div>' if chips else ""
+
+
 def draw_hp():
     # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
     hp_ph.markdown(
-        hp_row("내 HP", s.my_hp, s.my_max, "#e53935", "#ffcdd2", s.get("my_shield", 0))
-        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb", s.get("opp_shield", 0)),
+        hp_row("내 HP", s.my_hp, s.my_max, "#e53935", "#ffcdd2", s.get("my_shield", 0)) + status_row("my")
+        + hp_row("상대 HP", s.opp_hp, opp_max_hp(s.level), "#1e88e5", "#bbdefb", s.get("opp_shield", 0)) + status_row("opp"),
         unsafe_allow_html=True,
     )
 
@@ -5647,18 +5727,20 @@ class Plan:
         self.sh = {w: s.get(f"{w}_shield", 0) + sum(st_.get(f"{w}_sh", 0) for st_ in s.queue)
                    for w in ("my", "opp")}
 
-    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0, hit=False):
+    def step(self, msg, my=0, opp=0, pause=0.4, fx=None, ball="snow", speed=1.0, hit=False,
+             raw=False, pierce=False):
         """hit: 상대방이 나에게 준 피해인지. 나의 보호막은 상대방의 피해(hit)만 막고,
-        체력을 잃는 효과(저주·피의 희생·출혈 등)는 막지 못함. 상대의 보호막은 내가 주는 피해를 모두 막음"""
+        체력을 잃는 효과(저주·피의 희생·출혈 등)는 막지 못함. 상대의 보호막은 내가 주는 피해를 모두 막음
+        raw: 악마의 지팡이를 이미 적용한 피해 / pierce: 보호막을 무시하는 피해 (상태이상 출혈)"""
         ch, shc = {}, {}
         if opp < 0 and ccount("revenge"):         # 복수심: 적이 받은 피해 기록 (보호막에 막힌 것 포함)
             s.opp_taken = s.get("opp_taken", 0) + (-opp)
         bleed = 0
         if my < 0 and ccount("bleed"):            # 출혈: 체력을 잃을 때마다 더
             bleed = BLEED_HP * ccount("bleed")                 # (체력을 잃는 효과라 보호막으로 못 막음)
-            msg = f"{msg} · 🩸 출혈 +{bleed}"
+            msg = f"{msg} · 🩸 깊은 상처 +{bleed}"
         tags = []
-        if rcount("devilstaff"):                  # 악마의 지팡이: 받는 피해 x1.5 (나와 상대 모두)
+        if rcount("devilstaff") and not raw:      # 악마의 지팡이: 받는 피해 x1.5 (나와 상대 모두)
             if my < 0:
                 my = -int(-my * DEVIL_MULT + 0.5)
             if opp < 0:
@@ -5668,7 +5750,7 @@ class Plan:
         before_my = self.hp["my"]
         for who, n in (("my", my), ("opp", opp)):
             shc[who] = 0
-            if n < 0 and self.sh[who] > 0 and (who == "opp" or hit):   # 보호막이 먼저 막음 (나는 상대 피해만)
+            if n < 0 and self.sh[who] > 0 and (who == "opp" or hit) and not pierce:   # 보호막이 먼저 막음 (나는 상대 피해만)
                 absorb = min(-n, self.sh[who])
                 self.sh[who] -= absorb
                 shc[who] = -absorb
@@ -6063,6 +6145,9 @@ def resolve_throw(skip_me=False):
         after = []
         if not c["my_final"]:
             return False
+        over_, keep = status_tick(p, "my")    # 상태이상: 내가 던지기 전
+        if over_:
+            return True
         if rcount("rocksplit"):               # 분열 짱돌: 던질 때 남은 개수 갱신
             s.split_left, s.split_val = c["split"]
         if rcount("yeti") and storm_stage():
@@ -6101,6 +6186,9 @@ def resolve_throw(skip_me=False):
         if m != 1:
             total = int(total * m + 0.5)
         total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
+        if keep < 1:                                         # 중독: 잃은 체력의 비율만큼 피해 감소
+            total = int(total * keep + 0.5)
+        total = wound_up("opp", total)                       # 상대의 상처: 받는 눈덩이 피해 증가
         total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
         if cursed:
             parts = ["저주"] + (["치명타"] if crit else []) + ([fz_name] if fz else [])
@@ -6140,10 +6228,14 @@ def resolve_throw(skip_me=False):
 
     def opp_part():
         """상대의 눈덩이 (누군가 쓰러지면 True)"""
-        ai_b = c["ai_b"]
+        ai_b, keep = c["ai_b"], 1
+        if c["ai_attack"]:
+            over_, keep = status_tick(p, "opp")   # 상태이상: 상대가 던지기 전
+            if over_:
+                return True
         if c["ai_attack"] and c["reflect"]:
             # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
-            n = c["reflect_n"]
+            n = wound_up("opp", int(c["reflect_n"] * keep + 0.5) if keep < 1 else c["reflect_n"])
             n2, cm, cursed = curse_hit(n)
             msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
                    else f"🪞 반사! 상대 {'총 피해' if n2 != ai_b['v'] else '피해'} {n2}")
@@ -6177,7 +6269,7 @@ def resolve_throw(skip_me=False):
                     s.gold = s.get("gold", 0) + g
                     p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
             else:
-                n = c["ai_final"]
+                n = wound_up("my", int(c["ai_final"] * keep + 0.5) if keep < 1 else c["ai_final"])
                 p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
                        my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"], hit=True)
                 if p.dead("my"):
