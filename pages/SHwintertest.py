@@ -45,7 +45,7 @@ BALL_GROUPS = {
         (15, (5, 3, 2)),
         (30, (10, 8, 7)),
     ]),
-    "giant_ice": ([52, 60, 68], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 2
+    "giant_ice": ([104, 120, 136], [  # 거대 얼음덩이 = 거대 눈덩이 피해 x 4 (기본 2배)
         (50, (5, 3, 2)),
     ]),
 }
@@ -75,9 +75,31 @@ def draw_ball():
         v += ice_bonus(s.level)
     elif t == "giant":                       # 얼음덩이 피해가 오르면 같이 오름
         v += ice_bonus(s.level) * GIANT_MULT
-    elif t == "giant_ice":                   # 거대 눈덩이의 2배
-        v += ice_bonus(s.level) * GIANT_MULT * 2
+    elif t == "giant_ice":                   # 거대 눈덩이의 2배를 다시 2배 (기본 거대 얼음덩이 피해 2배)
+        v += ice_bonus(s.level) * GIANT_MULT * 4
     return {"v": v, "t": t}
+
+
+def draw_giant():
+    """거대 눈덩이 하나 뽑기 (현재 레벨 기준, 아직 등장 전이면 균등 확률)"""
+    values, schedule = BALL_GROUPS["giant"]
+    now = [w for lv, w in schedule if s.level >= lv]
+    weights = now[-1] if now else [1] * len(values)
+    vs = [(v, w) for v, w in zip(values, weights) if w > 0] or [(v, 1) for v in values]
+    v = random.choices([x[0] for x in vs], weights=[x[1] for x in vs])[0]
+    return {"v": v + ice_bonus(s.level) * GIANT_MULT, "t": "giant"}
+
+
+def ensure_giants():
+    """눈보라 단계에 따라 거대 눈덩이 최소 개수 보장 (2단계 1개 / 3단계 2개 / 4단계 3개 ...)"""
+    need = min(max(0, storm_stage() - 1), len(s.balls))
+    have = sum(1 for b in s.balls if b["t"].startswith("giant"))
+    if have >= need:
+        return
+    non = [i for i, b in enumerate(s.balls) if not b["t"].startswith("giant")]
+    random.shuffle(non)
+    for i in non[:need - have]:
+        s.balls[i] = draw_giant()
 
 
 # ---------------------------------------------------------------- 능력 목록
@@ -98,8 +120,10 @@ def farm_gold(lv=None):
     n = s.get("level", 1)
     g = (0.5 * n * n + 10 * n + 100) * (100 + eff("farming", lv)) / 100
     g *= 1 + 1 * rcount("goldpick")       # 황금 곡괭이: 1개마다 +100%
+    if rcount("greeddemon"):              # 탐욕의 악마: 파밍 골드 +444%
+        g *= DEMON_444
     if s.get("blessed_turn") and rcount("wealthbless") and relic_ab_owned("wealthbless"):
-        g *= WEALTH_MULT                  # 부의 축복: 눈의 축복을 쓴 턴의 파밍 +1000%
+        g *= WEALTH_MULT                  # 부의 축복: 눈의 축복을 쓴 턴의 파밍 +200%
     return with_greed(g)
 
 ABILITIES = {
@@ -235,6 +259,24 @@ ABILITIES = {
         desc="사용시 두 눈덩이를\n하나의 눈덩이로 합치고\n새 눈덩이를 뽑습니다",
         up_name="눈덩이 결합 강화",
         up="결합된 눈덩이의\n피해 증가량이 +{a}%→+{b}%로\n증가합니다"),
+    "powerfocus": dict(
+        name="위력 집중", icon="🔆", kind="shuffle", cd=5,
+        eff=lambda lv: 100 * lv,                      # 선택한 눈덩이에 더할 양 = 나머지 감소량의 100% (강화 +100%)
+        desc="사용시 나머지 눈덩이의\n피해량을 절반으로 줄이고\n감소한 만큼 선택한 눈덩이의\n피해량을 {v}% 올립니다",
+        up_name="위력 집중 강화",
+        up="위력 집중의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
+    "powercopy": dict(
+        name="위력 복제", icon="🧬", kind="shuffle", cd=6,
+        eff=lambda lv: 100 * lv,                      # 약한 눈덩이에 더할 양 = 강한 눈덩이의 100% (강화 +100%)
+        desc="사용시 선택한 두 눈덩이 중\n약한 쪽의 피해량을 강한 쪽\n피해량의 {v}%만큼 올립니다",
+        up_name="위력 복제 강화",
+        up="위력 복제의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
+    "devildeal": dict(
+        name="악마와의 거래", icon="👿", kind="pre", cd=4,
+        eff=lambda lv: 200 * lv,                      # 모든 눈덩이 피해 +200% (강화 +400%)
+        desc="사용시 최대 체력의 44%만큼\n체력을 잃고\n모든 눈덩이의 피해량을\n{v}% 증가시킵니다\n(체력이 부족하면 사용 불가)",
+        up_name="악마와의 거래 강화",
+        up="악마와의 거래의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
 }
 
 
@@ -274,6 +316,30 @@ def sac_hp():
 
 
 SAC_MIN = 5                 # 피의 희생: 최소로 잃는 체력
+DEVILDEAL_RATE = 0.44       # 악마와의 거래: 잃는 최대 체력 비율
+ARCHDEVIL_MAX = 44          # 대악마와의 거래: 추가 사용시 소모하는 최대 체력
+
+
+def devil_cost_rate():
+    """악마와의 거래가 잃는 최대 체력 비율 (악마의 자비: 40% 감소 / 최종 악마와의 거래: 44% 더 감소)"""
+    r = DEVILDEAL_RATE * (0.6 if rcount("devilmercy") else 1)
+    return r * 0.56 if rcount("finaldevil") else r
+
+
+def devil_max_uses():
+    """악마와의 거래를 한 턴에 쓸 수 있는 최대 횟수"""
+    if rcount("finaldevil"):
+        return 44
+    return 1 + (1 if rcount("archdevil") else 0) + (2 if rcount("demonheart") else 0)
+
+
+def devildeal_hp_cost():
+    """이번에 악마와의 거래를 쓰면 실제로 잃는 체력 (악마의 심장 추가분 포함)
+    이 값 이하로 체력이 남으면(쓰러짐) 사용할 수 없음"""
+    cost = int(s.my_max * devil_cost_rate())
+    if s.get("devil_turn_n", 0) >= 1 and rcount("demonheart"):   # 다음이 추가 사용이면 체력도 더 소모
+        cost += int(ARCHDEVIL_MAX * (0.56 if rcount("finaldevil") else 1))
+    return cost
 
 
 def cd_of(k):
@@ -293,6 +359,8 @@ def cd_of(k):
         cd = max(1, cd - 3)
     if k == "bless" and rcount("blessinf"):      # 무한의 축복: 쿨타임 1
         cd = min(cd, 1)
+    if k == "powercopy" and rcount("fastcopy"):  # 신속 복제: 위력 복제 쿨타임 -2
+        cd = max(1, cd - 2)
     return cd
 
 
@@ -446,6 +514,7 @@ def opp_max_hp(level):
     # 레벨 1~10은 표대로, 그 뒤(무한모드)는 레벨 n → n+1에서 n만큼 증가
     # (10→11: +10, 11→12: +11, 12→13: +12 ...)
     hp = base_opp_hp(level) * (1 + 2 * ccount("bulk"))     # 저주 '거대화': 1개마다 +200%
+    hp = max(1, hp - s.get("opp_max_down", 0))            # 악마의 불꽃: 영구 최대 체력 감소
     m = s.get("gold_hp_mult", 1) if ccount("moneyresist") else 1   # 저주 '돈의 저항' (라운드 시작 때 정함)
     return int(hp * m + 0.5) if m != 1 else hp
 
@@ -507,8 +576,10 @@ RELIC_PRICE_UP = 2              # 같은 유물은 살 때마다 가격 2배 (+1
 GRADES = {   # 등급: (중요도, 테두리 색)
     "일반": (32, "#9e9e9e"), "희귀": (16, "#43a047"), "영웅": (8, "#8e24aa"),
     "전설": (4, "#fbc02d"), "신화": (2, "#fb8c00"),
-    "초월": (1, "#e53935"),   # 콜라보 유물: 필요한 사용 능력이 모두 있어야 중요도 1 (없으면 나오지 않음)
+    "초월": (4, "#e53935"),   # 초월(고유): 연결된 두 능력의 고유유물을 모두 가져야 등장, 중요도 4
+    "악마": (2, "#4a0d2e"),   # 악마(고유): 초월 조건 + 악마 계약 3종을 모두 가져야 등장, 중요도 2
 }
+CONTRACT = ("devilcontract", "devilpen", "devilsign")   # 악마 계약 3종 (초월 등급, 악마 유물 아님)
 RELICS = {
     "dumbbell": {"name": "덤벨", "icon": "🏋️‍♂️", "grade": "일반", "price": 3000, "stack": True,
                  "desc": "체력 훈련의 최대 체력\n증가량이 50% 증가합니다"},
@@ -710,6 +781,78 @@ RELICS = {
                  "desc": "결합된 눈덩이는\n섞고 난 후\n데미지 정보가 공개됩니다"},
     "mergeall": {"name": "초결합", "icon": "🧲", "grade": "신화", "price": 90000, "stack": False,
                  "desc": "눈덩이 결합이\n눈덩이 3개를 모두 결합하고\n새 눈덩이 2개를 뽑습니다"},
+    "superfocus": {"name": "위력 초 집중", "icon": "🔅", "grade": "영웅", "price": 14000, "stack": False,
+                 "desc": "위력 집중이 나머지\n눈덩이의 피해량의\n90%를 감소시킵니다"},
+    "powerkeep": {"name": "위력 유지", "icon": "🗜️", "grade": "전설", "price": 40000, "stack": False,
+                 "desc": "위력 집중이 나머지\n눈덩이의 피해량을\n감소시키지 않습니다"},
+    "powerspread": {"name": "위력 확산", "icon": "🎆", "grade": "신화", "price": 70000, "stack": False,
+                 "desc": "위력 집중 사용시\n모든 눈덩이의 피해량이\n100% 증가합니다"},
+    "fastcopy": {"name": "신속 복제", "icon": "🌠", "grade": "영웅", "price": 12000, "stack": False,
+                 "desc": "위력 복제의\n쿨타임이 2 감소합니다"},
+    "copyshare": {"name": "위력 나눔", "icon": "♊", "grade": "전설", "price": 40000, "stack": False,
+                 "desc": "위력 복제 사용시\n선택하지 않은 눈덩이도\n증가량의 절반만큼\n피해량이 증가합니다"},
+    "recopy": {"name": "위력 재복제", "icon": "⚜️", "grade": "신화", "price": 89000, "stack": False,
+                 "desc": "위력 복제 사용시\n선택한 눈덩이 중 강한\n눈덩이의 피해량이\n100% 증가합니다"},
+    "devil4": {"name": "4의 악마", "icon": "🧨", "grade": "영웅", "price": 4444, "stack": False,
+                 "desc": "악마와의 거래의 효과가\n4번째 턴에는\n4배로 증가합니다"},
+    "devilmercy": {"name": "악마의 자비", "icon": "😇", "grade": "전설", "price": 44444, "stack": False,
+                 "desc": "악마와의 거래의\n체력 소모량이\n40% 감소합니다"},
+    "archdevil": {"name": "대악마와의 거래", "icon": "👹", "grade": "신화", "price": 444444, "stack": False,
+                 "desc": "최대 체력을 44 소모하여\n악마와의 거래를\n한 번 더 사용할 수 있습니다"},
+    "devilcontract": {"name": "악마의 계약서", "icon": "📜", "grade": "초월", "price": 444444, "stack": False,
+                 "desc": "악마의 볼펜과 서명을\n모두 얻으면 악마 유물이\n상점에 등장하고, 악마 유물\n1개당 골드 획득량 +4%"},
+    "devilpen": {"name": "악마의 볼펜", "icon": "🖊️", "grade": "초월", "price": 444444, "stack": False,
+                 "desc": "악마의 계약서와 서명을\n모두 얻으면 악마 유물이\n상점에 등장하고, 악마 유물\n1개당 최종 피해량 +4%"},
+    "devilsign": {"name": "악마의 서명", "icon": "✍️", "grade": "초월", "price": 444444, "stack": False,
+                 "desc": "악마의 계약서와 볼펜을\n모두 얻으면 악마 유물이\n상점에 등장하고, 악마 유물\n1개당 최대 체력 +44"},
+    "demonarmor": {"name": "악마의 갑옷", "icon": "🛡️", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n패딩 착용 효과 +44444%\n피해 감소량의 44%만큼\n데미지를 반사합니다"},
+    "demonrock": {"name": "악마의 짱돌", "icon": "🪨", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n짱돌 첨가 효과 +44444%\n짱돌 유물 추가피해 +44%"},
+    "demoncloak": {"name": "악마의 외투", "icon": "🧥", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n구르기로 모든 눈덩이를 피하고\n피한 눈덩이 피해의 444%를\n반사합니다"},
+    "demonradar": {"name": "악마의 레이더", "icon": "📡", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래 사용시\n모든 눈덩이 정보를 알려주고\n레이더 유물 효과를 모두 적용\n모든 눈덩이 피해 +44%"},
+    "demonglove": {"name": "악마의 장갑", "icon": "🧤", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래 사용 후\n양손잡이로 모든 눈덩이를 고르고\n그 눈덩이 피해가 +44%"},
+    "demontrap": {"name": "악마의 함정", "icon": "🕸️", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n가시 함정 피해 +44444%\n피해 후 잃은 체력의 44%\n추가 피해"},
+    "demonflame": {"name": "악마의 불꽃", "icon": "🔥", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "점화 후 악마와의 거래 사용시\n점화 피해의 44444%만큼\n피해를 주고 그만큼 상대\n최대체력을 영구 감소"},
+    "demonmirror": {"name": "악마의 거울", "icon": "🪞", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n반사 피해를 444% 증폭하고\n반사한 피해만큼 회복합니다"},
+    "demonswap": {"name": "악마의 교체", "icon": "🔀", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n교체로 인한 추가 피해가\n+44444%"},
+    "demonsnack": {"name": "악마의 간식", "icon": "🍘", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 쓴 턴\n붕어빵 회복량 +44444%\n최대 체력 +4"},
+    "demonfocus": {"name": "악마의 집중", "icon": "🔭", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래 사용 후\n집중 사격 사용시\n모든 눈덩이 피해 +444%"},
+    "demonheart": {"name": "악마의 심장", "icon": "💔", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래를 2번 더\n사용 가능(추가분은 체력 소모)\n악마와의 거래 1회당 이번 라운드\n피의 희생 증가량 +44%"},
+    "demonlust": {"name": "악마의 살기", "icon": "🗡️", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "살기의 축복 사용시\n체력을 44% 잃지만\n살기의 축복 증가량 +444%"},
+    "greeddemon": {"name": "탐욕의 악마", "icon": "🤑", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "파밍시 체력을 44% 잃지만\n파밍 골드 획득량 +444%"},
+    "demonbless": {"name": "악마의 축복", "icon": "😈", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "눈의 축복을 쓴 턴\n악마와의 거래 효과 +44%\n악마와의 거래 1회당\n최종 피해량 +4%"},
+    "demonfreeze": {"name": "악마의 빙결", "icon": "🧊", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "악마와의 거래 사용 후\n빙결 사용시 적이 받는\n피해량 +444%"},
+    "demonfrost": {"name": "악마의 동결", "icon": "💠", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "동결된 눈덩이가 악마와의\n거래 버프를 받으면\n피해량 +44%"},
+    "demonmerge": {"name": "악마의 결합", "icon": "🧷", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "결합된 눈덩이가 악마와의\n거래 버프를 받으면\n피해량 +44%"},
+    "demonpfocus": {"name": "악마의 위력 집중", "icon": "🔆", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "위력 집중 후 악마와의 거래\n사용시 위력이 집중된\n눈덩이 피해 +444%"},
+    "demonpcopy": {"name": "악마의 위력 복제", "icon": "🧬", "grade": "악마", "price": 4444444, "stack": False,
+                 "desc": "위력 복제 후 악마와의 거래\n사용시 위력이 복제된\n주된 눈덩이 피해 +444%"},
+    "finaldevil": {"name": "최종 악마와의 거래", "icon": "👑", "grade": "악마", "price": 44444444, "stack": False,
+                 "desc": "악마와의 거래 최대 횟수 44회\n체력·최대체력 소모량 44% 감소\n승리시 악마 유물 1개당\n최대 체력 +4"},
+    "powerstorm": {"name": "위력 폭풍", "icon": "🌀", "grade": "초월", "price": 260000, "stack": False,
+                 "desc": "한 턴에 위력 집중과\n위력 복제를 모두 쓰면\n모든 눈덩이의 피해량이\n200% 증가합니다"},
+    "focuscharge": {"name": "초집중 사격", "icon": "🎯", "grade": "초월", "price": 190000, "stack": False,
+                 "desc": "위력 집중을 쓴 턴에\n집중 사격 사용시\n집중 사격의 치명타\n확률 효과가 5배가 됩니다"},
+    "copybless": {"name": "위력 축복 복제", "icon": "🎐", "grade": "초월", "price": 2100000, "stack": False,
+                 "desc": "한 턴에 위력 복제와\n눈의 축복을 모두 쓰면\n눈의 축복의 효과가\n200% 증가합니다"},
     "flamebless": {"name": "불꽃의 축복", "icon": "🎇", "grade": "초월", "price": 170000, "stack": False,
                  "desc": "축복된 눈덩이를 제거할시\n다른 모든 눈덩이에\n축복 효과를 한번 더\n적용합니다"},
     "icetome": {"name": "얼음 마법사의 고서", "icon": "📘", "grade": "초월", "price": 220000, "stack": False,
@@ -723,7 +866,7 @@ RELICS = {
     "blessrobe": {"name": "축복자의 옷", "icon": "👘", "grade": "초월", "price": 270000, "stack": False,
                  "desc": "눈의 축복과 살기의 축복이\n모두 적용된 상태인 경우\n피해량이 200% 증가합니다"},
     "wealthbless": {"name": "부의 축복", "icon": "💸", "grade": "초월", "price": 180000, "stack": False,
-                 "desc": "눈의 축복을 사용 후\n파밍할시 골드 획득량이\n1000% 증폭됩니다"},
+                 "desc": "눈의 축복을 사용 후\n파밍할시 골드 획득량이\n200% 증폭됩니다"},
     "shuriken": {"name": "수리검", "icon": "✴️", "grade": "일반", "price": 1000, "stack": True,
                  "desc": "턴 시작시\n적에게 2의 피해를 입힙니다"},
     "goldcoin": {"name": "금화", "icon": "🪙", "grade": "일반", "price": 4000, "stack": True,
@@ -740,7 +883,7 @@ RELIC_AB = {"goldcoin": "greed", "dumbbell": "stamina", "cloak": "agile", "sprou
             "rocksplit": "rock", "rocksmash": "rock", "rockgiant": "rock",
             "rollatk": "roll", "rollchain": "roll", "rolltac": "roll",
             "radarswift": "radar", "radaramp": "radar", "radarclean": "radar", "ambiswift": "ambi", "ambicurse": "ambi", "ambismash": "ambi", "trapbleed": "trap", "trapchain": "trap", "trapsmash": "trap", "igniteswift": "ignite", "igniteburn": "ignite", "ignitesear": "ignite", "mirrorcycle": "reflect", "glassshard": "reflect", "mirrorgrudge": "reflect",
-            "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge",
+            "swapamp": "swap", "swapgreed": "swap", "swapsteal": "swap", "beanpaste": "fishbread", "custard": "fishbread", "pizzafish": "fishbread", "focussure": "focus", "focusweak": "focus", "focusamp": "focus", "heartguard": "sacrifice", "sacbleed": "sacrifice", "sacamp": "sacrifice", "lustcycle": "bloodlust", "lustvamp": "bloodlust", "lustexec": "bloodlust", "blessneck": "bless", "blesspure": "bless", "blessinf": "bless", "freezecurse": "freeze", "coldblood": "freeze", "supercool": "freeze", "frostheal": "frost", "frostmark": "frost", "refrost": "frost", "mergegiant": "merge", "mergemark": "merge", "mergeall": "merge", "superfocus": "powerfocus", "powerkeep": "powerfocus", "powerspread": "powerfocus", "fastcopy": "powercopy", "copyshare": "powercopy", "recopy": "powercopy", "devil4": "devildeal", "devilmercy": "devildeal", "archdevil": "devildeal", "demonarmor": ("padding", "devildeal"), "demonrock": ("rock", "devildeal"), "demoncloak": ("roll", "devildeal"), "demonradar": ("radar", "devildeal"), "demonglove": ("ambi", "devildeal"), "demontrap": ("trap", "devildeal"), "demonflame": ("ignite", "devildeal"), "demonmirror": ("reflect", "devildeal"), "demonswap": ("swap", "devildeal"), "demonsnack": ("fishbread", "devildeal"), "demonfocus": ("focus", "devildeal"), "demonheart": ("sacrifice", "devildeal"), "demonlust": ("bloodlust", "devildeal"), "greeddemon": ("farming", "devildeal"), "demonbless": ("bless", "devildeal"), "demonfreeze": ("freeze", "devildeal"), "demonfrost": ("frost", "devildeal"), "demonmerge": ("merge", "devildeal"), "demonpfocus": ("powerfocus", "devildeal"), "demonpcopy": ("powercopy", "devildeal"), "powerstorm": ("powerfocus", "powercopy"), "focuscharge": ("powerfocus", "focus"), "copybless": ("powercopy", "bless"),
             "gloves": ("freeze", "ambi"),       # 콜라보 유물(초월): 두 능력을 모두 가져야 함
             "flamebless": ("bless", "ignite"), "icetome": ("freeze", "frost"), "lustheart": ("sacrifice", "bloodlust"), "guardsuit": ("padding", "roll"), "thornrock": ("trap", "rock"), "blessrobe": ("bless", "bloodlust"), "wealthbless": ("bless", "farming"), "lustlens": ("focus", "bloodlust")}
 RELIC_AB_BONUS = 0.5            # 관련 상시 능력이 있으면 중요도 +50%
@@ -778,7 +921,12 @@ ICETOME_MULT = 3                # 얼음 마법사의 고서: 빙결 중 동결�
 LUSTHEART_HP = 50               # 살기의 심장: 피의 희생 한 번에 체력을 이만큼 이상 잃으면 살기의 축복 레벨 +1
 THORNROCK_RATE = 0.5            # 가시 박힌 짱돌: 잃은 체력의 50% 추가피해
 COMBO_MULT = 3                  # 축복자의 옷·살기의 렌즈: 피해 +200%
-WEALTH_MULT = 11                # 부의 축복: 파밍 골드 +1000%
+WEALTH_MULT = 3                 # 부의 축복: 파밍 골드 +200%
+DEVILSIGN_MAX = 44              # 악마의 서명: 악마 유물 1개당 최대 체력 증가
+DEMON_BIG = 445.44             # 악마 유물: +44444% (x445.44)
+DEMON_444 = 5.44               # 악마 유물: +444% (x5.44)
+DEMON_44 = 1.44                # 악마 유물: +44%
+DEMON_4 = 0.04                 # 악마 유물: 4% (골드·피해 1개/1회당)
 
 
 def relic_kind(k):
@@ -869,20 +1017,72 @@ def curse_offer_n():
     return max(1, 3 - ccount("curselimit"))
 
 
+def unique_relics_of(ab):
+    """그 사용 능력의 고유(unique) 유물 목록"""
+    return [r for r, v in RELIC_AB.items() if v == ab and relic_kind(r) == "unique"]
+
+
+def transcend_ready(k):
+    """초월·악마 유물(콜라보): 연결된 두 능력을 모두 가지고, 그 두 능력의 고유 유물을 모두 보유하면 True"""
+    ab = RELIC_AB.get(k)
+    if not ab or isinstance(ab, str):
+        return False
+    if not all(a in s.abilities for a in ab):
+        return False
+    return all(rcount(r) > 0 for a in ab for r in unique_relics_of(a))
+
+
+def contract_ready():
+    """악마 계약 3종을 모두 가지고 있는지 (악마 유물 등장 조건)"""
+    return all(rcount(c) > 0 for c in CONTRACT)
+
+
+def demon_count():
+    """보유한 악마 등급 유물 수"""
+    return sum(1 for k in s.get("relics", {}) if RELICS.get(k, {}).get("grade") == "악마" and rcount(k) > 0)
+
+
+def relic_shop_ok(k):
+    """이 유물이 지금 상점에 나올 수 있는지"""
+    r = RELICS[k]
+    g = r["grade"]
+    if k in CONTRACT:                             # 계약 3종: 악마와의 거래 LV 4+
+        return lv_of("devildeal") >= 4
+    if g == "초월":
+        return transcend_ready(k)
+    if g == "악마":
+        if not contract_ready():                  # 악마 유물: 계약 3종 필요
+            return False
+        if k == "finaldevil":                     # 최종 악마와의 거래: 악마와의 거래 LV 44+
+            return lv_of("devildeal") >= 44
+        return transcend_ready(k)
+    if relic_kind(k) == "unique":                 # 고유 유물: 그 사용 능력 필요
+        return relic_ab_owned(k)
+    return True
+
+
+def relic_weight(k):
+    """상점에서 뽑힐 중요도"""
+    r = RELICS[k]
+    g = r["grade"]
+    if k in CONTRACT or g == "초월":
+        return 4
+    if g == "악마":
+        return 2
+    w = GRADES[g][0] * (0.5 if rcount(k) else 1)
+    if relic_ab_owned(k):
+        w *= 1 + (UNIQUE_AB_BONUS if relic_kind(k) == "unique" else RELIC_AB_BONUS)
+    return w
+
+
 def pick_relics(n):
-    """상점 유물 n개 뽑기 (중복 불가 유물은 이미 가졌으면 제외, 중복 가능 유물은 가졌으면 중요도 절반)
-    관련 능력(RELIC_AB)을 가지고 있으면 중요도 +50% / 초월 등급은 필요한 능력이 모두 있을 때만 중요도 1"""
+    """상점 유물 n개 뽑기 (등장 조건·중요도는 relic_shop_ok / relic_weight 참고)"""
     pool = [k for k, r in RELICS.items()
             if ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
-            and not (r["grade"] == "초월" and not relic_ab_owned(k))     # 초월: 필요한 능력이 없으면 0
-            and not (relic_kind(k) == "unique" and not relic_ab_owned(k))]   # 고유 유물: 그 사용 능력이 없으면 0
+            and relic_shop_ok(k)]
     out = []
     while pool and len(out) < n:
-        w = [GRADES[RELICS[k]["grade"]][0] if RELICS[k]["grade"] == "초월"          # 초월: 중요도 1
-             else GRADES[RELICS[k]["grade"]][0] * (0.5 if rcount(k) else 1)
-             * (1 + (UNIQUE_AB_BONUS if relic_kind(k) == "unique" else RELIC_AB_BONUS) if relic_ab_owned(k) else 1)
-             for k in pool]
-        k = random.choices(pool, weights=w)[0]
+        k = random.choices(pool, weights=[relic_weight(x) for x in pool])[0]
         out.append(k)
         pool.remove(k)
     return out
@@ -941,6 +1141,13 @@ def buy_relic(k):
     if k == "purifier":
         s.purifier_n = 0                  # 산 다음 라운드부터 5라운드를 셈
     s.relics[k] = rcount(k) + 1
+    if rcount("devilsign") and RELICS[k]["grade"] == "악마":    # 악마의 서명: 악마 유물 1개당 최대 체력 +44
+        s.my_max += DEVILSIGN_MAX
+        s.my_hp += DEVILSIGN_MAX
+    if k == "devilsign":                                        # 서명을 나중에 얻으면 이미 가진 악마 유물만큼 소급
+        add = DEVILSIGN_MAX * demon_count()
+        s.my_max += add
+        s.my_hp += add
     lost = lose_max_hp(RELICAFTER_MAX * ccount("relicafter"))   # 저주 '유물의 여파': 유물을 얻을 때마다
     if lost:
         s.relicafter_msg = f"🗿 유물의 여파! 최대 체력 -{lost}"
@@ -1011,7 +1218,7 @@ CURSES = {
     "guilt":   {"name": "죄책감", "icon": "😔", "stack": True,
                 "desc": "체력을 잃지 않고 승리시\n최대체력을 3 잃습니다"},
     "tense":   {"name": "긴장", "icon": "😬", "stack": True,
-                "desc": "치명타 확률이\n60% 감소합니다"},
+                "desc": "치명타 확률이\n80% 감소합니다"},
     "slow":    {"name": "반응속도 저하", "icon": "🐢", "stack": True,
                 "desc": "회피 확률이\n80% 감소합니다"},
     "weather": {"name": "기상 악화", "icon": "🌩️", "stack": True, "max": 2,
@@ -1029,7 +1236,7 @@ CURSES = {
     "jam":     {"name": "정화 방해", "icon": "🌀", "stack": False,
                 "desc": "정화 능력의 효과가\n랜덤으로 변경됩니다"},
     "lightning": {"name": "번개", "icon": "⛈️", "stack": True,
-                  "desc": "눈보라가 올 때\n체력을 18 잃습니다"},
+                  "desc": "눈보라가 올 때\n체력을 24 잃습니다"},
     "heavysnow": {"name": "폭설", "icon": "🌨️", "stack": True,
                   "desc": "눈보라가 올 때\n매 턴 체력을 6 잃습니다"},
     "bulk":    {"name": "거대화", "icon": "🗻", "stack": True,
@@ -1126,14 +1333,14 @@ CURSE_STACK_TEXT = {
     "grudge":  ("최대 체력을 1 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{n}"),
     "blood":   ("최대 체력을 3 잃습니다", "최대 체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
     "guilt":   ("최대체력을 3 잃습니다", "최대체력을 {v} 잃습니다", lambda n: f"{3 * n}"),
-    "tense":   ("60% 감소합니다", "{v} 감소합니다", lambda n: f"{60 * n}%"),
+    "tense":   ("80% 감소합니다", "{v} 감소합니다", lambda n: f"{80 * n}%"),
     "slow":    ("80% 감소합니다", "{v} 감소합니다", lambda n: f"{80 * n}%"),
     "weather": ("50% 확률로\n눈보라가 즉시 시작합니다", "50% 확률로 {v}번\n눈보라가 한 단계씩\n즉시 시작합니다",
                 lambda n: f"{n}"),
     "deathtrap": ("체력을 44 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{44 * n}"),
     "cursed":  ("최대 체력이 2 감소합니다", "최대 체력이 {v} 감소합니다", lambda n: f"{2 * n}"),
     "linger":  ("체력을 24 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{24 * n}"),
-    "lightning": ("체력을 18 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{18 * n}"),
+    "lightning": ("체력을 24 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{24 * n}"),
     "heavysnow": ("체력을 6 잃습니다", "체력을 {v} 잃습니다", lambda n: f"{6 * n}"),
     "bulk":    ("200% 증가합니다", "{v} 증가합니다", lambda n: f"{200 * n}%"),
     "oppregen": ("5%만큼", "{v}만큼", lambda n: f"{5 * n}%"),
@@ -1197,7 +1404,7 @@ PRICEY_UP = 0.5             # 바가지: 가격 +50%
 GRUDGE_MAX = 1              # 원한: 적 처치마다 최대 체력 -1
 BLOOD_MAX = 3               # 피의 돈: 골드 사용마다 최대 체력 -2
 GUILT_MAX = 3               # 죄책감: 체력을 잃지 않고 이기면 최대 체력 -2
-TENSE_P = 60                # 긴장: 치명타 확률 -60%p
+TENSE_P = 80                # 긴장: 치명타 확률 -60%p
 SLOW_P = 80                 # 반응속도 저하: 회피 확률 -60%p
 WEATHER_P = 0.5             # 기상 악화: 라운드(레벨) 시작마다 50% 확률로 눈보라 한 단계 (2개면 2단계까지)
 DEATHTRAP_HP = 44           # 죽음의 덫: 덫이 있는 눈덩이를 고르면 잃는 체력 (1개마다)
@@ -1220,7 +1427,7 @@ WHEEL_DELAY = 2             # 상점 사보타지: 상점이 2라운드씩 늦�
 FIRSTSTRIKE_P = 0.2         # 선제 타격: 적이 먼저 던질 확률 (1개마다 따로 판정)
 CONCUSSION_N = 2            # 뇌진탕: 라운드 시작마다 사용 능력 2개 쿨타임 +1 (1개마다)
 STORMUP_RATE = 4            # 눈보라의 축복: 적이 얻는 눈보라 효과 +200% (1개마다)
-LIGHTNING_HP = 18           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
+LIGHTNING_HP = 24           # 번개: 눈보라가 올 때 잃는 체력 (1개마다)
 HEAVYSNOW_HP = 6            # 폭설: 눈보라 중 매 턴 잃는 체력 (1개마다)
 LINGER_HP = 24              # 저주의 여한: 저주를 받은 다음 라운드 시작 때 잃는 체력 (1개마다)
 CURSED_MAX = 2              # 저주 강화: 저주를 고를 때마다 최대 체력 -2 (1개마다)
@@ -1517,6 +1724,7 @@ DRAIN_TIME = 0.3   # 체력 변화량이 HP에 다 반영되는 데 걸리는 �
 # ---------------------------------------------------------------- 상태 관리
 def new_round():
     s.balls = [draw_ball() for _ in range(3)]   # 이번 라운드 눈덩이 3개
+    ensure_giants()                       # 눈보라 단계별 거대 눈덩이 최소 개수 보장
     s.phase = "show"                      # show -> pick -> throw
     s.my_idxs = []
     s.ai_idx = None
@@ -1532,6 +1740,10 @@ def new_round():
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
     s.active = set()                      # 이번 라운드에 켜 둔 '던지기 전' 능력(보유 슬롯 번호)
     s.turn_uses = 0                       # 저주 '제약': 이번 턴에 쓴 능력 수
+    s.devil_turn_n = 0                    # 악마와의 거래: 이번 턴 사용 횟수
+    s.ignite_dmg = 0                      # 악마의 불꽃: 이번 턴 점화 피해
+    s.ab_used_turn = []                   # 이번 턴에 쓴 사용 능력 (조합 유물용)
+    s.powerstorm_done = False             # 위력 폭풍: 이번 턴 발동 여부
     s.sac_n = 0                           # 피의 희생: 이번 턴에 쓴 횟수
     s.sac_lost = 0                        # 피의 희생: 이번 턴에 피해 증가로 쳐 주는 잃은 체력
     s.pizza_on = False                    # 피자 붕어빵: 이번 턴 내 눈덩이 피해 +50%
@@ -1548,6 +1760,7 @@ def start_level(level):
     prev_hp = s.get("my_hp", 0) + s.get("my_delta", 0)
     s.level = level
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
+    s.devil_uses = 0                      # 악마와의 거래: 이번 라운드 사용 횟수 (악마의 심장)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
     s.my_shield = s.opp_shield = 0        # 보호막
     s.lv_down = {}                        # 저주 '브레인 스모그': 이번 레벨 동안 낮아진 능력 레벨
@@ -1718,6 +1931,9 @@ def use_ability(idx):
         cand = [j for j, c in enumerate(s.cd) if j != idx and c > 0]
         if cand:
             s.cd[random.choice(cand)] -= 1
+    k_ = s.abilities[idx]
+    if k_ not in s.get("ab_used_turn", []):           # 이번 턴에 쓴 사용 능력 기록 (조합 유물용)
+        s.ab_used_turn = s.get("ab_used_turn", []) + [k_]
     add_pop(ABILITIES[s.abilities[idx]]["icon"])      # 장면 가운데에 능력 이모티콘 이펙트
     p = Plan()
     if ccount("weight"):                              # 저주: 스킬의 무게
@@ -1885,6 +2101,8 @@ def clear_level():
     s.shop_msg = None
     if rcount("lifeext"):                              # 생명 추출기: 처치하면 최대 체력 증가
         s.my_max += LIFEEXT_MAX * rcount("lifeext")
+    if rcount("finaldevil"):                           # 최종 악마와의 거래: 승리시 악마 유물 1개당 +4
+        s.my_max += 4 * demon_count()
     s.my_max += has_node("1-1-1-1") + has_node("1-1-1-1-1")   # 잠재력 극기 훈련 / 더 극한 훈련
     lost = lose_max_hp(GRUDGE_MAX * ccount("grudge"))  # 저주 '원한': 처치하면 최대 체력 감소
     if lost:
@@ -2060,7 +2278,8 @@ CSKIP_BASE, CSKIP_UP = 10000, 2.00     # 저주 스킵: 10000골드에서 한 �
 def with_greed(g):
     """탐욕: 골드 획득량 증가 (소수점 반올림)"""
     poor = max(0.0, 1 - POVERTY_RATE * ccount("poverty"))   # 저주 '빈곤': 1개마다 -60%
-    return int(g * (100 + eff("greed")) / 100 * poor + 0.5)
+    contract = 1 + DEMON_4 * demon_count() if rcount("devilcontract") else 1   # 악마의 계약서
+    return int(g * (100 + eff("greed")) / 100 * poor * contract + 0.5)
 
 
 def gold_reward(level):
@@ -3414,7 +3633,7 @@ DEX_CSS = """
 <style>
 .dx-head { font-family: 'Black Han Sans', sans-serif; font-size: 3rem; color: #1565C0; margin: 0 0 4px; }
 .dx-sub { color: #546E7A; font-weight: 600; margin-bottom: 18px; }
-.dx-sec { font-size: 1.5rem; font-weight: 900; color: #12263F; margin: 26px 0 12px; scroll-margin-top: 4rem; }
+.dx-sec { font-size: 1.5rem; font-weight: 900; color: #29B6F6; margin: 26px 0 12px; scroll-margin-top: 4rem; }
 .dx-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
 .dx-nav a { padding: 6px 14px; border-radius: 999px; background: #E3F2FD; color: #1565C0 !important;
             font-weight: 800; text-decoration: none !important; border: 2px solid #90CAF9; }
@@ -3498,7 +3717,8 @@ def dex_screen():
     st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
     nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
            ("special", "🎲 특별 능력"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
-           ("unique", "🗝️ 고유 유물"), ("collab", "🤝 콜라보 유물"), ("curse", "😈 저주")]
+           ("unique", "🗝️ 고유 유물"), ("collab", "🌈 초월 고유 유물"),
+           ("demon", "👿 악마 고유 유물"), ("curse", "😈 저주")]
     st.markdown('<div class="dx-head">📖 게임 도감</div>'
                 '<div class="dx-nav">' + "".join(f'<a href="#dx-{k}">{t}</a>' for k, t in nav) + '</div>'
                 '<div class="dx-sub">레벨을 클리어하면 능력을 하나 고를 수 있어요</div>',
@@ -3506,7 +3726,8 @@ def dex_screen():
     passive = [k for k in ABILITIES if ABILITIES[k]["kind"] == "passive"]
     use = [k for k in ABILITIES if ABILITIES[k]["kind"] != "passive"]
     rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
-    normal = [k for k in RELICS if relic_kind(k) == "normal"]
+    normal = [k for k in RELICS if relic_kind(k) == "normal"
+              and k not in CONTRACT and RELICS[k]["grade"] != "악마"]
     st.markdown(
         f'<div class="dx-sec" id="dx-passive">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
@@ -3546,14 +3767,27 @@ def dex_unique_relics():
         if ks:
             html += (f'<div class="dx-sub" style="font-weight:800;margin-top:10px;">{a["icon"]} {a["name"]}</div>'
                      f'<div class="dx-grid">{"".join(dex_relic(k) for k in order(ks))}</div>')
-    collab = [k for k in RELIC_AB if relic_kind(k) == "collab"]
-    if collab:
-        html += ('<div class="dx-sec" id="dx-collab">콜라보 유물</div>'
-                 '<div class="dx-sub">[초월] 등급 · 두 개의 사용 능력을 모두 가지고 있어야 발동하고, '
-                 '그 능력들이 없으면 상점에 나오지 않아요</div>')
-        cards = "".join(dex_relic(k, " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}'
-                                                for x in RELIC_AB[k])) for k in order(collab))
-        html += f'<div class="dx-grid">{cards}</div>'
+    def collab_note(k):
+        return " + ".join(f'{ABILITIES[x]["icon"]} {ABILITIES[x]["name"]}' for x in RELIC_AB[k])
+
+    collab = [k for k in RELIC_AB if relic_kind(k) == "collab" and RELICS[k]["grade"] == "초월"]
+    html += ('<div class="dx-sec" id="dx-collab">초월 고유 유물</div>'
+             '<div class="dx-sub">[초월] 등급 · 연결된 두 사용 능력의 고유 유물을 모두 가지고 있어야 상점에 나와요. '
+             '악마 계약 3종은 악마와의 거래 LV 4+부터 나와요</div>')
+    cards = "".join(dex_relic(k, collab_note(k)) for k in order(collab))
+    cards += "".join(dex_relic(k, "악마와의 거래 LV 4+") for k in order(list(CONTRACT)))   # 악마 계약 3종
+    html += f'<div class="dx-grid">{cards}</div>'
+    # 악마 고유 유물
+    demon = [k for k in RELICS if RELICS[k]["grade"] == "악마"]
+    html += ('<div class="dx-sec" id="dx-demon">악마 고유 유물</div>'
+             '<div class="dx-sub">[악마] 등급 · 악마 계약 3종(계약서·볼펜·서명)을 모두 얻고, '
+             '연결된 두 능력의 고유 유물까지 있어야 상점에 나와요</div>')
+    def demon_note(k):
+        if k == "finaldevil":
+            return "악마와의 거래 LV 44+"
+        return collab_note(k) if relic_kind(k) == "collab" else None
+    demon_cards = "".join(dex_relic(k, demon_note(k)) for k in order(demon))
+    html += f'<div class="dx-grid">{demon_cards}</div>'
     return html
 
 
@@ -3892,9 +4126,22 @@ def bless_mult(i=None):
     on = any(s.abilities[j] == "bless" for j in s.active)
     if not on:
         return 1
+    be = eff("bless")
+    if rcount("copybless") and "powercopy" in s.get("ab_used_turn", []):   # 위력 축복 복제: 축복 효과 +200%
+        be *= 3
     if i is not None and i == s.get("bless_dbl"):
-        return 1 + 2 * (eff("bless") // 100)
-    return 1 + eff("bless") // 100
+        return 1 + 2 * (be // 100)
+    return 1 + be // 100
+
+
+def apply_powerstorm():
+    """위력 폭풍: 한 턴에 위력 집중과 위력 복제를 모두 쓰면 모든 눈덩이 +200% (한 번만)"""
+    used = s.get("ab_used_turn", [])
+    if (rcount("powerstorm") and not s.get("powerstorm_done")
+            and "powerfocus" in used and "powercopy" in used):
+        s.balls = [{**x, "v": x["v"] * 3} for x in s.balls]
+        s.powerstorm_done = True
+        s.head_msg = "🌀 위력 폭풍! 모든 눈덩이 피해 +200%"
 
 
 def merge_balls(idxs):
@@ -4430,10 +4677,17 @@ def compute_throw():
         act |= {"padding", "roll"}            # 절대방어자의 옷: 패딩 착용 ↔ 구르기 함께 적용
     c["act"] = act
     pebble = eff("pebble")                                     # 상시
+    devil_on = "devildeal" in s.get("ab_used_turn", [])        # 이번 턴 악마와의 거래를 썼는지
     rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
+    if rock and devil_on and rcount("demonrock"):             # 악마의 짱돌
+        rock = int(rock * DEMON_BIG)
     padding = eff("padding") if "padding" in act else 0
+    if padding and devil_on and rcount("demonarmor"):         # 악마의 갑옷
+        padding = int(padding * DEMON_BIG)
     reflect = "reflect" in act
     swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
+    if swap_bonus and devil_on and rcount("demonswap"):       # 악마의 교체
+        swap_bonus = int(swap_bonus * DEMON_BIG)
     c["padding"], c["reflect"] = padding, reflect
     # 분열 짱돌: 짱돌을 쓰면 그 뒤 눈덩이 2개에 짱돌 20% (이번에 짱돌을 쓰면 새로 2개)
     if rcount("rocksplit") and rock:
@@ -4461,7 +4715,10 @@ def compute_throw():
             plus += split_v
             split_used += 1
         if s.get("sac_lost"):                 # 피의 희생: 잃은 체력 1당 피해 증가
-            plus = int((base + plus) * (100 + eff("sacrifice") * s.sac_lost) / 100 + 0.5) - base
+            sac_e = eff("sacrifice")
+            if rcount("demonheart"):          # 악마의 심장: 악마와의 거래 1회당 피의 희생 증가량 +44%
+                sac_e = int(sac_e * (1 + 0.44 * s.get("devil_uses", 0)))
+            plus = int((base + plus) * (100 + sac_e * s.sac_lost) / 100 + 0.5) - base
         if "roll" in act and rcount("rollatk"):   # 공격 구르기: 구르기 사용시 피해 +20%
             plus = int((base + plus) * (100 + ROLLATK_RATE) / 100 + 0.5) - base
         if s.swap_from is not None:               # 교체된 눈덩이
@@ -4475,6 +4732,10 @@ def compute_throw():
             plus = int((base + plus) * (100 + PIZZA_RATE) / 100 + 0.5) - base
         if b.get("frost") and frozen() and rcount("icetome") and relic_ab_owned("icetome"):
             plus = (base + plus) * ICETOME_MULT - base   # 얼음 마법사의 고서: 빙결 중 동결된 눈덩이 +200%
+        if devil_on and b.get("frost") and rcount("demonfrost"):   # 악마의 동결
+            plus = int((base + plus) * DEMON_44 + 0.5) - base
+        if devil_on and b.get("merged") and rcount("demonmerge"):  # 악마의 결합
+            plus = int((base + plus) * DEMON_44 + 0.5) - base
         first = False
         my_base.append(base)
         my_final.append(base + plus)
@@ -4491,16 +4752,28 @@ def compute_throw():
             bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * ROCKSMASH_RATE)
         if rcount("rockgiant"):
             bonus += int(opp_max_hp(s.level) * ROCKGIANT_RATE)
+    if bonus and devil_on and rcount("demonrock"):            # 악마의 짱돌: 짱돌 추가피해 +44%
+        bonus = int(bonus * DEMON_44 + 0.5)
     c["bonus"] = bonus
     if bonus and s.my_idxs:                   # 화면 표시: 추가피해는 첫 눈덩이에 +로 함께
         i0 = s.my_idxs[0]
         b0, f0 = my_base[0], my_final[0]
         my_text[i0] = f"{b0}+{f0 - b0 + bonus}"
+    final_mult = 1.0
+    if devil_on and "focus" in act and rcount("demonfocus"):   # 악마의 집중: 모든 눈덩이 +444%
+        final_mult *= DEMON_444
+    if rcount("devilpen"):                                      # 악마의 볼펜: 악마 유물 1개당 최종 피해 +4%
+        final_mult *= 1 + DEMON_4 * demon_count()
+    if devil_on and s.get("blessed_turn") and rcount("demonbless"):   # 악마의 축복: 악마거래 1회당 +4%
+        final_mult *= 1 + DEMON_4 * s.get("devil_uses", 0)
+    if final_mult != 1.0:
+        my_final = [int(v * final_mult + 0.5) for v in my_final]
     c["my_text"], c["my_final"], c["my_base"] = my_text, my_final, my_base
     c["total"] = sum(my_final)
     # 치명타 확률: 정밀 훈련(상시) + 집중 사격(이번 눈덩이)
     # 100%를 넘은 확률은 치명타 피해 배율로 전환 (예: 120% → 확률 100% + 피해 2.2배)
-    raw = eff("precision") + (eff("focus") if "focus" in act else 0) + s.get("perm_crit", 0)   # 집중 출혈
+    focus_eff = eff("focus") * (5 if rcount("focuscharge") and "powerfocus" in s.get("ab_used_turn", []) else 1)  # 초집중 사격
+    raw = eff("precision") + (focus_eff if "focus" in act else 0) + s.get("perm_crit", 0)   # 집중 출혈
     raw = max(0, raw - TENSE_P * ccount("tense"))              # 저주 '긴장'
     c["tense"] = ccount("tense") > 0
     c["crit_p"] = min(raw, 100) / 100
@@ -4511,6 +4784,8 @@ def compute_throw():
         c["crit_mult"] += FOCUSAMP_CRIT
     # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
     c["freeze_mult"] = (100 + eff("freeze")) / 100 if frozen() else 1
+    if frozen() and devil_on and rcount("demonfreeze"):        # 악마의 빙결: 적이 받는 피해 +444%
+        c["freeze_mult"] = round(c["freeze_mult"] * DEMON_444, 2)
     if "focus" in act and rcount("focusweak"):    # 약점 분석 사격: 받는 피해 +20%
         c["freeze_mult"] = round(c["freeze_mult"] * FOCUSWEAK_RATE, 2)
 
@@ -4544,6 +4819,8 @@ def compute_throw():
         # 반사 피해: 눈보라 + 반사 강화 + 원한의 거울(내 눈덩이 피해) → 증폭의 거울 +20%
         rn = int(storm_val(av) * (100 + eff("reflect")) / 100 + 0.5)   # 반사 강화: 피해 +10%씩
         rn += c["total"] if rcount("mirrorgrudge") else 0               # 원한의 거울
+        if devil_on and rcount("demonmirror"):                          # 악마의 거울: 반사 피해 +444%
+            rn = int(rn * DEMON_444)
         c["reflect_n"] = rn
         if reflect and rn != ai_b["v"]:           # 반사: 추가 피해를 + 형태로 표시
             ai_text = f"{ai_b['v']}+{rn - ai_b['v']}"
@@ -4558,6 +4835,9 @@ def compute_throw():
     # 저주 '반응속도 저하': 회피 확률 -60%p (민첩 훈련이 100%를 넘은 만큼 메워짐)
     over = max(0, eff("agile") - 100) / 100
     dodge = 1 - (1 - agile_p) * (1 - roll_p) + over - SLOW_P * ccount("slow") / 100
+    if "roll" in act and devil_on and rcount("demoncloak"):    # 악마의 외투: 모든 눈덩이 회피
+        c["ai_giant"] = False
+        dodge = 1
     c["dodge_p"] = 0 if c["ai_giant"] else min(max(dodge, 0), 1)
     return c
 
@@ -4603,7 +4883,8 @@ def resolve_throw(skip_me=False):
         # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
         m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
         if crit and "bloodlust" in c["act"]:                  # 살기의 축복: 치명타면 피해 더 증가
-            m = round(m * (100 + eff("bloodlust")) / 100, 2)
+            bl = int(eff("bloodlust") * DEMON_444) if rcount("demonlust") else eff("bloodlust")   # 악마의 살기
+            m = round(m * (100 + bl) / 100, 2)
         if "bloodlust" in c["act"]:
             if s.get("blessed_turn") and rcount("blessrobe") and relic_ab_owned("blessrobe"):
                 m = round(m * COMBO_MULT, 2)                   # 축복자의 옷: 피해 +200%
@@ -4669,6 +4950,10 @@ def resolve_throw(skip_me=False):
             msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
                    else f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}")
             p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
+            if ("devildeal" in s.get("ab_used_turn", []) and rcount("demonmirror")
+                    and p.hp["my"] < p.my_max):      # 악마의 거울: 반사 피해만큼 회복
+                h, _ = curse_heal(n2, p.hp["my"])
+                p.step(f"🪞 악마의 거울! 체력 {h} 회복", my=h, fx="heal")
             if p.dead("opp"):
                 p.do("clear")
                 return True
@@ -5154,6 +5439,10 @@ if s.phase == "show":
         st.info(f"🔗 합칠 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
     elif s.mode == "frost":
         st.info(f"💠 피해를 {eff('frost')}% 늘릴 눈덩이를 하나 선택하세요.")
+    elif s.mode == "powerfocus":
+        st.info("🔆 위력을 집중할 눈덩이를 하나 선택하세요.")
+    elif s.mode == "powercopy":
+        st.info(f"🧬 위력을 복제할 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
 
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
@@ -5162,12 +5451,10 @@ if s.phase == "show":
             name = ("✨ " if bless_on else "") + ball_name(shown(b), i)
             st.markdown(card_html(i, ball_text(shown(b)), "show", name, cls),
                         unsafe_allow_html=True)
-            if s.mode == "ignite":
+            if s.mode in ("ignite", "frost", "powerfocus"):
                 can = True
-            elif s.mode == "merge":
+            elif s.mode in ("merge", "powercopy"):
                 can = i not in s.sel
-            elif s.mode == "frost":
-                can = True
             else:
                 can = False
             if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
@@ -5186,6 +5473,7 @@ if s.phase == "show":
                         if rcount("ignitesear"):      # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
                             n0 += int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE)
                         n, cm, cursed = curse_hit(n0)
+                        s.ignite_dmg = n              # 악마의 불꽃: 이번 턴 점화 피해 기억
                         p.step("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
                                else f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6, fx="zap")
                         if p.dead("opp"):
@@ -5204,11 +5492,46 @@ if s.phase == "show":
                         s.cd[s.mode_idx] = 0
                         s.head_msg = "🔂 재동결! 동결의 쿨타임이 초기화됐어요"
                     cancel_mode()
+                elif s.mode == "powerfocus":
+                    # 위력 집중: 나머지 눈덩이를 감소시키고, 그 감소량의 x%를 선택한 눈덩이에 더함
+                    rate = 0.9 if rcount("superfocus") else 0.5   # 위력 초 집중: 90% 감소
+                    keep = rcount("powerkeep") > 0                # 위력 유지: 나머지를 줄이지 않음
+                    cut_sum = 0
+                    for j, x in enumerate(s.balls):
+                        if j == i:
+                            continue
+                        cut = int(x["v"] * rate + 0.5)
+                        cut_sum += cut
+                        if not keep:
+                            s.balls[j] = {**x, "v": x["v"] - cut}
+                    gain = int(cut_sum * eff("powerfocus") / 100 + 0.5)
+                    s.balls[i] = {**s.balls[i], "v": s.balls[i]["v"] + gain, "pfocus": True}   # 악마의 위력 집중 표식
+                    if rcount("powerspread"):                     # 위력 확산: 모든 눈덩이 +100%
+                        s.balls = [{**x, "v": x["v"] * 2} for x in s.balls]
+                    use_ability(s.mode_idx)
+                    apply_powerstorm()                            # 위력 폭풍
+                    cancel_mode()
                 else:
                     s.sel.append(i)
                     if len(s.sel) == 2:
-                        merge_balls(s.sel)
+                        if s.mode == "powercopy":
+                            # 위력 복제: 두 눈덩이 중 약한 쪽에 강한 쪽의 x%를 더함
+                            a_, b_ = s.sel
+                            lo, hi = (a_, b_) if s.balls[a_]["v"] <= s.balls[b_]["v"] else (b_, a_)
+                            add = int(s.balls[hi]["v"] * eff("powercopy") / 100 + 0.5)
+                            s.balls[lo] = {**s.balls[lo], "v": s.balls[lo]["v"] + add, "pcopy": True}   # 악마의 위력 복제 표식
+                            if rcount("recopy"):                  # 위력 재복제: 강한 쪽 +100%
+                                s.balls[hi] = {**s.balls[hi], "v": s.balls[hi]["v"] * 2}
+                            if rcount("copyshare"):               # 위력 나눔: 선택 안 한 눈덩이도 증가량의 절반
+                                half = add // 2
+                                for j, x in enumerate(s.balls):
+                                    if j not in s.sel:
+                                        s.balls[j] = {**x, "v": x["v"] + half}
+                        else:
+                            merge_balls(s.sel)
                         use_ability(s.mode_idx)
+                        if s.mode == "powercopy":
+                            apply_powerstorm()                    # 위력 폭풍
                         cancel_mode()
                 st.rerun()
 
@@ -5222,7 +5545,9 @@ if s.phase == "show":
         snow_cnt = len(s.balls)
         blocked = {i for i in shuf
                    if (s.abilities[i] == "ignite" and len(s.balls) < 3)
-                   or (s.abilities[i] == "merge" and snow_cnt < 2)}
+                   or (s.abilities[i] == "merge" and snow_cnt < 2)
+                   or (s.abilities[i] == "powerfocus" and snow_cnt < 2)
+                   or (s.abilities[i] == "powercopy" and snow_cnt < 2)}
         clicked = ability_use_cards(shuf, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
             if s.abilities[clicked] == "bless":
@@ -5284,6 +5609,8 @@ elif s.phase == "pick":
                 return
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n0 = eff("trap")
+            if "devildeal" in s.get("ab_used_turn", []) and rcount("demontrap"):   # 악마의 함정
+                n0 = int(n0 * DEMON_BIG) + int((p.my_max - p.hp["my"]) * 0.44)
             if rcount("trapsmash"):                   # 강타 가시: 최대 체력의 10% 추가피해
                 n0 += int(opp_max_hp(s.level) * SMASH_MAX_RATE)
             n, cm, cursed = curse_hit(n0)
@@ -5376,6 +5703,10 @@ elif s.phase == "pick":
                         frozen_now = frozen()
                         if rcount("gloves") and frozen_now:   # 얼음 여왕의 장갑: 모든 눈덩이를 고름
                             s.sel = list(range(n_balls))
+                        if rcount("demonglove") and "devildeal" in s.get("ab_used_turn", []):   # 악마의 장갑
+                            s.sel = list(range(n_balls))
+                            for b in s.balls:
+                                b["v"] = int(b["v"] * DEMON_44 + 0.5)
                         if len(s.sel) < 2:
                             st.rerun()
                         use_ability(s.mode_idx)
@@ -5408,11 +5739,66 @@ elif s.phase == "pick":
                    if (s.abilities[i] == "radar" and len(s.detected) == n_balls)
                    or (s.abilities[i] == "trap" and s.trap_idx is not None)
                    or (s.abilities[i] == "trap" and frozen())
-                   or (s.abilities[i] == "ambi" and n_balls < 3)}
+                   or (s.abilities[i] == "ambi" and n_balls < 3)
+                   or (s.abilities[i] == "devildeal"
+                       and logical_hp("my") <= devildeal_hp_cost())}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
         if clicked is not None:
             if s.abilities[clicked] == "freeze":
                 toggle_post(clicked)                  # 빙결: 바로 켜기/끄기 (끄면 쿨타임 되돌림)
+            elif s.abilities[clicked] == "devildeal":
+                # 악마와의 거래: 체력을 잃고 모든 눈덩이 피해 증가 (바로 발동)
+                s.devil_turn_n = s.get("devil_turn_n", 0) + 1
+                s.devil_uses = s.get("devil_uses", 0) + 1
+                cost = min(logical_hp("my"), int(s.my_max * devil_cost_rate()))
+                boost = eff("devildeal") * (4 if rcount("devil4") and s.get("turn", 1) == 4 else 1)   # 4의 악마
+                if rcount("demonbless") and s.get("blessed_turn"):   # 악마의 축복: 축복 턴 효과 +44%
+                    boost = int(boost * DEMON_44)
+                for b in s.balls:
+                    b["v"] = int(b["v"] * (100 + boost) / 100 + 0.5)
+                tags = []
+                if rcount("demonpfocus"):             # 악마의 위력 집중: 집중된 눈덩이 +444%
+                    for b in s.balls:
+                        if b.get("pfocus"):
+                            b["v"] = int(b["v"] * DEMON_444 + 0.5)
+                            tags.append("🔆 악마의 위력 집중! 집중 눈덩이 +444%")
+                            break
+                if rcount("demonpcopy"):              # 악마의 위력 복제: 복제된 주된 눈덩이 +444%
+                    for b in s.balls:
+                        if b.get("pcopy"):
+                            b["v"] = int(b["v"] * DEMON_444 + 0.5)
+                            tags.append("🧬 악마의 위력 복제! 복제 눈덩이 +444%")
+                            break
+                if rcount("demonradar"):              # 악마의 레이더: 모든 정보 공개 + 모든 눈덩이 +44%
+                    s.detected = list(range(len(s.balls)))
+                    for b in s.balls:
+                        b.pop("dtrap", None); b.pop("fog", None)
+                        b["v"] = int(b["v"] * DEMON_44 + 0.5)
+                    tags.append("📡 악마의 레이더! 모든 눈덩이 공개 · 피해 +44%")
+                use_ability(clicked)
+                extra, extra_my = "", 0
+                if s.devil_turn_n < devil_max_uses():   # 추가 사용 가능 → 쿨타임 초기화
+                    s.cd[clicked] = 0
+                if s.devil_turn_n >= 2:                 # 두 번째 사용부터 추가 비용
+                    amt = int(ARCHDEVIL_MAX * (0.56 if rcount("finaldevil") else 1))
+                    if rcount("demonheart"):            # 악마의 심장: 추가분은 체력 소모
+                        extra_my = amt
+                        extra = f" · 💔 악마의 심장! 체력 -{amt}"
+                    else:                               # 대악마: 최대 체력 소모
+                        lost = lose_max_hp(amt)
+                        extra = f" · 👹 추가 사용! 최대 체력 -{lost}"
+                p = Plan()
+                p.step(f"👿 악마와의 거래! 체력 {cost + extra_my} 잃음 · 모든 눈덩이 피해 +{boost:,}%"
+                       + "".join(" · " + t for t in tags) + extra,
+                       my=-(cost + extra_my), pause=0.4, fx="hurt")
+                if rcount("demonflame") and s.get("ignite_dmg"):   # 악마의 불꽃: 점화 피해의 44444%
+                    fn = int(s.ignite_dmg * DEMON_BIG)
+                    s.opp_max_down = s.get("opp_max_down", 0) + fn  # 상대 최대 체력 영구 감소
+                    p.step(f"🔥 악마의 불꽃! 상대 피해 {fn:,} · 상대 최대 체력 영구 -{fn:,}",
+                           opp=-fn, pause=0.5, fx="zap")
+                    if p.dead("opp"):
+                        p.do("clear")
+                s.queue += p.steps
             elif clicked == s.mode_idx:               # 취소
                 cancel_mode()
             else:
@@ -5497,6 +5883,11 @@ elif s.phase == "throw":
                 g = farm_gold()
                 use_ability(clicked)
                 s.gold = s.get("gold", 0) + g
+                if rcount("greeddemon"):              # 탐욕의 악마: 체력 44% 소모
+                    dmg = int(logical_hp("my") * 0.44)
+                    if dmg:
+                        s.queue.append({"msg": f"🤑 탐욕의 악마! 체력 {dmg} 잃음", "my": -dmg,
+                                        "opp": 0, "pause": 0.4, "fx": "hurt"})
                 s.throw_pending = True                # 던지기 잠금
                 if rcount("farmrest"):                # 농부의 쉼터: 최대 체력 +1 (회복은 아래에서)
                     s.my_max += FARMREST_MAX * rcount("farmrest")
@@ -5544,7 +5935,11 @@ elif s.phase == "throw":
                     if rcount("custard"):             # 슈크림 첨가: 최대 체력 +2
                         s.my_max += CUSTARD_MAX
                         p.my_max += CUSTARD_MAX
-                    n, cursed = curse_heal(eff("fishbread"), p.hp["my"])   # 저주 '오만'
+                    heal0 = eff("fishbread")
+                    if "devildeal" in s.get("ab_used_turn", []) and rcount("demonsnack"):   # 악마의 간식
+                        heal0 = int(heal0 * DEMON_BIG)
+                        s.my_max += 4; p.my_max += 4
+                    n, cursed = curse_heal(heal0, p.hp["my"])   # 저주 '오만'
                     over = max(0, p.hp["my"] + n - p.my_max)
                     p.step(f"🐟 붕어빵! {'저주! ' if cursed else ''}체력 {n} 회복"
                            + (f" · 🍮 최대 체력 +{CUSTARD_MAX}" if rcount("custard") else ""), my=n, fx="heal")
