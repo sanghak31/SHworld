@@ -2816,7 +2816,7 @@ SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
                     "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
-             "pot", "pot_user", "pot_msg", "coupon_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
+             "pot", "pot_user", "pot_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
              "head_msg", "death", "go_title", "quit", "quit_yes", "quit_no", "rec_cancel"}
 
@@ -3621,46 +3621,6 @@ def settle_snp(cleared):
             del pot["runs"][old]
     pot_save(s.user, pot)
     return gain_, pot["snp"]
-
-
-COUPON_PP = ("givemePP:", "givemeSNP:")   # 쿠폰 "givemePP:n" → PP n (예전 쿠폰 이름도 그대로 사용 가능)
-
-
-def use_coupon(code):
-    """쿠폰 사용 → 안내 문구"""
-    code = (code or "").strip()
-    if not s.get("user"):
-        return "쿠폰은 로그인한 회원만 쓸 수 있어요."
-    if code.startswith(COUPON_PP):
-        try:
-            n = int(code.split(":", 1)[1].strip().replace(",", ""))
-        except ValueError:
-            return "쿠폰 형식이 맞지 않아요."
-        if n <= 0:
-            return "1 이상의 숫자를 입력해 주세요."
-        try:
-            pot = pot_load(s.user)
-            pot["snp"] += n
-            pot["total"] += n
-            pot_save(s.user, pot)
-        except Exception as e:
-            return f"쿠폰을 적용하지 못했어요: {e}"
-        return f"🎁 쿠폰 적용! PP +{n:,} (보유 PP {pot['snp']:,})"
-    return "없는 쿠폰이에요."
-
-
-def coupon_sidebar():
-    """처음 화면 사이드 탭: 쿠폰 입력"""
-    st.divider()
-    st.subheader("🎁 쿠폰")
-    with st.form("sv_coupon_form", clear_on_submit=True):
-        code = st.text_input("쿠폰 코드", placeholder="쿠폰 코드를 입력하세요")
-        ok = st.form_submit_button("쿠폰 사용", use_container_width=True)
-    if ok:
-        s.coupon_msg = use_coupon(code)
-        st.rerun()
-    if s.get("coupon_msg"):
-        st.info(s.coupon_msg)
 
 
 def pot_trees():
@@ -5014,7 +4974,6 @@ if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inqu
                                     disabled=s.screen == "user_admin"):      # 제작자에게만 보임
             s.screen, s.adm_list, s.adm_msg, s.adm_ask = "user_admin", None, None, None
             st.rerun()
-        coupon_sidebar()
     if s.screen == "title":
         title_screen()
     elif s.screen == "dex":
