@@ -3473,6 +3473,7 @@ def snp_of_level(n):
     return n * n + 10 * n + 100
 
 
+PP_MILE = 5                     # 10웨이브 클리어 보상 증폭: 10웨이브마다 5%씩 커짐
 PP_FLAT = (("8-2", 15, 200), ("8-2-1", 30, 500), ("8-2-1-1", 45, 1300), ("8-2-1-1-1", 60, 3000))   # PP 추가 수급: (노드, 시작 라운드, PP)
 
 
@@ -3566,6 +3567,7 @@ def settle_snp(cleared):
     paid = int(pot["runs"].get(rid, 0))
     gain_ = sum(pp_gain(n) for n in range(paid + 1, cleared + 1) if n not in s.get("skipped_lv", []))   # 스킵한 라운드는 제외
     gain_ = gain_ * (100 + 5 * s.level) // 100    # 최종 라운드 1마다 +5% (다른 증가 효과와 곱해짐)
+    gain_ = gain_ * (100 + PP_MILE * (cleared // 10)) // 100   # 10웨이브 클리어 증폭: 10 → +5%, 20 → +10%, 30 → +15% ... (마지막 하나만 적용)
     if gain_ <= 0:
         return 0, pot["snp"]
     pot["snp"] += gain_
@@ -4231,6 +4233,7 @@ def board_screen():
 NOTICES = [
     ("2027-01-01", [
         "💎 최종 라운드 1마다 받는 PP 보너스를 1% → 5%로 상향",
+        "💎 10웨이브를 클리어할 때마다 PP 보상 증폭 (10웨이브 5%, 20웨이브 10%, 30웨이브 15% ...)",
         "🗡️ 스킵 트리 추가: 스킵의 단검으로 낮은 라운드를 즉시 클리어",
     ]),
     ("2026-12-31", [
