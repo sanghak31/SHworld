@@ -579,6 +579,7 @@ def hp_mult(level):
 SHOP_EVERY = 10                 # 첫 상점: 레벨 10 클리어
 SHOP_GAP = 5                    # 그 뒤로는 5레벨마다 (15, 20, 25 ...)
 SHOP_REROLL_BASE, SHOP_REROLL_UP = 500, 1.5   # 상점 리롤: 500골드, 쓸 때마다 50%씩 비싸짐
+GOLDEN_BASE, GOLDEN_UP = 10000, 1.5           # 황금 리롤: 10000골드, 쓸 때마다 50%씩 비싸짐
 RELIC_PRICE_UP = 2              # 같은 유물은 살 때마다 가격 2배 (+100%)
 GRADES = {   # 등급: (중요도, 테두리 색)
     "일반": (32, "#9e9e9e"), "희귀": (16, "#43a047"), "영웅": (8, "#8e24aa"),
@@ -1005,8 +1006,82 @@ def relic_price(k):
     return int(RELICS[k]["price"] * RELIC_PRICE_UP ** rcount(k) * price_mult() + 0.5)
 
 
+def reroll_price(base, up, n, off_nodes, slow_nodes):
+    """리롤 가격. off_nodes: 할인 노드, slow_nodes: 가격 증가폭 감소 노드 (각각 10% + 20% + 20%)"""
+    cut = lambda nodes: sum(r * has_node(k) for r, k in zip((0.1, 0.2, 0.2), nodes))
+    return int(base * (1 + (up - 1) * (1 - cut(slow_nodes))) ** n * price_mult() * (1 - cut(off_nodes)) + 0.5)
+
+
+def shop_reroll_free():
+    """남은 무료 상점 리롤: "visit"(리롤 제공: 상점마다 한 번) / "run"(맛보기: 한 판에 1~2번) / None"""
+    if has_node("5-4-3-2") and not s.get("shop_free_visit"):
+        return "visit"
+    if s.get("shop_free_used", 0) < has_node("5-4-3") + has_node("5-4-3-1"):
+        return "run"
+    return None
+
+
+def golden_free():
+    """남은 무료 황금 리롤 (shop_reroll_free와 같은 방식)"""
+    if has_node("5-5-4-2") and not s.get("golden_free_visit"):
+        return "visit"
+    if s.get("golden_free_used", 0) < has_node("5-5-4") + has_node("5-5-4-1"):
+        return "run"
+    return None
+
+
 def shop_reroll_cost():
-    return int(SHOP_REROLL_BASE * SHOP_REROLL_UP ** s.get("shop_reroll_n", 0) * price_mult() + 0.5)
+    if shop_reroll_free():
+        return 0
+    return reroll_price(SHOP_REROLL_BASE, SHOP_REROLL_UP, s.get("shop_reroll_n", 0),
+                        ("5-4", "5-4-1", "5-4-1-1"), ("5-4-2", "5-4-2-1", "5-4-2-1-1"))
+
+
+def golden_cost():
+    if golden_free():
+        return 0
+    return reroll_price(GOLDEN_BASE, GOLDEN_UP, s.get("golden_n", 0),
+                        ("5-5-3", "5-5-3-1", "5-5-3-1-1"), ("5-5-3-2", "5-5-3-2-1", "5-5-3-2-1-1"))
+
+
+def grade_rank(g):
+    return list(GRADES).index(g)
+
+
+def golden_pool():
+    return [k for k in relic_pool() if grade_rank(RELICS[k]["grade"]) >= grade_rank("영웅")]
+
+
+def golden_guarantee():
+    """이번 황금 리롤에서 최소 1개 보장되는 등급 (보장 황금 리롤: 상점마다 첫·두·세 번째). 없으면 None"""
+    n = s.get("golden_visit_n", 0)
+    plan = (("5-5-2", "전설"), ("5-5-2-1", "신화"), ("5-5-2-1-1", "초월"))
+    if n >= len(plan) or not has_node(plan[n][0]):
+        return None
+    top = max((grade_rank(RELICS[k]["grade"]) for k in golden_pool()), default=0)
+    g = min(top, grade_rank(plan[n][1]))          # 지금 나올 수 있는 유물이 없는 등급이면 낮춰서 보장
+    return list(GRADES)[g] if g > grade_rank("영웅") else None
+
+
+def golden_weight(k):
+    """황금 리롤에서 뽑힐 중요도 (행운 황금 노드로 높은 등급일수록 증가)"""
+    w, g = relic_weight(k), grade_rank(RELICS[k]["grade"])
+    for node, line, mult in (("5-5-1", "전설", 1.5), ("5-5-1-1", "신화", 1.5), ("5-5-1-1-1", "초월", 2)):
+        if has_node(node) and g >= grade_rank(line):
+            w *= mult
+    return w
+
+
+def golden_pick(n):
+    """황금 리롤: 영웅 등급 이상만 n개. 보장 등급이 안 나오면 하나를 그 등급 이상으로 바꿈"""
+    pool = golden_pool()
+    out = weighted_pick(pool, n, golden_weight)
+    need = golden_guarantee()
+    if need and out:
+        good = [k for k in pool if grade_rank(RELICS[k]["grade"]) >= grade_rank(need)]
+        if not any(k in good for k in out):
+            out[random.randrange(len(out))] = weighted_pick(good, 1, golden_weight)[0]
+    return out
 
 
 def relic_offer_n():
@@ -1082,17 +1157,26 @@ def relic_weight(k):
     return w
 
 
-def pick_relics(n):
-    """상점 유물 n개 뽑기 (등장 조건·중요도는 relic_shop_ok / relic_weight 참고)"""
-    pool = [k for k, r in RELICS.items()
+def relic_pool():
+    """지금 상점에 나올 수 있는 유물 (등장 조건은 relic_shop_ok 참고)"""
+    return [k for k, r in RELICS.items()
             if ((r["stack"] and rcount(k) < r.get("max", 10 ** 9)) or not rcount(k))
             and relic_shop_ok(k)]
-    out = []
+
+
+def weighted_pick(pool, n, weight):
+    """pool에서 중요도에 따라 겹치지 않게 n개"""
+    pool, out = list(pool), []
     while pool and len(out) < n:
-        k = random.choices(pool, weights=[relic_weight(x) for x in pool])[0]
+        k = random.choices(pool, weights=[weight(x) for x in pool])[0]
         out.append(k)
         pool.remove(k)
     return out
+
+
+def pick_relics(n):
+    """상점 유물 n개 뽑기"""
+    return weighted_pick(relic_pool(), n, relic_weight)
 
 
 def next_shop_level(level):
@@ -1611,13 +1695,14 @@ def final_dmg(n):
     """잠재력 피해량 트리 (7, 7-1, 7-2): 상대에게 주는 모든 피해에 마지막으로 더해지는 최종 피해 증가율. 서로 합쳐서 적용"""
     pm = 10 * (has_node("7") + 2 * has_node("7-1") + 2 * has_node("7-1-1")      # 천분율 (1% = 10)
                + 5 * has_node("7-1-1-1") + 10 * has_node("7-1-1-1-1"))
-    pm += s.level * (has_node("7-2") + 2 * has_node("7-2-1") + 2 * has_node("7-2-1-1"))   # 폭풍의 결집: 라운드 1당 0.1%
+    pm += s.level * (has_node("7-2") + 2 * has_node("7-2-1")   # 폭풍의 결집: 라운드 1당 0.1%
+                     + 2 * has_node("7-2-1-1") + 5 * has_node("7-2-1-1-1"))
     return (int(n) * (1000 + pm) + 500) // 1000 if pm else n
 
 
 def extra_dmg(n):
     """잠재력 '추가피해 강화' (7-3): '추가 피해'에 붙는 증가율"""
-    pc = 2 * has_node("7-3") + 3 * has_node("7-3-1") + 5 * has_node("7-3-1-1")
+    pc = 2 * has_node("7-3") + 3 * has_node("7-3-1") + 5 * has_node("7-3-1-1") + 10 * has_node("7-3-1-1-1")
     return (int(n) * (100 + pc) + 50) // 100 if pc else n
 
 
@@ -1884,7 +1969,7 @@ def start_level(level):
 
 
 # 잠재력 노드 번호가 바뀔 때마다 판(버전)을 올리고, 예전 기록의 번호를 지금 번호로 옮김
-POT_VERSION = 4                 # 4판: 전략적 훈련(2)·선택(3)을 전략 트리(2-2, 2-3)로 합치고 뒤 트리를 하나씩 당김
+POT_VERSION = 5                 # 5판: 최종 폭풍·최종 추가피해 강화를 한 칸 아래로 / 4판: 전략적 훈련(2)·선택(3)을 전략 트리(2-2, 2-3)로 합치고 뒤 트리를 하나씩 당김
 
 
 def move_node(k, v):
@@ -1895,6 +1980,8 @@ def move_node(k, v):
         top, *rest = k.split("-")
         top = {"2": "2-2", "3": "2-3", "4": "3", "5": "4", "6": "5", "7": "6"}.get(top, top)
         k = "-".join([top, *rest])
+    if v <= 4:
+        k = {"7-2-1-1": "7-2-1-1-1", "7-3-1-1": "7-3-1-1-1"}.get(k, k)
     return k
 
 
@@ -1933,6 +2020,8 @@ def reset_game():
     s.gift_done, s.gift_choose, s.gift_msg = False, None, None   # 잠재력: 상점의 인심
     s.relics = {}                         # 가진 유물 {유물: 개수}
     s.shop_reroll_n = 0                   # 상점 리롤 횟수 (비용이 계속 오름)
+    s.golden_n = 0                        # 황금 리롤 횟수 (비용이 계속 오름)
+    s.shop_free_used, s.golden_free_used = 0, 0   # 잠재력 맛보기: 이번 판에 쓴 무료 상점 리롤·황금 리롤
     s.shop_pending, s.shop_offer, s.shop_bought = False, [], []
     s.next_shop = SHOP_EVERY              # 다음 상점 레벨 (상점 사보타지로 늦어짐)
     s.split_left, s.split_val = 0, 0      # 분열 짱돌: 남은 눈덩이 수 / 추가 피해
@@ -2195,6 +2284,8 @@ def clear_level():
     if s.shop_pending:
         s.next_shop = s.level + SHOP_GAP + WHEEL_DELAY * ccount("wheel")   # 다음 상점 (상점 사보타지면 늦게)
         s.gift_msg = None
+        s.shop_free_visit = s.golden_free_visit = False   # 상점마다 한 번인 무료 리롤을 다시 채움
+        s.golden_visit_n = 0                           # 이번 상점에서 쓴 황금 리롤 수 (보장 황금 리롤용)
         if has_node("5-2") and not s.get("gift_done"):   # 잠재력 '상점의 인심': 첫 상점에서 일반 유물 하나
             s.gift_done = True
             cand = gift_relics()
@@ -3168,6 +3259,31 @@ POT_NODES = {
     "5-3":   ("💸", "페이백", "상점에서 유물을 구매시 유물 가격의 1%를 제공 받습니다", 5000),
     "5-3-1": ("💸", "고강도 페이백", "페이백의 효과가 5배가 됩니다 (5%)", 60000),
     "5-3-1-1": ("💸", "초고강도 페이백", "페이백의 효과가 10배가 됩니다 (10%)", 280000),
+    "5-4":   ("🔄", "리롤 할인", "상점 리롤의 가격이 10% 감소합니다", 23000),
+    "5-4-1": ("🔄", "추가 리롤 할인", "상점 리롤의 가격이 20% 더 감소합니다", 120000),
+    "5-4-1-1": ("🔄", "최종 리롤 할인", "상점 리롤의 가격이 20% 더 감소합니다", 2700000),
+    "5-4-2": ("📉", "리롤 가격 증가 감소", "상점 리롤의 가격 증가폭이 10% 감소합니다", 70000),
+    "5-4-2-1": ("📉", "추가 리롤 가격 증가 감소", "상점 리롤의 가격 증가폭이 20% 더 감소합니다", 560000),
+    "5-4-2-1-1": ("📉", "최종 리롤 가격 증가 감소", "상점 리롤의 가격 증가폭이 20% 더 감소합니다", 7200000),
+    "5-4-3": ("🍬", "리롤 맛보기", "첫 상점 리롤은 무료가 됩니다", 52000),
+    "5-4-3-1": ("🍬", "리롤 추가 맛보기", "두번째 상점 리롤도 무료가 됩니다", 140000),
+    "5-4-3-2": ("🎟️", "리롤 제공", "상점 방문시 첫 상점 리롤이 무료가 됩니다", 350000),
+    "5-5":   ("🌟", "황금 리롤", "황금 리롤을 상점에서 사용할 수 있습니다 (사용시 영웅 등급 이상으로만 리롤됩니다)", 25000),
+    "5-5-1": ("🍀", "행운 황금", "황금 리롤 사용시 전설 등급 이상 유물을 뽑을 확률이 50% 증가합니다", 77000),
+    "5-5-1-1": ("🍀", "추가 행운 황금", "황금 리롤 사용시 신화 등급 이상 유물을 뽑을 확률이 50% 증가합니다", 770000),
+    "5-5-1-1-1": ("🍀", "최종 행운 황금", "황금 리롤 사용시 초월 등급 이상 유물을 뽑을 확률이 100% 증가합니다", 7700000),
+    "5-5-2": ("🏅", "보장 황금 리롤", "매 상점 첫 황금 리롤 사용시 전설 등급 이상 유물이 최소 1개 나옵니다", 180000),
+    "5-5-2-1": ("🏅", "추가 보장 황금 리롤", "매 상점 두번째 황금 리롤 사용시 신화 등급 이상 유물이 최소 1개 나옵니다", 600000),
+    "5-5-2-1-1": ("🏅", "최종 보장 황금 리롤", "매 상점 세번째 황금 리롤 사용시 구매 가능한 초월 등급 이상 유물이 최소 1개 나옵니다", 5600000),
+    "5-5-3": ("💛", "황금 리롤 할인", "황금 리롤의 가격이 10% 감소합니다", 80000),
+    "5-5-3-1": ("💛", "추가 황금 리롤 할인", "황금 리롤의 가격이 20% 더 감소합니다", 260000),
+    "5-5-3-1-1": ("💛", "최종 황금 리롤 할인", "황금 리롤의 가격이 20% 더 감소합니다", 1750000),
+    "5-5-3-2": ("📉", "황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 10% 감소합니다", 450000),
+    "5-5-3-2-1": ("📉", "추가 황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 20% 더 감소합니다", 1600000),
+    "5-5-3-2-1-1": ("📉", "최종 황금 리롤 가격 증가 감소", "황금 리롤의 가격 증가폭이 20% 더 감소합니다", 12600000),
+    "5-5-4": ("🍯", "황금 리롤 맛보기", "첫 황금 리롤은 무료가 됩니다", 50000),
+    "5-5-4-1": ("🍯", "황금 리롤 추가 맛보기", "두번째 황금 리롤까지 무료가 됩니다", 150000),
+    "5-5-4-2": ("🎫", "황금 리롤 제공", "매 상점 방문시 황금 리롤을 1회 무료로 할 수 있습니다", 450000),
     "6":     ("💰", "보상 증가", "라운드 승리시 얻는 골드가 100 증가합니다", 800),
     "6-1":   ("💰", "추가 보상 증가", "라운드 승리시 얻는 골드가 200 더 증가합니다", 4000),
     "6-1-1": ("💰", "최종 보상 증가", "라운드 승리시 얻는 골드가 1000 더 증가합니다", 370000),
@@ -3196,10 +3312,12 @@ POT_NODES = {
     "7-1-1-1-1": ("⚔️", "최종 피해 증폭", "최종 피해가 10% 더 증가합니다", 4760000),
     "7-2":   ("🌪️", "폭풍의 결집", "라운드 1당 최종 피해가 0.1% 증가합니다", 8000),
     "7-2-1": ("🌪️", "추가 폭풍", "라운드 1당 최종 피해가 0.2% 더 증가합니다", 60000),
-    "7-2-1-1": ("🌪️", "최종 폭풍", "라운드 1당 최종 피해가 0.2% 더 증가합니다", 2980000),
+    "7-2-1-1": ("🌪️", "상급 폭풍", "라운드 1당 최종 피해가 0.2% 더 증가합니다", 340000),
+    "7-2-1-1-1": ("🌪️", "최종 폭풍", "라운드 1당 최종 피해가 0.5% 더 증가합니다", 2980000),
     "7-3":   ("💢", "추가피해 강화", "모든 추가 피해량이 2% 증가합니다", 7000),
     "7-3-1": ("💢", "더 추가피해 강화", "모든 추가 피해량이 3% 더 증가합니다", 50000),
-    "7-3-1-1": ("💢", "최종 추가피해 강화", "모든 추가 피해량이 5% 더 증가합니다", 1560000),
+    "7-3-1-1": ("💢", "상급 추가피해 강화", "모든 추가 피해량이 5% 더 증가합니다", 230000),
+    "7-3-1-1-1": ("💢", "최종 추가피해 강화", "모든 추가 피해량이 10% 더 증가합니다", 1560000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
                   "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
@@ -3942,6 +4060,7 @@ NOTICES = [
         "🌱 잠재력 강화 화면을 세로 트리로 개편하고, 트리마다 탭 추가 (검은 화면 지원)",
         "💎 잠재력 포인트의 이름을 SNP에서 PP로 변경 (모은 포인트는 그대로)",
         "🎓 전략적 훈련 트리와 전략적 선택 트리를 전략 트리로 합치고, 새 노드 책략가의 자질 추가",
+        "🌟 상점 트리에 리롤 할인·무료 리롤 노드와 황금 리롤(영웅 등급 이상만 등장) 추가",
         "⚔️ 잠재력에 피해량 트리 추가: 최종 피해와 추가 피해 증가",
         "💰 잠재력에 골드 트리와 쿨타임 강화 노드 추가",
         "🧭 잠재력 노드로 능력을 고를 때는 리롤·강화·강화 취소 불가",
@@ -5889,13 +6008,42 @@ if s.phase == "shop":
     st.write("")
     st.markdown(f"**💰 보유 골드: {s.gold:,}골드**")
     rc = shop_reroll_cost()
-    if st.button(f"🔄 상점 리롤 ({rc:,}골드)", key="bigbtn_shop_reroll", use_container_width=True,
-                 disabled=s.gold < rc):
-        spend_gold(rc)
-        s.shop_reroll_n = s.get("shop_reroll_n", 0) + 1   # 다음 상점 리롤은 50% 더 비쌈 (초기화 안 됨)
+    if st.button(f"🔄 상점 리롤 ({rc:,}골드)" if rc else "🔄 상점 리롤 (무료)", key="bigbtn_shop_reroll",
+                 use_container_width=True, disabled=s.gold < rc):
+        free = shop_reroll_free()
+        if free == "visit":                       # 무료 리롤은 가격을 올리지 않음
+            s.shop_free_visit = True
+        elif free:
+            s.shop_free_used = s.get("shop_free_used", 0) + 1
+        else:
+            spend_gold(rc)
+            s.shop_reroll_n = s.get("shop_reroll_n", 0) + 1   # 다음 상점 리롤은 더 비쌈 (초기화 안 됨)
         s.shop_offer = pick_relics(relic_offer_n())
         s.shop_bought = []
         st.rerun()
+    if has_node("5-5"):                           # 잠재력 '황금 리롤': 영웅 등급 이상만
+        gc_, need = golden_cost(), golden_guarantee()
+        st.markdown("""<style>.st-key-bigbtn_golden button { background: linear-gradient(90deg, #FFE082, #FFC107);
+            border: 2px solid #FF8F00; color: #3E2723; }
+            .st-key-bigbtn_golden button:hover { color: #3E2723; border-color: #E65100; }</style>""",
+                    unsafe_allow_html=True)
+        if st.button(f"🌟 황금 리롤 ({f'{gc_:,}골드' if gc_ else '무료'}" + (f" · {need} 이상 1개 보장)" if need else ")"),
+                     key="bigbtn_golden", use_container_width=True, disabled=s.gold < gc_):
+            offer = golden_pick(relic_offer_n())
+            if not offer:                         # 영웅 이상 유물을 모두 가졌으면 골드를 쓰지 않음
+                s.shop_msg = "🌟 지금 나올 수 있는 영웅 등급 이상 유물이 없어요"
+                st.rerun()
+            free = golden_free()
+            if free == "visit":
+                s.golden_free_visit = True
+            elif free:
+                s.golden_free_used = s.get("golden_free_used", 0) + 1
+            else:
+                spend_gold(gc_)
+                s.golden_n = s.get("golden_n", 0) + 1     # 다음 황금 리롤은 더 비쌈 (초기화 안 됨)
+            s.golden_visit_n = s.get("golden_visit_n", 0) + 1
+            s.shop_offer, s.shop_bought = offer, []
+            st.rerun()
     if st.button("🚪 떠나기", key="bigbtn_shop_leave", use_container_width=True):
         s.shop_pending = False
         s.shop_msg = None
