@@ -1607,11 +1607,26 @@ def pick_curses(n, exclude_instant=False):
     return out
 
 
+def final_dmg(n):
+    """잠재력 피해량 트리 (7, 7-1, 7-2): 상대에게 주는 모든 피해에 마지막으로 더해지는 최종 피해 증가율. 서로 합쳐서 적용"""
+    pm = 10 * (has_node("7") + 2 * has_node("7-1") + 2 * has_node("7-1-1")      # 천분율 (1% = 10)
+               + 5 * has_node("7-1-1-1") + 10 * has_node("7-1-1-1-1"))
+    pm += s.level * (has_node("7-2") + 2 * has_node("7-2-1") + 2 * has_node("7-2-1-1"))   # 폭풍의 결집: 라운드 1당 0.1%
+    return (int(n) * (1000 + pm) + 500) // 1000 if pm else n
+
+
+def extra_dmg(n):
+    """잠재력 '추가피해 강화' (7-3): '추가 피해'에 붙는 증가율"""
+    pc = 2 * has_node("7-3") + 3 * has_node("7-3-1") + 5 * has_node("7-3-1-1")
+    return (int(n) * (100 + pc) + 50) // 100 if pc else n
+
+
 def curse_hit(n):
-    """상대에게 주는 피해에 저주 적용 → (최종 피해, 저주 배율, 저주가 적용됐는지)
+    """상대에게 주는 피해에 최종 피해 증가(잠재력)와 저주를 적용 → (최종 피해, 저주 배율, 저주가 적용됐는지)
     저체온증(눈보라 중 x0.4) → 눈더미(이번 레벨 첫 피해 x0.2) → 생체보호막(최대체력 60%까지)"""
     if n <= 0:
         return n, 1, False
+    n = final_dmg(n)
     m = 1.0
     if ccount("cold") and storm_stage():
         m *= COLD_MULT
@@ -3174,9 +3189,20 @@ POT_NODES = {
     "3-2-1": ("🕊️", "마녀의 자비", "첫 저주 스킵은 무료가 됩니다", 80000),
     "3-2-1-1": ("🕊️", "추가 마녀의 자비", "두번째 저주 스킵도 무료가 됩니다", 250000),
     "3-2-2": ("⏭️", "저주 스킵 파격 할인", "저주 스킵의 가격이 30% 더 감소합니다", 150000),
+    "7":     ("⚔️", "피해 증폭", "최종 피해가 1% 증가합니다", 200),
+    "7-1":   ("⚔️", "추가 피해 증폭", "최종 피해가 2% 더 증가합니다", 5000),
+    "7-1-1": ("⚔️", "상급 피해 증폭", "최종 피해가 2% 더 증가합니다", 76000),
+    "7-1-1-1": ("⚔️", "최상급 피해 증폭", "최종 피해가 5% 더 증가합니다", 860000),
+    "7-1-1-1-1": ("⚔️", "최종 피해 증폭", "최종 피해가 10% 더 증가합니다", 4760000),
+    "7-2":   ("🌪️", "폭풍의 결집", "라운드 1당 최종 피해가 0.1% 증가합니다", 8000),
+    "7-2-1": ("🌪️", "추가 폭풍", "라운드 1당 최종 피해가 0.2% 더 증가합니다", 60000),
+    "7-2-1-1": ("🌪️", "최종 폭풍", "라운드 1당 최종 피해가 0.2% 더 증가합니다", 2980000),
+    "7-3":   ("💢", "추가피해 강화", "모든 추가 피해량이 2% 증가합니다", 7000),
+    "7-3-1": ("💢", "더 추가피해 강화", "모든 추가 피해량이 3% 더 증가합니다", 50000),
+    "7-3-1-1": ("💢", "최종 추가피해 강화", "모든 추가 피해량이 5% 더 증가합니다", 1560000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
-                  "5": "상점 트리", "6": "골드 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
+                  "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리"}   # 트리 이름 (새 트리를 만들면 여기에 추가)
 POT_RUNS_KEEP = 30              # 정산한 판 기록은 최근 30판만 보관 (같은 판을 두 번 정산하지 않게)
 
 
@@ -3916,6 +3942,7 @@ NOTICES = [
         "🌱 잠재력 강화 화면을 세로 트리로 개편하고, 트리마다 탭 추가 (검은 화면 지원)",
         "💎 잠재력 포인트의 이름을 SNP에서 PP로 변경 (모은 포인트는 그대로)",
         "🎓 전략적 훈련 트리와 전략적 선택 트리를 전략 트리로 합치고, 새 노드 책략가의 자질 추가",
+        "⚔️ 잠재력에 피해량 트리 추가: 최종 피해와 추가 피해 증가",
         "💰 잠재력에 골드 트리와 쿨타임 강화 노드 추가",
         "🧭 잠재력 노드로 능력을 고를 때는 리롤·강화·강화 취소 불가",
         "📱 모바일 버전과 자동 로그인(30일) 추가",
@@ -5384,6 +5411,7 @@ def compute_throw():
     swap_bonus = eff("swap") if s.swap_from is not None else 0   # 교체된 눈덩이 추가 피해
     if swap_bonus and devil_on and rcount("demonswap"):       # 악마의 교체
         swap_bonus = int(swap_bonus * DEMON_BIG)
+    swap_bonus = extra_dmg(swap_bonus)                         # 잠재력 '추가피해 강화'
     c["padding"], c["reflect"] = padding, reflect
     # 분열 짱돌: 짱돌을 쓰면 그 뒤 눈덩이 2개에 짱돌 20% (이번에 짱돌을 쓰면 새로 2개)
     if rcount("rocksplit") and rock:
@@ -5450,6 +5478,7 @@ def compute_throw():
             bonus += int(opp_max_hp(s.level) * ROCKGIANT_RATE)
     if bonus and devil_on and rcount("demonrock"):            # 악마의 짱돌: 짱돌 추가피해 +44%
         bonus = int(bonus * DEMON_44 + 0.5)
+    bonus = extra_dmg(bonus)                                   # 잠재력 '추가피해 강화'
     c["bonus"] = bonus
     if bonus and s.my_idxs:                   # 화면 표시: 추가피해는 첫 눈덩이에 +로 함께
         i0 = s.my_idxs[0]
@@ -5644,7 +5673,7 @@ def resolve_throw(skip_me=False):
             n = c["reflect_n"]
             n2, cm, cursed = curse_hit(n)
             msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
-                   else f"🪞 반사! 상대 {'총 피해' if n != ai_b['v'] else '피해'} {n}")
+                   else f"🪞 반사! 상대 {'총 피해' if n2 != ai_b['v'] else '피해'} {n2}")
             p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
             if ("devildeal" in s.get("ab_used_turn", []) and rcount("demonmirror")
                     and p.hp["my"] < p.my_max):      # 악마의 거울: 반사 피해만큼 회복
@@ -6167,7 +6196,7 @@ if s.phase == "show":
                     if not p.dead("my"):              # 스킬의 무게로 쓰러졌으면 생략
                         n0 = eff("ignite")
                         if rcount("ignitesear"):      # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
-                            n0 += int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE)
+                            n0 += extra_dmg(int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE))
                         n, cm, cursed = curse_hit(n0)
                         s.ignite_dmg = n              # 악마의 불꽃: 이번 턴 점화 피해 기억
                         p.step("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
@@ -6306,9 +6335,9 @@ elif s.phase == "pick":
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
             n0 = eff("trap")
             if "devildeal" in s.get("ab_used_turn", []) and rcount("demontrap"):   # 악마의 함정
-                n0 = int(n0 * DEMON_BIG) + int((p.my_max - p.hp["my"]) * 0.44)
+                n0 = int(n0 * DEMON_BIG) + extra_dmg(int((p.my_max - p.hp["my"]) * 0.44))
             if rcount("trapsmash"):                   # 강타 가시: 최대 체력의 10% 추가피해
-                n0 += int(opp_max_hp(s.level) * SMASH_MAX_RATE)
+                n0 += extra_dmg(int(opp_max_hp(s.level) * SMASH_MAX_RATE))
             n, cm, cursed = curse_hit(n0)
             p.step("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
                    else f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5, fx="zap")
