@@ -3565,7 +3565,7 @@ def settle_snp(cleared):
     rid = s.get("run_id") or "none"
     paid = int(pot["runs"].get(rid, 0))
     gain_ = sum(pp_gain(n) for n in range(paid + 1, cleared + 1) if n not in s.get("skipped_lv", []))   # 스킵한 라운드는 제외
-    gain_ = gain_ * (100 + s.level) // 100    # 최종 라운드 1마다 +1% (다른 증가 효과와 곱해짐)
+    gain_ = gain_ * (100 + 5 * s.level) // 100    # 최종 라운드 1마다 +5% (다른 증가 효과와 곱해짐)
     if gain_ <= 0:
         return 0, pot["snp"]
     pot["snp"] += gain_
@@ -4230,6 +4230,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "💎 최종 라운드 1마다 받는 PP 보너스를 1% → 5%로 상향",
         "🗡️ 스킵 트리 추가: 스킵의 단검으로 낮은 라운드를 즉시 클리어",
     ]),
     ("2026-12-31", [
