@@ -5110,6 +5110,7 @@ def adm_load():
         if r["계정"] and row_mode(r) == DUAL:
             best[r["계정"]] = max(best.get(r["계정"], 0), r["클리어 레벨"])
     wait = dict(_store().get("play_wait", {}))   # 아직 시트에 더하지 않은 플레이 시간
+    att = day_rows(conf)                      # 출석체크 기록
     now_seen = dict(_store().get("play_seen", {}))
     now_clear = dict(_store().get("play_clear", {}))
     out = []
@@ -5121,11 +5122,17 @@ def adm_load():
         except Exception:                     # 기록이 깨진 회원이 있어도 나머지는 보여줌
             pot = pot_parse(None)
         runs = [int(x) for x in pot["runs"].values()]
+        try:
+            d = day_parse(att.get(uid, (0, ""))[1])
+        except Exception:
+            d = day_parse("")
+        streak = d["streak"] if d["last"] in (day_str(), day_str(1)) else 0   # 어제도 오늘도 안 했으면 끊김
         recent = now_clear.get(uid) or play_num(clear) or (runs[-1] if runs else 0)   # 기록 전이면 마지막으로 끝낸 판
         out.append({"아이디": uid, "가입 날짜": joined or "-", "마지막 로그인": last or "-",
                     "마지막 플레이": now_seen.get(uid) or seen or "-",
                     "플레이 시간(분)": (play_num(play) + int(wait.get(uid, 0))) // 60,
                     "최고 라운드": max([best.get(uid, 0), recent] + runs), "가장 최근 클리어": recent,
+                    "출석 일수": d["n"], "연속 출석": streak, "오늘 출석": "✅" if d["last"] == d["day"] else "-",
                     "총 PP 획득량": pot["total"], "보유 PP": pot["snp"]})
     return out
 
@@ -5337,7 +5344,7 @@ QUESTS = (   # (세는 값, 아이콘, 이름, 목표, MP)
     ("dead", "💀", "사망하기", 1, 10),
     ("r50", "🏔️", "듀얼 모드에서 50라운드 이상 클리어하기", 1, 20),
 )
-MP_REWARDS = ((20, 1000), (40, 3000), (60, 5000), (80, 1000), (100, 15000))   # (MP, 받는 PP)
+MP_REWARDS = ((20, 1000), (40, 3000), (60, 5000), (80, 10000), (100, 15000))   # (MP, 받는 PP)
 
 
 def day_str(ago=0):
@@ -5753,7 +5760,8 @@ def quest_screen():
                 f'<div class="dq-l">{rows}</div></div>', unsafe_allow_html=True)
 
 
-ADM_STATS = ("플레이 시간(분)", "최고 라운드", "가장 최근 클리어", "총 PP 획득량", "보유 PP")
+ADM_STATS = ("플레이 시간(분)", "최고 라운드", "가장 최근 클리어", "출석 일수", "연속 출석",
+             "총 PP 획득량", "보유 PP")
 
 
 def adm_stats(rows):
@@ -5808,6 +5816,8 @@ def user_admin_screen():
                         f"- ⏱️ 플레이 시간: **{u['플레이 시간(분)']:,}분**\n"
                         f"- 🌊 최고 라운드: **{u['최고 라운드']:,}**\n"
                         f"- 🏁 가장 최근 클리어: **{u['가장 최근 클리어']:,}라운드**\n"
+                        f"- 📅 출석체크: **{u['출석 일수']:,}일차** ({'오늘 출석함' if u['오늘 출석'] == '✅' else '오늘은 아직'})\n"
+                        f"- 🔥 연속 출석: **{u['연속 출석']:,}일**\n"
                         f"- 💎 총 PP 획득량: **{u['총 PP 획득량']:,}** (지금 보유: {u['보유 PP']:,})"
                         + (f"\n- 📮 아직 안 받은 PP: **{left:,}**" if left else ""))
         if s.get("adm_clear"):                # 보낸 메시지는 지움 (다음 회원에게 실수로 보내지 않게)
