@@ -3249,6 +3249,8 @@ def _sheet(conf):
         import gspread                    # 구글 시트를 쓸 때만 필요
         gc = gspread.service_account_from_dict(
             conf[0], scopes=["https://www.googleapis.com/auth/spreadsheets"])
+        if hasattr(gc, "set_timeout"):
+            gc.set_timeout(30)            # 구글 시트가 응답하지 않아도 저장이 영영 멈추지 않게
         book = gc.open_by_key(conf[1])
         box["book"] = book                # 저장 기록 워크시트(saves)도 같은 파일에 만듦
         ws = book.sheet1
@@ -3628,6 +3630,7 @@ def log_in(uid, pw):
 # ---- 플레이 시간 (로그인한 회원이 처음 화면·메뉴·게임 등 어느 화면이든 있던 시간)
 # 서버에 모아 뒀다가 PLAY_FLUSH초마다 모든 회원의 몫을 한 번에 시트에 더함 (시트를 자주 쓰지 않게, 게임이 느려지지 않게 뒤에서)
 PLAY_GAP = 120                  # 아무것도 안 누른 시간은 한 번에 최대 2분까지만 플레이로 셈 (자리를 비운 시간 제외)
+PLAY_STUCK = 180                # 저장이 이만큼(초) 끝나지 않으면 멈춘 것으로 보고 다시 시작
 PLAY_FLUSH = 60                 # 플레이 시간과 마지막 플레이를 저장하는 간격(초): 모든 회원 몫을 1분에 한 번만
 
 
@@ -3653,11 +3656,38 @@ def play_tick():
                 box.setdefault("play_new", set()).add(s.user)   # 잠깐 들어왔다 나가도 시각은 저장
         if last and s.get("user"):
             wait[s.user] = wait.get(s.user, 0) + min(max(now - last, 0), PLAY_GAP)
-        go = (any(v >= 1 for v in wait.values()) or box.get("play_new")) and not box.get("play_busy") and now - box.get("play_t", 0) >= PLAY_FLUSH
+        # 저장 담당이 없거나, 시트 응답을 기다리다 멈춰 버렸으면 새로 시작
+        go = play_pending(box) and (not box.get("play_busy") or now - box.get("play_beat", now) > PLAY_STUCK)
         if go:
-            box["play_busy"] = True
+            box["play_busy"], box["play_beat"] = True, now
+            box["play_id"] = me = box.get("play_id", 0) + 1
     if go:
-        threading.Thread(target=play_flush, args=(_sheet_conf(),), daemon=True).start()
+        threading.Thread(target=play_worker, args=(_sheet_conf(), me), daemon=True).start()
+
+
+def play_pending(box):
+    """아직 시트에 저장하지 않은 플레이 시간이나 퀘스트 진행도가 있는지 (box["lock"] 안에서 부름)"""
+    return bool(any(v >= 1 for v in box.get("play_wait", {}).values()) or box.get("play_new") or box.get("day_wait"))
+
+
+def play_worker(conf, me):
+    """저장 담당: 1분마다 저장하고, 남은 것이 없으면 끝. 모두 게임을 나간 뒤에도 마지막 몫까지 저장함. st 함수를 쓰지 않음"""
+    box = _store()
+    while True:
+        time.sleep(max(0, min(PLAY_FLUSH, box.get("play_t", 0) + PLAY_FLUSH - time.time())))
+        with box["lock"]:
+            if box.get("play_id") != me:      # 멈춰 있는 동안 새 담당이 생김
+                return
+            if not play_pending(box):
+                box["play_busy"] = False
+                return
+            box["play_beat"] = time.time()
+            day = bool(box.get("day_wait")) and not box.get("day_busy")
+            if day:
+                box["day_busy"] = True
+        play_flush(conf)
+        if day:                               # 일일퀘스트 진행도도 나간 뒤에 남지 않게
+            day_flush(conf)
 
 
 def play_clear(level):
@@ -3672,7 +3702,7 @@ def play_flush(conf):
     """모아 둔 플레이 시간을 시트(또는 파일)에 더함. st 함수를 쓰지 않음. 실패하면 다음에 다시"""
     box = _store()
     with box["lock"]:
-        take = {u: int(v) for u, v in box["play_wait"].items() if v >= 1}
+        take = {u: int(v) for u, v in box.setdefault("play_wait", {}).items() if v >= 1}
         for u, v in take.items():             # 1초 미만은 남겨 둠
             box["play_wait"][u] -= v
         for u in box.get("play_new", ()):
@@ -3702,13 +3732,15 @@ def play_flush(conf):
                     data[u]["clear"] = clear.get(u, data[u].get("clear", ""))
             with open(USER_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
-    except Exception:
+        box["play_err"] = None
+    except Exception as e:
+        box["play_err"] = f"{type(e).__name__}: {e}"[:300]   # 유저 관리 화면에 보여줌
         with box["lock"]:
             for u, v in take.items():
                 box["play_wait"][u] = box["play_wait"].get(u, 0) + v
             box.setdefault("play_new", set()).update(take)
     finally:
-        box["play_t"], box["play_busy"] = time.time(), False
+        box["play_t"] = time.time()
 
 
 # ---- 자동 로그인 (쿠키)
@@ -3976,13 +4008,13 @@ POT_NODES = {
     "2-4-1":   ("🤑", "욕심 전략적 선택", "두번째 라운드 승리시 2개의 능력을 선택합니다", 25000),
     "2-4-1-1": ("⬆️", "탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력 중 하나를 선택하여 한번 강화합니다", 70000),
     "2-4-1-1-1": ("⏫", "추가 탐욕 강화의 전략적 선택", "두번째 라운드 승리시 고른 2개의 능력을 모두 한번 강화합니다", 180000),
-    "4":     ("⏱️", "쿨타임 제어", "쿨타임이 5 이상인 능력의 쿨타임을 1 감소시킵니다", 12000),
-    "4-1":   ("⏱️", "상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 4 이상인 능력에도 적용이 됩니다", 80000),
-    "4-1-1": ("⏱️", "최상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 3 이상인 능력에도 적용이 됩니다", 320000),
-    "4-2":   ("🔁", "쿨타임 추가 감소", "턴 종료시 무작위 사용 능력의 쿨타임이 1 더 감소합니다", 40000),
-    "4-2-1": ("🔁", "쿨타임 최종 감소", "턴 종료시 무작위 사용 능력 하나의 쿨타임이 1 더 감소합니다 (총 2개)", 800000),
-    "4-3":   ("💥", "강력 능력 쿨타임 제어", "쿨타임이 4 이상인 능력이 레벨 10 이상이면 쿨타임이 1 감소합니다", 160000),
-    "4-3-1": ("💥", "효율 강력 능력 쿨타임 제어", "강력 능력 쿨타임 제어의 레벨 기준이 5로 낮아집니다", 180000),
+    "4":     ("⏱️", "쿨타임 제어", "쿨타임이 5 이상인 능력의 쿨타임을 1 감소시킵니다", 120000),
+    "4-1":   ("⏱️", "상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 4 이상인 능력에도 적용이 됩니다", 800000),
+    "4-1-1": ("⏱️", "최상급 쿨타임 제어", "쿨타임 제어의 능력이 쿨타임이 3 이상인 능력에도 적용이 됩니다", 3200000),
+    "4-2":   ("🔁", "쿨타임 추가 감소", "턴 종료시 무작위 사용 능력의 쿨타임이 1 더 감소합니다", 400000),
+    "4-2-1": ("🔁", "쿨타임 최종 감소", "턴 종료시 무작위 사용 능력 하나의 쿨타임이 1 더 감소합니다 (총 2개)", 8000000),
+    "4-3":   ("💥", "강력 능력 쿨타임 제어", "쿨타임이 4 이상인 능력이 레벨 10 이상이면 쿨타임이 1 감소합니다", 1600000),
+    "4-3-1": ("💥", "효율 강력 능력 쿨타임 제어", "강력 능력 쿨타임 제어의 레벨 기준이 5로 낮아집니다", 1800000),
     "5":     ("🛒", "상점의 환영", "상점 입장시 500골드를 제공받습니다", 2000),
     "5-1":   ("🛒", "상점의 격한 환영", "상점 입장시 3000골드를 더 제공받습니다", 50000),
     "5-1-1": ("🛒", "상급 상점의 격한 환영", "상점 입장시 5000골드를 더 제공받습니다", 420000),
@@ -4190,7 +4222,8 @@ def pot_parse(raw):
     back = sum(POT_REFUND.get(k, 0) for k in nodes)   # 없어진 노드는 빼고 PP를 돌려줌
     nodes = [k for k in nodes if k not in POT_REFUND]
     snp = int(data.get("snp", 0)) + back
-    total = int(data.get("total", snp + sum(POT_NODES[k][3] for k in nodes if k in POT_NODES)))
+    total = int(data.get("total", snp + sum(POT_NODES[k][3] // (10 if k.split("-")[0] == "4" else 1)   # 쿨타임 트리는 10배로 오르기 전 가격으로
+                                           for k in nodes if k in POT_NODES)))
     return {"snp": snp, "nodes": nodes, "runs": dict(data.get("runs", {})), "v": POT_VERSION, "total": total}
 
 
@@ -5957,6 +5990,8 @@ def user_admin_screen():
         except Exception as e:
             st.error(f"회원 정보를 읽지 못했어요: {e}")
             return
+    if _store().get("play_err"):
+        st.warning("플레이 시간을 시트에 저장하지 못하고 있어요. 1분마다 다시 시도하는 중이에요.  \n오류 내용: " + _store()["play_err"])
     rows = {u["아이디"]: u for u in s.adm_list}
     if not rows:
         st.caption("가입한 회원이 없어요.")
