@@ -748,7 +748,7 @@ RELICS = {
     "yeti": {"name": "설인의 형상", "icon": "🦍", "grade": "영웅", "price": 20000, "stack": True,
                  "desc": "눈보라가 찾아올시\n나의 첫번째 눈덩이의\n피해량이 1000 증가합니다"},
     "roguedagger": {"name": "도적의 단검", "icon": "🔪", "grade": "영웅", "price": 18000, "stack": False,
-                 "desc": "회피시 적에게\n최대체력의 4%만큼의\n추가피해를 입힙니다"},
+                 "desc": "회피시 적에게\n현재 체력의 4%만큼의\n추가피해를 입힙니다"},
     "phantomsword": {"name": "환영의 검", "icon": "⚔️", "grade": "영웅", "price": 16000, "stack": False,
                  "desc": "라운드 시작시 적에게\n최대체력의 5%만큼의\n피해를 입힙니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
@@ -1158,7 +1158,7 @@ EXECSWORD_LINE = 0.04           # 처형의 검: 눈덩이 적중 후 적 체력
 LOTTO_RATE = 1.0                # 로또: 벼락부자 골드 +100% (1개마다)
 GOLDWALLET_RATE = 0.5           # 황금 지갑: 처치 골드 +50% (1개마다)
 YETI_PLUS = 1000                # 설인의 형상: 눈보라 중 첫 눈덩이 +1000 (1개마다)
-ROGUE_RATE = 0.04               # 도적의 단검: 회피시 적 최대체력의 4%
+ROGUE_RATE = 0.04               # 도적의 단검: 회피시 적 현재 체력의 4%
 PHANTOM_RATE = 0.05             # 환영의 검: 라운드 시작시 적 최대체력의 5%
 
 
@@ -7676,8 +7676,8 @@ def resolve_throw(skip_me=False):
                     if p.dead("opp"):
                         p.do("clear")
                         return True
-                if rcount("roguedagger"):             # 도적의 단검: 회피하면 적 최대체력의 4%
-                    ex_ = extra_dmg(int(opp_max_hp(s.level) * ROGUE_RATE))   # 추가피해
+                if rcount("roguedagger"):             # 도적의 단검: 회피하면 적 현재 체력의 4% (최소 1)
+                    ex_ = extra_dmg(max(1, int(p.hp["opp"] * ROGUE_RATE)))   # 추가피해
                     n2, cm, cursed = curse_hit(ex_, bonus=ex_)
                     p.step(f"🔪 도적의 단검! 상대 추가피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
                     if p.dead("opp"):
