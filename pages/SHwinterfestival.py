@@ -2747,6 +2747,9 @@ CLASSIC_EXCLUDE = {"greed", "farming"}            # 클래식 모드에는 나�
 
 
 def clear_level():
+    if not is_classic() and s.level not in s.get("skipped_lv", []):   # 일일퀘스트
+        day_played()
+        day_add(clear=1, **({"r50": 1} if s.level >= 50 else {}))
     s.status = {"my": {}, "opp": {}}                   # 상태이상은 라운드 종료까지
     s.lv_down = {}                                     # 브레인 스모그는 이번 레벨까지만
     msgs = []
@@ -3280,7 +3283,8 @@ SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
-                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "ench_", "$$")
+                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "ench_",
+                    "mail_", "play_", "day_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
@@ -3467,7 +3471,7 @@ def save_peek(code):
 # 계정은 구글 시트의 'users' 탭(없으면 users.json)에: 아이디, 소금값, 비밀번호 해시(PBKDF2), 가입일
 # 비밀번호 자체는 어디에도 저장하지 않음. 계정 저장 기록은 saves 탭에 '@아이디' 코드로 보관
 USER_SHEET = "users"
-USER_HEADER = ["아이디", "salt", "hash", "가입일", "마지막 로그인"]
+USER_HEADER = ["아이디", "salt", "hash", "가입일", "마지막 로그인", "플레이 시간(초)", "마지막 플레이"]
 USER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
 ID_MIN, ID_MAX, PW_MIN = 2, 12, 4
 PW_ROUNDS = 120_000
@@ -3560,6 +3564,76 @@ def log_in(uid, pw):
     s.user = uid
     touch_login(uid)
     return True, f"👋 {uid}님, 어서 오세요!"
+
+
+# ---- 플레이 시간 (로그인한 회원이 게임 화면에 있던 시간)
+# 서버에 모아 뒀다가 PLAY_FLUSH초마다 모든 회원의 몫을 한 번에 시트에 더함 (시트를 자주 쓰지 않게, 게임이 느려지지 않게 뒤에서)
+PLAY_GAP = 120                  # 아무것도 안 누른 시간은 한 번에 최대 2분까지만 플레이로 셈 (자리를 비운 시간 제외)
+PLAY_FLUSH = 60                 # 플레이 시간과 마지막 플레이를 저장하는 간격(초): 모든 회원 몫을 1분에 한 번만
+
+
+def play_num(v):
+    try:
+        return int(float(str(v).replace(",", "")))
+    except ValueError:
+        return 0
+
+
+def play_tick():
+    """화면이 바뀔 때마다 불러서, 지난번부터 흐른 시간을 플레이 시간에 더함"""
+    now, last = time.time(), s.get("play_last")
+    on = bool(s.get("user")) and s.screen == "game" and s.get("phase") not in (None, "lose")
+    s.play_last = now if on else None
+    box = _store()
+    with box["lock"]:
+        wait = box.setdefault("play_wait", {})
+        if on:                                # 마지막 플레이: 서버에만 적어 두고 1분마다 함께 저장
+            box.setdefault("play_seen", {})[s.user] = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+        if last and s.get("user"):
+            wait[s.user] = wait.get(s.user, 0) + min(max(now - last, 0), PLAY_GAP)
+        gap = PLAY_FLUSH if on else 10        # 게임 화면을 떠나면 바로 저장
+        go = any(v >= 1 for v in wait.values()) and not box.get("play_busy") and now - box.get("play_t", 0) >= gap
+        if go:
+            box["play_busy"] = True
+    if go:
+        threading.Thread(target=play_flush, args=(_sheet_conf(),), daemon=True).start()
+
+
+def play_flush(conf):
+    """모아 둔 플레이 시간을 시트(또는 파일)에 더함. st 함수를 쓰지 않음. 실패하면 다음에 다시"""
+    box = _store()
+    with box["lock"]:
+        take = {u: int(v) for u, v in box["play_wait"].items() if v >= 1}
+        for u, v in take.items():             # 1초 미만은 남겨 둠
+            box["play_wait"][u] -= v
+        seen = dict(box.get("play_seen", {}))
+    try:
+        if conf is not None:
+            ws = _tab_wide(conf, USER_SHEET, USER_HEADER)
+            ids, old = ws.col_values(1), ws.col_values(6)
+            cells = []
+            for u, v in take.items():
+                if u in ids[1:]:
+                    i = ids.index(u)
+                    cells.append({"range": f"F{i + 1}:G{i + 1}",
+                                  "values": [[play_num(old[i] if i < len(old) else 0) + v, seen.get(u, "")]]})
+            if cells:
+                ws.batch_update(cells, value_input_option="RAW")
+        else:
+            with open(USER_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+            for u, v in take.items():
+                if u in data:
+                    data[u]["play"] = data[u].get("play", 0) + v
+                    data[u]["seen"] = seen.get(u, "")
+            with open(USER_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+    except Exception:
+        with box["lock"]:
+            for u, v in take.items():
+                box["play_wait"][u] = box["play_wait"].get(u, 0) + v
+    finally:
+        box["play_t"], box["play_busy"] = time.time(), False
 
 
 # ---- 자동 로그인 (쿠키)
@@ -4207,6 +4281,7 @@ def pot_detail(pot, k):
                     cur["snp"] += back - cost
                     cur["nodes"].append(k)
                     pot_save(s.user, cur)
+                    day_add(node=1)           # 일일퀘스트 '잠재력 강화하기'
                     s.pot = cur
                     s.pot_msg = (f"🌱 {name} 해금! " + ("바로 적용돼요." if k.startswith(("8-3", "8-4")) else "다음 게임부터 적용돼요.")
                                  + (f" · 💸 페이백 +{back:,} PP" if back else ""))
@@ -4718,6 +4793,10 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
+        "📜 일일퀘스트 추가: 퀘스트로 MP를 모아 PP 상자를 열 수 있음 (로그인 필요)",
+        "🔴 출석체크, 일일퀘스트, 우편함에 받을 것이 있으면 빨간 점으로 표시",
+        "📮 우편함 추가: 제작자가 보낸 PP와 메시지를 받을 수 있음 (로그인 필요)",
         "👿 악마 유물 수정: 악마의 갑옷과 외투의 반사, 악마의 살기의 체력 소모, 악마의 레이더의 증폭 효과가 작동하지 않던 문제 수정",
         "🕸️ 악마의 함정 수정: 추가피해를 상대가 잃은 체력으로 계산",
         "📝 설명의 용어 통일: 라운드, 능력, 최대체력, 추가피해 (능력의 쿨타임은 턴으로 표시)",
@@ -5001,7 +5080,7 @@ def adm_load():
     """모든 회원의 정보 (비밀번호 관련 값은 꺼내지 않음)"""
     conf = _sheet_conf()
     if conf is not None:
-        users = [((list(r) + [""] * 5)[0], (list(r) + [""] * 5)[3], (list(r) + [""] * 5)[4])
+        users = [((list(r) + [""] * 7)[0], *(list(r) + [""] * 7)[3:7])
                  for r in _tab_wide(conf, USER_SHEET, USER_HEADER).get_all_values()[1:]]
         pots = {r[0]: r[1] for r in _tab(conf, POT_SHEET, POT_HEADER).get_all_values()[1:] if len(r) > 1}
     else:
@@ -5011,14 +5090,16 @@ def adm_load():
                     return json.load(f)
             except FileNotFoundError:
                 return {}
-        users = [(k, u.get("date", ""), u.get("last", "")) for k, u in read(USER_FILE).items()]
+        users = [(k, u.get("date", ""), u.get("last", ""), u.get("play", 0), u.get("seen", "")) for k, u in read(USER_FILE).items()]
         pots = read(POT_FILE)
     best = {}                                 # 리더보드의 듀얼 최고기록
     for r in _fetch_rows(conf):
         if r["계정"] and row_mode(r) == DUAL:
             best[r["계정"]] = max(best.get(r["계정"], 0), r["클리어 레벨"])
+    wait = dict(_store().get("play_wait", {}))   # 아직 시트에 더하지 않은 플레이 시간
+    now_seen = dict(_store().get("play_seen", {}))
     out = []
-    for uid, joined, last in users:
+    for uid, joined, last, play, seen in users:
         if not uid:
             continue
         try:
@@ -5027,22 +5108,648 @@ def adm_load():
             pot = pot_parse(None)
         runs = [int(x) for x in pot["runs"].values()]
         out.append({"아이디": uid, "가입 날짜": joined or "-", "마지막 로그인": last or "-",
+                    "마지막 플레이": now_seen.get(uid) or seen or "-",
+                    "플레이 시간(분)": (play_num(play) + int(wait.get(uid, 0))) // 60,
                     "최고 라운드": max([best.get(uid, 0)] + runs), "최근 판 라운드": runs[-1] if runs else 0,
                     "총 PP 획득량": pot["total"], "보유 PP": pot["snp"]})
     return out
 
 
-def adm_grant(uid, n):
-    """회원에게 PP 지급 (제작자만) → 지급한 뒤의 보유 PP"""
+ADM_ALL = "@all"                # 유저 관리: '모든 유저' (아이디는 @로 시작할 수 없어서 겹치지 않음)
+
+
+def adm_grant(uid, n, text=""):
+    """회원(또는 모든 회원)의 우편함으로 PP 보내기 (제작자만) → 보낸 사람 수"""
     if not is_admin():
         raise PermissionError("제작자만 할 수 있어요")
-    if n <= 0 or _user_row(uid) is None:
-        raise ValueError("회원이나 PP 값이 올바르지 않아요")
-    pot = pot_load(uid)                       # 그 회원이 방금 쓴 PP까지 반영되게 바로 읽음
-    pot["snp"] += n
-    pot["total"] += n
-    pot_save(uid, pot)
-    return pot["snp"]
+    if n <= 0:
+        raise ValueError("PP 값이 올바르지 않아요")
+    if uid == ADM_ALL:
+        to = [u["아이디"] for u in adm_load()]   # 방금 가입한 회원까지 바로 읽음
+    else:
+        to = [uid] if _user_row(uid) is not None else []
+    if not to:
+        raise ValueError("받을 회원이 없어요")
+    mail_send(to, n, text)
+    return len(to)
+
+
+# ---------------------------------------------------------------- 우편함 (로그인한 회원 전용)
+MAIL_SHEET = "mails"
+MAIL_HEADER = ["번호", "아이디", "PP", "메시지", "날짜", "상태"]
+MAIL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mails.json")
+MAIL_MAX_LEN = 300              # 메시지의 최대 글자 수
+MAIL_TTL = 60                   # 우편 목록을 다시 읽는 간격(초). 서버 전체가 함께 씀
+MAIL_KEEP = 20                  # 받은 우편은 최근 20개까지 보여줌
+MAIL_NEW, MAIL_DONE = "받기 전", "받음"
+
+
+def mail_lock():
+    return _store().setdefault("mail_lock", threading.Lock())
+
+
+def mail_rows():
+    """모든 우편 [번호, 아이디, PP, 메시지, 날짜, 상태] (오래된 순)"""
+    conf = _sheet_conf()
+    if conf is not None:
+        rows = _tab_wide(conf, MAIL_SHEET, MAIL_HEADER).get_all_values()[1:]
+    else:
+        try:
+            with open(MAIL_FILE, encoding="utf-8") as f:
+                rows = json.load(f)
+        except FileNotFoundError:
+            rows = []
+    return [(list(r) + [""] * 6)[:6] for r in rows]
+
+
+def mail_write(rows):
+    """파일에 저장 (시트를 쓰지 않을 때)"""
+    with open(MAIL_FILE, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+
+
+def mail_cached():
+    """우편 목록 (MAIL_TTL초 동안은 다시 읽지 않음)"""
+    box = _store()
+    if time.time() - box.get("mail_t", 0) >= MAIL_TTL:
+        box["mail_t"] = time.time()
+        try:
+            box["mail_rows"], box["mail_err"] = mail_rows(), None
+        except Exception as e:
+            box["mail_err"] = e               # 잠시 뒤(MAIL_TTL)에 다시 읽음
+    if box.get("mail_err"):
+        raise box["mail_err"]
+    return box["mail_rows"]
+
+
+def mail_mine():
+    """(받기 전 우편, 받은 우편) 최근 것부터"""
+    mine = [r for r in reversed(mail_cached()) if r[1] == s.get("user")]
+    return [r for r in mine if r[5] == MAIL_NEW], [r for r in mine if r[5] == MAIL_DONE]
+
+
+def mail_count():
+    """사이드바에 보여줄 받기 전 우편 수 (못 읽으면 0)"""
+    if not s.get("user"):
+        return 0
+    try:
+        return len(mail_mine()[0])
+    except Exception:
+        return 0
+
+
+def mail_send(to, n, text):
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    rows = [["m" + os.urandom(6).hex(), u, str(n), text, now, MAIL_NEW] for u in to]
+    conf = _sheet_conf()
+    with mail_lock():
+        if conf is not None:
+            _tab_wide(conf, MAIL_SHEET, MAIL_HEADER).append_rows(rows, value_input_option="RAW")
+        else:
+            mail_write(mail_rows() + rows)
+    _store()["mail_t"] = 0
+
+
+def mail_mark(idx, state):
+    """우편 목록의 idx번째 줄들의 상태 바꾸기"""
+    conf = _sheet_conf()
+    if conf is not None:
+        _tab_wide(conf, MAIL_SHEET, MAIL_HEADER).batch_update(
+            [{"range": f"F{i + 2}", "values": [[state]]} for i in idx], value_input_option="RAW")
+    else:
+        rows = mail_rows()
+        for i in idx:
+            rows[i][5] = state
+        mail_write(rows)
+
+
+def mail_claim(ids):
+    """내 우편 받기 → 받은 PP. 먼저 '받음'으로 바꾼 다음 PP를 더해서 두 번 받을 수 없게 함"""
+    with mail_lock():                         # 창을 두 개 열고 동시에 눌러도 한 번만
+        rows = mail_rows()
+        idx = [i for i, r in enumerate(rows) if r[0] in ids and r[1] == s.user and r[5] == MAIL_NEW]
+        total = sum(play_num(rows[i][2]) for i in idx)
+        if not idx:
+            _store()["mail_t"] = 0
+            return 0
+        mail_mark(idx, MAIL_DONE)
+        try:
+            pot = pot_load(s.user)            # 다른 창에서 바뀌었을 수 있어 바로 읽음
+            pot["snp"] += total
+            pot["total"] += total
+            pot_save(s.user, pot)
+        except Exception:
+            mail_mark(idx, MAIL_NEW)          # PP를 더하지 못했으면 되돌림
+            raise
+        finally:
+            _store()["mail_t"] = 0
+    return total
+
+
+def mail_get(ids):
+    """받기 버튼: 우편을 받고 안내를 남김"""
+    try:
+        n = mail_claim(ids)
+        s.mail_msg = f"💎 {n:,} PP를 받았어요! (보유 PP {s.pot['snp']:,})" if n else "이미 받은 우편이에요."
+    except Exception as e:
+        s.mail_msg = f"받지 못했어요. 잠시 뒤에 다시 눌러 주세요: {e}"
+    st.rerun()
+
+
+def mail_card(r):
+    """우편 하나의 내용 (메시지는 꾸밈 없이 글자 그대로 보여줌)"""
+    text = "<br>".join(html_escape(x) for x in r[3].splitlines()) or "제작자가 PP를 보냈어요."
+    st.markdown(f'<div style="font-size:14px;opacity:.75">{html_escape(r[4])} · {"✅ 받음" if r[5] == MAIL_DONE else "🎁 받기 전"}</div>'
+                f'<div style="margin:4px 0 6px;overflow-wrap:anywhere">{text}</div>'
+                f'<div style="margin-bottom:10px"><b>💎 {play_num(r[2]):,} PP</b></div>', unsafe_allow_html=True)
+
+
+def mail_screen():
+    menu_title("📮 우편함")
+    if not s.get("user"):
+        st.warning("로그인한 회원만 우편을 받을 수 있어요.")
+        if st.button("👤 로그인 / 회원가입", key="mail_login", type="primary", use_container_width=True):
+            s.screen, s.acct_msg = "account", None
+            st.rerun()
+        return
+    st.caption("제작자가 보낸 우편이에요. 받기를 누르면 PP가 들어와요.")
+    if s.get("mail_msg"):
+        st.info(s.mail_msg)
+    if st.button("🔄 새로고침", key="mail_reload", use_container_width=True):
+        s.mail_msg = None
+        _store()["mail_t"] = 0
+        st.rerun()
+    try:
+        new, done = mail_mine()
+    except Exception as e:
+        st.error(f"우편을 읽지 못했어요: {e}")
+        return
+    st.subheader(f"🎁 받기 전 ({len(new)})")
+    if not new:
+        st.caption("새 우편이 없어요.")
+    if len(new) > 1 and st.button(f"💎 모두 받기 ({sum(play_num(r[2]) for r in new):,} PP)", key="mail_all",
+                                  type="primary", use_container_width=True):
+        mail_get([r[0] for r in new])
+    for r in new:
+        with st.container(border=True):
+            mail_card(r)
+            if st.button("받기", key=f"mail_get_{r[0]}", type="primary", use_container_width=True):
+                mail_get([r[0]])
+    if done:
+        st.subheader("✅ 받은 우편" + (f" (최근 {MAIL_KEEP}개)" if len(done) > MAIL_KEEP else f" ({len(done)})"))
+        for r in done[:MAIL_KEEP]:
+            with st.container(border=True):
+                mail_card(r)
+
+
+# ---------------------------------------------------------------- 출석체크 · 일일퀘스트 (로그인한 회원 전용, 한국 시간 0시 초기화)
+# 진행도는 서버에 모아 뒀다가 1분마다 모든 회원 몫을 한 번에 저장. 보상을 받을 때만 바로 저장
+DAY_SHEET = "daily"
+DAY_HEADER = ["아이디", "데이터", "날짜"]
+DAY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daily.json")
+DAY_TTL = 60                    # 다시 읽는 간격(초). 서버 전체가 함께 씀
+DAY_FLUSH = 60                  # 퀘스트 진행도를 저장하는 간격(초)
+ATT_BASE = (1000, 2000, 3000, 4000, 5000, 6000, 10000)   # 1~7일차 보상. 8~14일차 x2, 15~21일차 x3, 22~28일차 x4
+ATT_DAYS = 28                   # 출석판 한 장의 칸 수 (다 채우면 다음 출석부터 새 출석판)
+ATT_ICONS = ("❄️", "☃️", "🧊", "🧤", "🛷", "💎", "🎁")
+QUESTS = (   # (세는 값, 아이콘, 이름, 목표, MP)
+    ("att", "📅", "출석하기", 1, 10),
+    ("play", "❄️", "듀얼 모드 플레이하기", 1, 10),
+    ("clear", "🏁", "듀얼 모드 누적 10라운드 클리어하기", 10, 20),
+    ("clear", "🏁", "듀얼 모드 누적 20라운드 클리어하기", 20, 30),
+    ("clear", "🏁", "듀얼 모드 누적 30라운드 클리어하기", 30, 30),
+    ("node", "🌱", "잠재력 강화하기", 1, 20),
+    ("dead", "💀", "사망하기", 1, 10),
+    ("r50", "🏔️", "듀얼 모드에서 50라운드 이상 클리어하기", 1, 20),
+)
+MP_REWARDS = ((20, 1000), (40, 3000), (60, 5000), (80, 1000), (100, 15000))   # (MP, 받는 PP)
+
+
+def day_str(ago=0):
+    return (datetime.now(KST) - timedelta(days=ago)).strftime("%Y-%m-%d")
+
+
+def day_left():
+    """초기화(한국 시간 0시)까지 남은 시간"""
+    now = datetime.now(KST)
+    m = 24 * 60 - now.hour * 60 - now.minute
+    return f"{m // 60}시간 {m % 60}분" if m >= 60 else f"{m}분"
+
+
+def day_lock():
+    return _store().setdefault("day_lock", threading.Lock())
+
+
+def day_parse(raw):
+    """n: 지금까지 출석한 날 수, last: 마지막 출석 날짜, streak: 연속 출석 일수,
+    day: 아래 기록의 날짜, cnt: 그날의 퀘스트 진행도, got: 그날 받은 MP 보상 (날짜가 바뀌면 비움)"""
+    d = json.loads(raw) if raw else {}
+    d = {"n": int(d.get("n", 0)), "last": d.get("last", ""), "streak": int(d.get("streak", 0)),
+         "day": d.get("day", ""), "cnt": dict(d.get("cnt", {})), "got": list(d.get("got", []))}
+    if d["day"] != day_str():
+        d.update(day=day_str(), cnt={}, got=[])
+    return d
+
+
+def day_merge(d, add):
+    if add and add["day"] == d["day"]:
+        for k, v in add["cnt"].items():
+            d["cnt"][k] = d["cnt"].get(k, 0) + v
+    return d
+
+
+def day_rows(conf):
+    """모든 회원의 기록 {아이디: (줄 번호, 글자)}"""
+    if conf is not None:
+        rows = _tab_wide(conf, DAY_SHEET, DAY_HEADER).get_all_values()
+        return {r[0]: (i, r[1]) for i, r in enumerate(rows, 1) if i > 1 and len(r) > 1 and r[0]}
+    try:
+        with open(DAY_FILE, encoding="utf-8") as f:
+            return {k: (0, v) for k, v in json.load(f).items()}
+    except FileNotFoundError:
+        return {}
+
+
+def day_write(conf, rows, new):
+    """바뀐 회원들만 저장. rows: 방금 읽은 day_rows, new: {아이디: 기록}. 화면용 보관함도 고침"""
+    raws = {u: json.dumps(d, ensure_ascii=False, separators=(",", ":")) for u, d in new.items()}
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    if conf is not None:
+        ws = _tab_wide(conf, DAY_SHEET, DAY_HEADER)
+        old = [{"range": f"B{rows[u][0]}:C{rows[u][0]}", "values": [[raw, now]]} for u, raw in raws.items() if u in rows]
+        add = [[u, raw, now] for u, raw in raws.items() if u not in rows]
+        if old:
+            ws.batch_update(old, value_input_option="RAW")
+        if add:
+            ws.append_rows(add, value_input_option="RAW")
+    else:
+        with open(DAY_FILE, "w", encoding="utf-8") as f:
+            json.dump({**{u: v[1] for u, v in rows.items()}, **raws}, f, ensure_ascii=False)
+    _store()["day_raw"] = {**{u: v[1] for u, v in rows.items()}, **raws}
+    _store()["day_err"] = None
+
+
+def day_add(**cnt):
+    """퀘스트 진행: day_add(clear=1). 서버에만 적어 두고 저장은 day_tick이 함"""
+    if not s.get("user"):
+        return
+    box, today = _store(), day_str()
+    with box["lock"]:
+        wait = box.setdefault("day_wait", {})
+        if wait.get(s.user, {}).get("day") != today:
+            wait[s.user] = {"day": today, "cnt": {}}
+        c = wait[s.user]["cnt"]
+        for k, v in cnt.items():
+            c[k] = c.get(k, 0) + v
+
+
+def day_played():
+    """듀얼 모드에서 눈덩이를 던짐 (하루에 한 번만 셈)"""
+    if s.get("user") and not is_classic() and s.get("day_played_on") != (s.user, day_str()):
+        s.day_played_on = (s.user, day_str())
+        day_add(play=1)
+
+
+def day_taken(take):
+    """저장이 끝난 진행도를 대기 목록에서 뺌"""
+    box = _store()
+    with box["lock"]:
+        wait = box.setdefault("day_wait", {})
+        for u, add in take.items():
+            cur = wait.get(u)
+            if not cur or cur["day"] != add["day"]:
+                continue
+            for k, v in add["cnt"].items():
+                cur["cnt"][k] = cur["cnt"].get(k, 0) - v
+            if not any(cur["cnt"].values()):
+                del wait[u]
+
+
+def day_waiting(uid=None):
+    """대기 중인 진행도의 복사본"""
+    box = _store()
+    with box["lock"]:
+        return {u: {"day": a["day"], "cnt": dict(a["cnt"])} for u, a in box.get("day_wait", {}).items() if uid in (None, u)}
+
+
+def day_tick():
+    """대기 중인 진행도가 있으면 1분에 한 번만 뒤에서 저장 (게임 화면을 떠나면 조금 일찍)"""
+    box, now = _store(), time.time()
+    with box["lock"]:
+        go = bool(box.get("day_wait")) and not box.get("day_busy") \
+            and now - box.get("day_t", 0) >= (DAY_FLUSH if s.screen == "game" else 5)
+        if go:
+            box["day_busy"] = True
+    if go:
+        threading.Thread(target=day_flush, args=(_sheet_conf(),), daemon=True).start()
+
+
+def day_flush(conf):
+    """대기 중인 진행도를 저장. st 함수를 쓰지 않음. 실패하면 그대로 남아서 다음에 다시"""
+    box = _store()
+    try:
+        with day_lock():
+            take, rows = day_waiting(), day_rows(conf)
+            new = {u: day_merge(day_parse(rows.get(u, (0, ""))[1]), a) for u, a in take.items()}
+            if new:
+                day_write(conf, rows, new)
+            day_taken(take)
+    except Exception:
+        pass
+    finally:
+        box["day_t"], box["day_busy"] = time.time(), False
+
+
+def day_my(read=True):
+    """지금 회원의 기록 (대기 중인 진행도까지 더함). read=False: 시트를 읽지 않고 보관된 것만 (없으면 None)"""
+    box = _store()
+    if read and time.time() - box.get("day_read", 0) >= DAY_TTL:
+        box["day_read"] = time.time()
+        try:
+            with day_lock():
+                box["day_raw"], box["day_err"] = {u: v[1] for u, v in day_rows(_sheet_conf()).items()}, None
+        except Exception as e:
+            box["day_err"] = e
+    if read and box.get("day_err"):
+        raise box["day_err"]
+    if box.get("day_raw") is None or not s.get("user"):
+        return None
+    return day_merge(day_parse(box["day_raw"].get(s.user)), day_waiting(s.user).get(s.user))
+
+
+def quest_n(d, k):
+    """퀘스트의 지금 진행도"""
+    return int(d["last"] == d["day"]) if k == "att" else d["cnt"].get(k, 0)
+
+
+def quest_mp(d):
+    return sum(mp for k, _, _, goal, mp in QUESTS if quest_n(d, k) >= goal)
+
+
+def quest_ready(d):
+    """받을 수 있는 MP 보상 [(MP, PP)]"""
+    return [(m, pp) for m, pp in MP_REWARDS if quest_mp(d) >= m and m not in d["got"]]
+
+
+def att_reward(pos):
+    """출석판 pos번째 칸(1~28)의 보상"""
+    return ATT_BASE[(pos - 1) % 7] * ((pos - 1) // 7 + 1)
+
+
+def att_next(d):
+    """오늘 출석하면: (칸 번호, 연속 일수, 기본 보상, 연속 보너스). 2일 연속부터 연속 일수만큼 %"""
+    pos = d["n"] % ATT_DAYS + 1
+    streak = d["streak"] + 1 if d["last"] == day_str(1) else 1
+    base = att_reward(pos)
+    return pos, streak, base, base * streak // 100 if streak >= 2 else 0
+
+
+def pp_add(n):
+    """내 PP 더하기 (바로 저장)"""
+    with mail_lock():
+        pot = pot_load(s.user)                # 다른 창에서 바뀌었을 수 있어 바로 읽음
+        pot["snp"] += n
+        pot["total"] += n
+        pot_save(s.user, pot)
+
+
+def day_claim(kind):
+    """출석체크(att) 또는 MP 보상(quest) 받기 → 안내 글. 먼저 '받음'으로 저장한 다음 PP를 더함"""
+    conf = _sheet_conf()
+    with day_lock():
+        take, rows = day_waiting(s.user), day_rows(conf)
+        d = day_merge(day_parse(rows.get(s.user, (0, ""))[1]), take.get(s.user))
+        before = json.loads(json.dumps(d))
+        if kind == "att":
+            if d["last"] == d["day"]:
+                msg, total = "오늘은 이미 출석했어요. 내일 또 만나요!", 0
+            else:
+                pos, streak, base, bonus = att_next(d)
+                d.update(n=d["n"] + 1, last=d["day"], streak=streak)
+                total = base + bonus
+                msg = (f"🎉 {pos}일차 출석 완료! 💎 {total:,} PP를 받았어요!"
+                       + (f"  \n🔥 {streak}일 연속! {streak}% 보너스! (+{bonus:,} PP)" if bonus else ""))
+        else:
+            got = quest_ready(d)
+            total = sum(pp for _, pp in got)
+            d["got"] += [m for m, _ in got]
+            msg = f"🎁 💎 {total:,} PP를 받았어요!" if got else "받을 수 있는 보상이 없어요."
+        if total:
+            day_write(conf, rows, {s.user: d})
+            try:
+                pp_add(total)
+            except Exception:                 # PP를 더하지 못했으면 되돌림
+                day_write(conf, day_rows(conf), {s.user: before})
+                day_taken(take)
+                raise
+            day_taken(take)
+    return msg
+
+
+def day_get(kind):
+    """받기 버튼"""
+    try:
+        s.day_msg = day_claim(kind)
+    except Exception as e:
+        s.day_msg = f"받지 못했어요. 잠시 뒤에 다시 눌러 주세요: {e}"
+    st.rerun()
+
+
+def red_dots(read=True):
+    """받을 것이 있는 버튼들 {버튼 key}. read=False: 게임 중에는 시트를 읽지 않음"""
+    out = set()
+    if not s.get("user"):
+        return out
+    try:
+        d = day_my(read)
+        if d and d["last"] != d["day"]:
+            out.add("side_att")
+        if d and quest_ready(d):
+            out.add("side_quest")
+    except Exception:
+        pass
+    rows = _store().get("mail_rows") or []
+    if mail_count() if read else any(r[1] == s.user and r[5] == MAIL_NEW for r in rows):
+        out.add("side_mail")
+    return out
+
+
+def red_dot_css(keys):
+    """버튼 오른쪽 위의 빨간 점. 하나라도 있으면 접힌 사이드바를 여는 버튼과 게임 중의 '처음 화면' 버튼에도"""
+    if not keys:
+        return
+    spots = [f".st-key-{k} button" for k in sorted(keys)]
+    spots += [".st-key-go_title button", '[data-testid="stExpandSidebarButton"]']
+    st.html("<style>" + ", ".join(spots) + " { position: relative; overflow: visible; }\n"
+            + ", ".join(x + "::after" for x in spots)
+            + ' { content: ""; position: absolute; top: -5px; right: -5px; width: 13px; height: 13px; box-sizing: border-box;'
+              ' border-radius: 50%; background: #F44336; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35);'
+              ' z-index: 5; }</style>')
+
+
+def need_login(key, text):
+    """로그인 안내. 로그인했으면 False"""
+    if s.get("user"):
+        return False
+    st.warning(text)
+    if st.button("👤 로그인 / 회원가입", key=key, type="primary", use_container_width=True):
+        s.screen, s.acct_msg = "account", None
+        st.rerun()
+    return True
+
+
+def day_open():
+    """화면에 들어온 회원의 기록 (못 읽으면 None)"""
+    if s.get("day_msg"):
+        st.success(s.day_msg)
+    try:
+        return day_my()
+    except Exception as e:
+        st.error(f"기록을 읽지 못했어요: {e}")
+        return None
+
+
+ATT_CSS = """<style>
+.at { margin: 8px 0 10px; border-radius: 18px; overflow: hidden; border: 4px solid #1E88E5; background: linear-gradient(#CFE9FF, #EAF6FF); color: #12263F;
+      box-shadow: 0 6px 18px rgba(18,38,63,.18); word-break: keep-all; }
+.at-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 14px; padding: 12px 18px;
+        background: linear-gradient(90deg, #1565C0, #42A5F5); color: #fff; }
+.at-h b { font-family: 'Black Han Sans', sans-serif; font-weight: 400; font-size: 1.9rem; line-height: 1.2; }
+.at-h span { font-size: .9rem; font-weight: 700; }
+.at-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; padding: 12px; }
+.at-c { position: relative; aspect-ratio: 1 / 1.08; border-radius: 10px; border: 3px solid #90CAF9; background: #fff; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.at-c .n { position: absolute; left: 6px; top: 2px; font-weight: 900; font-size: .95rem; color: #1565C0; }
+.at-c .x { position: absolute; right: 0; top: 0; padding: 0 6px 1px; border-bottom-left-radius: 9px; font-weight: 800; font-size: .74rem;
+           background: #BBDEFB; color: #0D47A1; }
+.at-c .i { font-size: 1.9rem; line-height: 1; margin-top: 14px; }
+.at-c .p { margin-top: 6px; font-weight: 900; font-size: .88rem; line-height: 1.1; white-space: nowrap; }
+.at-c.w { border-color: #FFB74D; background: #FFF8E1; } .at-c.w .x { background: #FFE0B2; color: #BF360C; }
+.at-c.z { border-color: #BA68C8; background: linear-gradient(135deg, #F3E5F5, #FFF8E1); } .at-c.z .x { background: #E1BEE7; color: #4A148C; }
+.at-c.t { border-color: #F44336; box-shadow: 0 0 0 3px rgba(244,67,54,.30); }
+.at-c.d { background: #E3EAF0; border-color: #B0BEC5; } .at-c.d .i, .at-c.d .p, .at-c.d .x { opacity: .5; }
+.at-c svg { position: absolute; inset: 14% 10% 10%; width: 80%; height: 76%; filter: drop-shadow(0 2px 2px rgba(0,0,0,.25)); }
+@media (max-width: 640px) { .at-g { gap: 4px; padding: 7px; } .at-c { border-width: 2px; border-radius: 8px; }
+  .at-h b { font-size: 1.4rem; } .at-c .n { font-size: .7rem; left: 3px; top: 0; } .at-c .x { font-size: .56rem; padding: 0 3px; }
+  .at-c .i { font-size: 1.1rem; margin-top: 9px; } .at-c .p { font-size: .58rem; margin-top: 3px; } .at-c .p i { display: none; } }
+.at-c .p i { font-style: normal; }
+</style>"""
+ATT_CHECK = ('<svg viewBox="0 0 64 56" preserveAspectRatio="xMidYMid meet"><path d="M8 30 L25 46 L57 10" fill="none" stroke="#fff" '
+             'stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 30 L25 46 L57 10" fill="none" '
+             'stroke="#E53935" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def att_screen():
+    menu_title("📅 출석체크")
+    if need_login("day_login_a", "로그인한 회원만 출석체크를 할 수 있어요."):
+        return
+    d = day_open()
+    if d is None:
+        return
+    today = d["last"] == d["day"]
+    done = (d["n"] - 1) % ATT_DAYS + 1 if today else d["n"] % ATT_DAYS    # 이 출석판에서 체크된 칸 수
+    pos, streak, base, bonus = att_next(d)
+    cells = ""
+    for i in range(1, ATT_DAYS + 1):
+        cls = ("d" if i <= done else "t" if i == done + 1 and not today else "") + (" z" if i == ATT_DAYS else " w" if i % 7 == 0 else "")
+        cells += (f'<div class="at-c {cls}"><span class="n">{i}</span><span class="x">x{(i - 1) // 7 + 1}</span>'
+                  f'<div class="i">{"👑" if i == ATT_DAYS else ATT_ICONS[(i - 1) % 7]}</div>'
+                  f'<div class="p">{att_reward(i):,}<i> PP</i></div>{ATT_CHECK if i <= done else ""}</div>')
+    now = d["streak"] if today else streak
+    st.markdown(ATT_CSS + f'<div class="at"><div class="at-h"><b>⛄ 눈사람 출석부</b>'
+                f'<span>{f"🔥 {now}일 연속! {now}% 보너스! · " if now >= 2 else ""}초기화까지 {day_left()}</span></div>'
+                f'<div class="at-g">{cells}</div></div>', unsafe_allow_html=True)
+    if today:
+        st.button("✅ 오늘 출석 완료", key="day_att_done", disabled=True, use_container_width=True)
+    elif st.button(f"📅 출석체크 ({pos}일차 · {base + bonus:,} PP)", key="day_att", type="primary", use_container_width=True):
+        day_get("att")
+    st.caption("매일 한국 시간 0시에 새로 출석할 수 있어요. 2일 연속 출석부터 연속 일수마다 보상이 1%씩 늘어나요. "
+               "하루를 빠지면 연속 일수는 다시 1부터 세지만, 출석판은 이어져요.")
+
+
+QUEST_CSS = """<style>
+.dq { margin: 8px 0 10px; border-radius: 16px; background: linear-gradient(#12324F, #0B1C2E); color: #fff; padding: 16px 20px; word-break: keep-all; }
+.dq-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-weight: 800; font-size: 1.1rem; }
+.dq-h span { font-weight: 600; font-size: .9rem; opacity: .85; }
+.dq-b { position: relative; margin: 6px 26px 10px 4px; padding-top: 82px; }
+.dq-b .bar { height: 14px; border-radius: 7px; background: #05101B; overflow: hidden; }
+.dq-b .bar i { display: block; height: 100%; background: linear-gradient(90deg, #29B6F6, #4DD0E1); }
+.dq-k { position: absolute; top: 0; width: 74px; margin-left: -37px; text-align: center; }
+.dq-k .pp { font-size: .8rem; font-weight: 800; color: #FFE082; white-space: nowrap; line-height: 1.3; }
+.dq-k svg { display: block; margin: 2px auto 0; width: 50px; height: 48px; }
+.dq-k .m { display: inline-block; margin-top: 7px; min-width: 32px; padding: 0 4px; border-radius: 99px; line-height: 27px; font-size: .88rem;
+           font-weight: 900; background: #FFCA28; color: #3E2723; position: relative; z-index: 1; }
+.dq-k.no .m { background: #78909C; color: #fff; } .dq-k.no svg { filter: saturate(.25) brightness(.8); }
+.dq-k.go svg { animation: dq-go .9s ease-in-out infinite; } .dq-k.old { opacity: .6; }
+.dq-k.go::after { content: ""; position: absolute; right: 8px; top: 20px; width: 12px; height: 12px; border-radius: 50%;
+                  background: #F44336; border: 2px solid #fff; }
+@keyframes dq-go { 50% { transform: translateY(-4px) rotate(-3deg); } }
+.dq-l { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.dq-q { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,.07); border-radius: 10px; padding: 9px 14px; }
+.dq-q .ic { position: relative; flex: 0 0 46px; height: 46px; border-radius: 12px; background: #1E4A70; text-align: center; line-height: 42px; font-size: 1.45rem; }
+.dq-q .ic b { position: absolute; right: -7px; bottom: -6px; padding: 0 5px; border-radius: 6px; background: #0288D1; font-size: .68rem; line-height: 17px; }
+.dq-q .bd { flex: 1; min-width: 0; } .dq-q .tx { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
+.dq-q .tx span { white-space: nowrap; } .dq-q .pb { height: 6px; margin-top: 7px; border-radius: 3px; background: #05101B; overflow: hidden; }
+.dq-q .pb i { display: block; height: 100%; background: #26C6DA; }
+.dq-q.ok { background: rgba(102,187,106,.20); } .dq-q.ok .pb i { background: #66BB6A; } .dq-q.ok .tx span { color: #A5D6A7; }
+@media (max-width: 640px) { .dq { padding: 12px; } .dq-k { width: 56px; margin-left: -28px; } .dq-k svg { width: 38px; height: 38px; }
+  .dq-k .pp { font-size: .62rem; } .dq-b { padding-top: 70px; } .dq-k.go::after { right: 4px; top: 14px; } .dq-q { gap: 12px; padding: 8px 10px; }
+  .dq-q .tx { font-size: .88rem; } }
+@media (prefers-reduced-motion: reduce) { .dq-k.go svg { animation: none; } }
+</style>"""
+
+
+def chest_svg(opened):
+    """보상 상자 (닫힘 / 열림)"""
+    lid = ('<path d="M9 21 L13 5 H51 L55 21 Z" fill="#1565C0" stroke="#FFD54F" stroke-width="3.5" stroke-linejoin="round"/>'
+           '<path d="M17 18 L20 9 H44 L47 18 Z" fill="#0A2A4A"/>' if opened else
+           '<path d="M8 30 V23 Q8 11 21 11 H43 Q56 11 56 23 V30 Z" fill="#42A5F5" stroke="#FFD54F" stroke-width="3.5" stroke-linejoin="round"/>')
+    top = 24 if opened else 30
+    lock = "" if opened else '<rect x="26" y="25" width="12" height="13" rx="3" fill="#FFD54F"/><circle cx="32" cy="31" r="2.3" fill="#5D4037"/>'
+    return (f'<svg viewBox="0 0 64 62">{lid}<rect x="8" y="{top}" width="48" height="{57 - top}" rx="5" fill="#1E88E5" '
+            f'stroke="#FFD54F" stroke-width="3.5"/>{lock}</svg>')
+
+
+def quest_screen():
+    menu_title("📜 일일퀘스트")
+    if need_login("day_login_q", "로그인한 회원만 일일퀘스트를 할 수 있어요."):
+        return
+    d = day_open()
+    if d is None:
+        return
+    mp, ready, top = quest_mp(d), quest_ready(d), MP_REWARDS[-1][0]
+    chests = "".join(
+        f'<div class="dq-k {"old" if m in d["got"] else "go" if mp >= m else "no"}" style="left:{m * 100 / top:g}%">'
+        f'<div class="pp">{pp:,} PP</div>{chest_svg(m in d["got"])}<div class="m">{m}</div></div>' for m, pp in MP_REWARDS)
+    st.markdown(QUEST_CSS + f'<div class="dq"><div class="dq-h">오늘의 MP ({mp} / {top})<span>초기화까지 {day_left()}</span></div>'
+                f'<div class="dq-b"><div class="bar"><i style="width:{min(mp * 100 / top, 100):g}%"></i></div>{chests}</div></div>',
+                unsafe_allow_html=True)
+    if st.button(f"🎁 보상 받기 ({sum(pp for _, pp in ready):,} PP)" if ready else "🎁 받을 보상이 없어요", key="day_quest",
+                 type="primary", disabled=not ready, use_container_width=True):
+        day_get("quest")
+    rows, ok = "", 0
+    for k, icon, name, goal, m in QUESTS:
+        n = min(quest_n(d, k), goal)
+        ok += n >= goal
+        rows += (f'<div class="dq-q{" ok" if n >= goal else ""}"><div class="ic">{icon}<b>{m} MP</b></div><div class="bd">'
+                 f'<div class="tx">{name}<span>{"✅ " if n >= goal else ""}{n} / {goal}</span></div>'
+                 f'<div class="pb"><i style="width:{n * 100 / goal:g}%"></i></div></div></div>')
+    st.markdown(f'<div class="dq"><div class="dq-h">일일 ({ok} / {len(QUESTS)})<span>매일 한국 시간 0시에 새로워져요</span></div>'
+                f'<div class="dq-l">{rows}</div></div>', unsafe_allow_html=True)
+
+
+ADM_STATS = ("플레이 시간(분)", "최고 라운드", "최근 판 라운드", "총 PP 획득량", "보유 PP")
+
+
+def adm_stats(rows):
+    """모든 유저의 평균과 최고 (최고 기록을 가진 회원 이름도)"""
+    out = []
+    for k in ADM_STATS:
+        top = max(u[k] for u in rows)
+        who = [u["아이디"] for u in rows if u[k] == top] if top else []
+        out.append({"항목": k, "평균": f"{sum(u[k] for u in rows) / len(rows):,.1f}", "최고": f"{top:,}",
+                    "최고 회원": "-" if not who else who[0] + (f" 외 {len(who) - 1}명" if len(who) > 1 else "")})
+    return out
 
 
 def user_admin_screen():
@@ -5065,38 +5772,61 @@ def user_admin_screen():
     if not rows:
         st.caption("가입한 회원이 없어요.")
         return
-    uid = st.selectbox(f"회원 선택 (전체 {len(rows)}명)", list(rows), key="adm_pick")
-    u = rows[uid]
+    uid = st.selectbox(f"회원 선택 (전체 {len(rows)}명)", [ADM_ALL] + list(rows), key="adm_pick",
+                       format_func=lambda x: "🌐 모든 유저" if x == ADM_ALL else x)
+    every = uid == ADM_ALL
+    who = f"모든 유저 {len(rows)}명" if every else f"{uid}님"
     with st.container(border=True):
-        st.markdown(f"#### 👤 {html_escape(uid)}\n"
-                    f"- 📅 가입 날짜: **{html_escape(u['가입 날짜'])}**\n"
-                    f"- 🕓 마지막 로그인: **{html_escape(u['마지막 로그인']) if u['마지막 로그인'] != '-' else '기록 없음'}**\n"
-                    f"- 🌊 최고 라운드: **{u['최고 라운드']:,}** (최근 판: {u['최근 판 라운드']:,})\n"
-                    f"- 💎 총 PP 획득량: **{u['총 PP 획득량']:,}** (지금 보유: {u['보유 PP']:,})")
+        if every:
+            st.markdown(f"#### 🌐 모든 유저 ({len(rows)}명)")
+            st.dataframe(adm_stats(s.adm_list), use_container_width=True, hide_index=True)
+        else:
+            u = rows[uid]
+            try:
+                left = sum(play_num(r[2]) for r in mail_cached() if r[1] == uid and r[5] == MAIL_NEW)
+            except Exception:
+                left = 0
+            st.markdown(f"#### 👤 {html_escape(uid)}\n"
+                        f"- 📅 가입 날짜: **{html_escape(u['가입 날짜'])}**\n"
+                        f"- 🕓 마지막 로그인: **{html_escape(u['마지막 로그인']) if u['마지막 로그인'] != '-' else '기록 없음'}**\n"
+                        f"- 🎮 마지막 플레이: **{html_escape(u['마지막 플레이']) if u['마지막 플레이'] != '-' else '기록 없음'}**\n"
+                        f"- ⏱️ 플레이 시간: **{u['플레이 시간(분)']:,}분**\n"
+                        f"- 🌊 최고 라운드: **{u['최고 라운드']:,}** (최근 판: {u['최근 판 라운드']:,})\n"
+                        f"- 💎 총 PP 획득량: **{u['총 PP 획득량']:,}** (지금 보유: {u['보유 PP']:,})"
+                        + (f"\n- 📮 아직 안 받은 PP: **{left:,}**" if left else ""))
+        if s.get("adm_clear"):                # 보낸 메시지는 지움 (다음 회원에게 실수로 보내지 않게)
+            s.adm_clear, s.adm_text = False, ""
         with st.form("adm_form"):
-            n = st.number_input("지급할 PP", min_value=1, max_value=10 ** 12, value=1000, step=1000, key="adm_n")
-            ok = st.form_submit_button("💎 PP 지급", type="primary", use_container_width=True)
+            n = st.number_input("지급할 PP" + (" (한 명당)" if every else ""), min_value=1, max_value=10 ** 12,
+                                value=1000, step=1000, key="adm_n")
+            text = st.text_area("메시지 (안 적어도 돼요)", max_chars=MAIL_MAX_LEN, height=90, key="adm_text",
+                                placeholder="우편함에 PP와 함께 보일 글을 적어 주세요")
+            ok = st.form_submit_button("📮 우편함으로 PP 보내기", type="primary", use_container_width=True)
         if ok:
-            s.adm_ask, s.adm_msg = (uid, int(n)), None
+            s.adm_ask, s.adm_msg = (uid, int(n), (text or "").strip()), None
             st.rerun()
         ask = s.get("adm_ask")
         if ask and ask[0] == uid:             # 잘못 누르지 않게 한 번 더 확인
-            st.warning(f"{uid}님에게 {ask[1]:,} PP를 지급할까요?")
+            st.warning(f"{who}에게 {'각각 ' if every else ''}{ask[1]:,} PP를 보낼까요?")
+            if ask[2]:
+                st.text(ask[2])
             c1, c2 = st.columns(2)
-            if c1.button("예, 지급", key="adm_yes", type="primary", use_container_width=True):
+            if c1.button("예, 보내기", key="adm_yes", type="primary", use_container_width=True):
                 s.adm_ask = None              # 두 번 지급되지 않게 먼저 지움
                 try:
-                    now = adm_grant(uid, ask[1])
-                    s.adm_msg = f"💎 {uid}님에게 {ask[1]:,} PP를 지급했어요. (보유 PP {now:,})"
+                    cnt = adm_grant(uid, ask[1], ask[2])
+                    s.adm_clear = True
+                    s.adm_msg = (f"📮 모든 유저 {cnt}명에게 {ask[1]:,} PP씩 보냈어요." if every
+                                 else f"📮 {uid}님의 우편함으로 {ask[1]:,} PP를 보냈어요.")
                 except Exception as e:
-                    s.adm_msg = f"지급하지 못했어요: {e}"
+                    s.adm_msg = f"보내지 못했어요: {e}"
                 s.adm_list = None
                 st.rerun()
             if c2.button("아니오", key="adm_no", use_container_width=True):
                 s.adm_ask = None
                 st.rerun()
     st.subheader("전체 회원")
-    st.caption("칸 제목을 누르면 순서대로 볼 수 있어요.")
+    st.caption("칸 제목을 누르면 순서대로 볼 수 있어요. 플레이 시간과 마지막 플레이는 이 기능을 넣은 뒤부터, 1분마다 기록돼요.")
     st.dataframe(s.adm_list, use_container_width=True, hide_index=True)
 
 
@@ -5447,7 +6177,9 @@ if not s.get("modes_hidden"):
         st.button("📱 모바일 버전 ON" if s.mobile else "📱 모바일 버전 OFF", key="sv_mobile",
                   on_click=toggle_mobile, use_container_width=True, type="primary" if s.mobile else "secondary")
 
-if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inquiry", "inquiry_admin", "user_admin"):
+play_tick()                               # 회원의 플레이 시간 기록
+day_tick()                                # 일일퀘스트 진행도 저장 (1분마다)
+if s.screen in ("title", "dex", "board", "account", "potential", "att", "quest", "mail", "notice", "inquiry", "inquiry_admin", "user_admin"):
     auto_login()                          # 쿠키로 자동 로그인 (게임 중에는 하지 않음)
     with st.sidebar:                      # 시작 화면 사이드 탭: 처음 화면 / 게임 도감 / 리더보드
         if st.button("🏠 처음 화면", key="side_title", use_container_width=True,
@@ -5461,6 +6193,20 @@ if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inqu
         if st.button("🏆 리더보드", key="side_board", use_container_width=True,
                      disabled=s.screen == "board"):
             s.screen = "board"
+            st.rerun()
+        _dots = red_dots()                    # 받을 것이 있으면 빨간 점
+        red_dot_css(_dots)
+        if st.button("📅 출석체크", key="side_att", use_container_width=True, disabled=s.screen == "att"):
+            s.screen, s.day_msg = "att", None
+            st.rerun()
+        if st.button("📜 일일퀘스트", key="side_quest", use_container_width=True, disabled=s.screen == "quest"):
+            s.screen, s.day_msg = "quest", None
+            st.rerun()
+        _mails = mail_count()
+        if st.button("📮 우편함" + (f" ({_mails})" if _mails else ""), key="side_mail", use_container_width=True,
+                     disabled=s.screen == "mail"):
+            s.screen, s.mail_msg = "mail", None
+            _store()["mail_t"] = 0            # 들어올 때는 새로 읽음
             st.rerun()
         if st.button("📢 공지사항", key="side_notice", use_container_width=True,
                      disabled=s.screen == "notice"):
@@ -5486,6 +6232,12 @@ if s.screen in ("title", "dex", "board", "account", "potential", "notice", "inqu
         account_screen()
     elif s.screen == "potential":
         potential_screen()
+    elif s.screen == "att":
+        att_screen()
+    elif s.screen == "quest":
+        quest_screen()
+    elif s.screen == "mail":
+        mail_screen()
     elif s.screen == "notice":
         notice_screen()
     elif s.screen == "inquiry":
@@ -5547,6 +6299,7 @@ def quit_dialog(cleared=None):
 
 
 with st.sidebar:
+    red_dot_css(red_dots(read=False))         # 게임 중: 받을 것이 있으면 '처음 화면' 버튼에 빨간 점
     if st.button("🏠 처음 화면", key="go_title", use_container_width=True):
         s.screen = "title"                # 처음 화면으로 (다시 시작하면 레벨 1부터)
         st.rerun()
@@ -5910,6 +6663,7 @@ def on_throw():
     """던지기 버튼: 던지기 화면에서 한 번만 접수 (여러 번 눌러도 효과 없음)"""
     if s.phase == "throw" and not s.throw_pending:
         s.throw_pending = True
+        day_played()
         s.queue += resolve_throw()                # 결과를 바로 계산해서 순서대로 쌓아 둠
 
 
@@ -6331,6 +7085,7 @@ def run_queue(head, default):
                 time.sleep(1.2 * speed_mult())
                 start_death("me")
                 s.over_reason = "lose"
+                day_add(dead=1)                   # 일일퀘스트 '사망하기'
                 s.phase = "lose"
             elif rv:                              # 도박꾼의 심장(50%) / 수명의 토파즈(1회): 절반 체력으로 부활
                 rmsg = ("💗 도박꾼의 심장! 절반의 체력으로 부활했어요" if rv == "gheart"
@@ -6355,6 +7110,7 @@ def run_queue(head, default):
             else:
                 start_death("me")                 # 사망 모션: 내 위에 해골
                 s.over_reason = "lose"
+                day_add(dead=1)                   # 일일퀘스트 '사망하기'
                 s.phase = "lose"
             st.rerun()
         s.my_delta += st_["my"]
