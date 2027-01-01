@@ -2231,7 +2231,7 @@ def curse_hit(n, pile=True, bonus=0):
         s.pile_used = True
     out = int(n * m + 0.5) if m != 1 else n
     capped = False
-    cap = int(opp_max_hp(s.level) * SHIELD_CAP)
+    cap = max(1, int(opp_max_hp(s.level) * SHIELD_CAP))      # 상대 최대체력이 1이어도 피해가 0이 되지 않게
     if ccount("shield") and out > cap:
         out, capped = cap, True
     return out, m, (m != 1 or capped)
@@ -2379,9 +2379,25 @@ def new_round():
     s.confused = False                    # 저주 '정신 착란'이 이번 턴에 발동했는지
 
 
+def glove_purify():
+    """정화자의 장갑: 5라운드마다 무작위 저주 하나 정화. 정화했으면 알림 문구를 돌려줌"""
+    if not rcount("purifier"):
+        return None
+    s.purifier_n = s.get("purifier_n", 0) + 1
+    if s.purifier_n < PURIFIER_EVERY:
+        return None
+    s.purifier_n = 0
+    if not s.curses:                      # 그때 저주가 없으면 그냥 넘어감
+        return None
+    ck = random.choice(list(s.curses))
+    cu = CURSES[ck]
+    return f"🧼 정화자의 장갑! {cu['icon']} {cu['name']} 저주를 정화했어요{remove_curse(ck)}"
+
+
 def start_level(level):
     prev_hp = s.get("my_hp", 0) + s.get("my_delta", 0)
     s.level = level
+    s.glove_msg = glove_purify() if level > 1 else None   # 저주가 이번 라운드에 적용되기 전에 먼저 정화
     s.turn = 1                            # 이 레벨에서 몇 번째 턴인지 (눈보라 판정용)
     s.devil_uses = 0                      # 악마와의 거래: 이번 라운드 사용 횟수 (악마의 심장)
     s.pile_used = False                   # 저주 '눈더미': 이번 레벨 상대가 처음 받는 피해인지
@@ -2425,15 +2441,8 @@ def start_level(level):
         if maxhp_zero_death(p):
             s.queue += p.steps
             return
-        if rcount("purifier"):                    # 정화자의 장갑: 5라운드마다 무작위 저주 하나 정화
-            s.purifier_n = s.get("purifier_n", 0) + 1
-            if s.purifier_n >= PURIFIER_EVERY:   # 5번째 라운드마다 (그때 저주가 없으면 그냥 넘어감)
-                s.purifier_n = 0
-            if s.purifier_n == 0 and s.curses:
-                ck = random.choice(list(s.curses))
-                cu = CURSES[ck]
-                extra = remove_curse(ck)
-                p.step(f"🧼 정화자의 장갑! {cu['icon']} {cu['name']} 저주를 정화했어요{extra}", pause=1.0)
+        if s.glove_msg:
+            p.step(s.glove_msg, pause=1.0)
         if rcount("glowink"):                 # 빛나는 잉크: 사용 능력 2개 레벨 +1 (1개마다 +1)
             use = [k for k in s.abilities if ABILITIES[k]["kind"] != "passive"]
             pick = random.sample(use, min(GLOWINK_N, len(use)))
@@ -2543,6 +2552,7 @@ def reset_game():
     s.rec_step = "ask"                    # 기록 등록: ask(물어봄) / name(닉네임 입력) / done / skip
     s.auto_rec_tried, s.auto_rec_msg = False, None   # 로그인한 사람의 자동 등록
     s.my_record = None                    # 방금 등록한 기록
+    s.live_rec = None                     # 플레이 중에 실시간으로 올린 기록
     s.confirm_quit = False
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
     s.magic_tip = {}                      # 마법마다 처음 나온 턴 ("레벨-턴")
@@ -2627,12 +2637,13 @@ def use_ability(idx):
 
 
 FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
-FAST_RELICS = 20           # 유물이 이만큼 이상이면 고속 모드의 속도가 2배 (16배 빠르게)
+FAST_RELICS = ((40, 4), (20, 2))   # (유물 수, 고속 모드 속도 배수): 40개 이상 4배(32배 빠르게), 20개 이상 2배(16배 빠르게)
 
 
 def fast_rate():
-    """고속 모드의 대기 시간 배율: 1/8, 유물이 20개 이상이면 1/16"""
-    return FAST_MODE / 2 if relic_total() >= FAST_RELICS else FAST_MODE
+    """고속 모드의 대기 시간 배율: 1/8, 유물이 20개 이상이면 1/16, 40개 이상이면 1/32"""
+    n = relic_total()
+    return FAST_MODE / next((m for need, m in FAST_RELICS if n >= need), 1)
 
 
 POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
@@ -2829,6 +2840,7 @@ def clear_level():
     s.new_record = s.endless and best is not None and s.level > best
     if s.new_record:
         s.run_best = s.level
+    live_record(s.level)                               # 로그인: 내 최고기록을 넘었으면 바로 랭킹에 반영
     s.offer = pick_offer(ability_offer_n())                            # 능력 3가지 중 하나 선택
     s.offer_all = None
     if s.level == 1 and has_node("2-3"):                 # 잠재력 '전략적 훈련': 모든 상시 능력 중 하나
@@ -3226,7 +3238,8 @@ def _sheet_conf():
 def _store():
     """서버 전체가 함께 쓰는 리더보드 보관함 (시트 연결은 한 번만 하고, 기록은 여기 저장해 둠)"""
     return {"ws": None, "rows": None, "t": 0.0, "tried": 0.0, "busy": False, "err": None,
-            "lock": threading.Lock()}
+            "lock": threading.Lock(), "board_lock": threading.Lock(),   # board_lock: 리더보드 시트는 한 번에 하나씩만 고침
+            "live_wait": {}, "live_done": {}, "live_busy": False}
 
 
 def _sheet(conf):
@@ -3278,6 +3291,9 @@ def _refresh(conf):
     try:
         rows = _fetch_rows(conf)
         with box["lock"]:
+            for (uid, mode), (entry, t) in box["live_done"].items():   # 방금 갱신한 실시간 기록이 잠깐 되돌아가지 않게
+                if (uid, mode) in box["live_wait"] or time.time() - t < BOARD_TTL:
+                    rows = merge_record(rows, entry)
             box["rows"], box["t"], box["err"] = rows, time.time(), None
     except Exception as e:
         box["err"] = e
@@ -4599,17 +4615,18 @@ def save_record(name, level, endless, account=""):
              "모드": CLASSIC if is_classic() else DUAL, "계정": account}
     conf = _sheet_conf()
     box = _store()
-    if conf is not None:
-        try:
-            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
-        except Exception:
-            box["ws"] = None              # 연결이 오래돼 끊겼으면 한 번 다시 연결해서 시도
-            _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
-    else:
-        rows = _fetch_rows(None)
-        rows.append(entry)
-        with open(BOARD_FILE, "w", encoding="utf-8") as f:
-            json.dump(rows, f, ensure_ascii=False, indent=1)
+    with box["board_lock"]:
+        if conf is not None:
+            try:
+                _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+            except Exception:
+                box["ws"] = None              # 연결이 오래돼 끊겼으면 한 번 다시 연결해서 시도
+                _sheet(conf).append_row([entry[h] for h in BOARD_HEADER], value_input_option="RAW")
+        else:
+            rows = _fetch_rows(None)
+            rows.append(entry)
+            with open(BOARD_FILE, "w", encoding="utf-8") as f:
+                json.dump(rows, f, ensure_ascii=False, indent=1)
     # 다시 불러오지 않고 가지고 있는 목록에 바로 추가 (리더보드에 곧바로 보이게)
     with box["lock"]:
         if box["rows"] is not None:
@@ -4619,61 +4636,180 @@ def save_record(name, level, endless, account=""):
     return entry
 
 
-def delete_account_records(uid, mode, below):
-    """이 계정으로 자동 등록된 그 모드의 리더보드 기록 중 클리어 레벨이 below 보다 낮은 것을 지움"""
-    conf = _sheet_conf()
-    box = _store()
-    if conf is not None:
-        ws = _sheet(conf)
-        vals = ws.get_all_values()
-        head = vals[0] if vals else []
-        if "계정" not in head:
-            return
-        ai = head.index("계정")
-        rows = [dict(zip(head, v)) for v in vals[1:]]
-        def low(r):
+def merge_record(rows, entry):
+    """기록 목록에 계정 기록 하나를 반영 (그 계정·모드의 더 낮은 기록은 지움, 이미 같거나 높으면 그대로)"""
+    uid, mode = entry["계정"], entry["모드"]
+    own = [r for r in rows if r.get("계정") == uid and row_mode(r) == mode]
+    if any(r["클리어 레벨"] >= entry["클리어 레벨"] for r in own):
+        return rows
+    return [r for r in rows if r not in own] + [entry]
+
+
+def write_account_records(conf, items):
+    """계정 기록들을 시트(또는 파일)에 저장. 시트에 있는 기록보다 높을 때만 그 줄을 고치고, 없으면 새 줄을 추가
+    items: {(아이디, 모드): 기록} → {(아이디, 모드): 저장 전 최고 라운드 (없었으면 None)}
+    st 함수를 쓰지 않아서 백그라운드에서도 실행 가능"""
+    box, before = _store(), {}
+    with box["board_lock"]:
+        if conf is None:
+            rows = _fetch_rows(None)
+            for (uid, mode), entry in items.items():
+                before[(uid, mode)] = max((r["클리어 레벨"] for r in rows
+                                           if r.get("계정") == uid and row_mode(r) == mode), default=None)
+                rows = merge_record(rows, entry)
+            with open(BOARD_FILE, "w", encoding="utf-8") as f:
+                json.dump(rows, f, ensure_ascii=False, indent=1)
+        else:
             try:
-                return int(r.get("클리어 레벨", 0)) < below
-            except (TypeError, ValueError):
-                return True
-        idx = [i + 2 for i, r in enumerate(rows)
-               if len(vals[i + 1]) > ai and vals[i + 1][ai] == uid and row_mode(r) == mode and low(r)]
-        for r in reversed(idx):           # 아래 줄부터 지워야 위 줄 번호가 안 바뀜
-            ws.delete_rows(r)
-    else:
-        rows = [r for r in _fetch_rows(None)
-                if not (r.get("계정") == uid and row_mode(r) == mode and r["클리어 레벨"] < below)]
-        with open(BOARD_FILE, "w", encoding="utf-8") as f:
-            json.dump(rows, f, ensure_ascii=False, indent=1)
+                ws = _sheet(conf)
+                vals = ws.get_all_values()
+            except Exception:
+                box["ws"] = None          # 연결이 오래돼 끊겼으면 한 번 다시 연결해서 시도
+                ws = _sheet(conf)
+                vals = ws.get_all_values()
+            head = vals[0]
+            if "계정" not in head:
+                raise RuntimeError("리더보드 시트에 '계정' 칸이 없어요")
+            cells, adds, drop = [], [], []
+            for (uid, mode), entry in items.items():
+                own = []                  # (클리어 레벨, 줄 번호)
+                for n, v in enumerate(vals[1:], start=2):
+                    row = dict(zip(head, v))
+                    if row.get("계정") == uid and row_mode(row) == mode:
+                        try:
+                            own.append((int(row["클리어 레벨"]), n))
+                        except (KeyError, ValueError):
+                            own.append((0, n))
+                top = max(own) if own else None
+                before[(uid, mode)] = top[0] if top else None
+                if top and top[0] >= entry["클리어 레벨"]:
+                    continue
+                line = [entry.get(h, "") for h in head]
+                if top:
+                    cells.append({"range": f"A{top[1]}:{chr(64 + len(line))}{top[1]}", "values": [line]})
+                    drop += [n for _, n in own if n != top[1]]
+                else:
+                    adds.append(line)
+            if cells:
+                ws.batch_update(cells, value_input_option="RAW")
+            if adds:
+                ws.append_rows(adds, value_input_option="RAW")
+            for n in sorted(drop, reverse=True):   # 아래 줄부터 지워야 위 줄 번호가 안 바뀜
+                ws.delete_rows(n)
+    return before
+
+
+def show_record(entry):
+    """가지고 있는 목록에 계정 기록을 바로 반영 (리더보드에 곧바로 보이게)"""
+    box = _store()
     with box["lock"]:
+        box["live_done"][(entry["계정"], entry["모드"])] = (entry, time.time())
         if box["rows"] is not None:
-            box["rows"] = [r for r in box["rows"]
-                           if not (r.get("계정") == uid and row_mode(r) == mode and r["클리어 레벨"] < below)]
+            box["rows"] = merge_record(box["rows"], entry)
 
 
-def account_best(uid, mode):
-    """이 계정으로 등록된 그 모드의 최고 클리어 레벨 (없으면 None)
-    저장해 둔 목록(캐시)이 오래됐거나 비어 있을 수 있어서, 시트(파일)에서 바로 읽음. 못 읽으면 오류"""
-    lv = [r["클리어 레벨"] for r in _fetch_rows(_sheet_conf()) if r.get("계정") == uid and row_mode(r) == mode]
-    return max(lv) if lv else None
+def record_entry(uid, mode, level):
+    return {"닉네임": clean_name(uid), "클리어 레벨": level, "무한모드": "O",
+            "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "모드": mode, "계정": uid}
+
+
+LIVE_GAP = 10                             # 실시간 랭킹을 시트에 저장하는 간격(초): 구글 시트 사용량 제한 때문
+LIVE_TRIES = 10                           # 연속으로 이만큼 실패하면 쉼 (다음 기록 갱신 때 다시 시도)
+
+
+def live_start():
+    """실시간 랭킹 저장을 뒤에서 시작 (이미 돌고 있으면 그대로)"""
+    box = _store()
+    with box["lock"]:
+        if box["live_busy"] or not box["live_wait"]:
+            return
+        box["live_busy"] = True
+    threading.Thread(target=live_flush, args=(_sheet_conf(),), daemon=True).start()
+
+
+def live_flush(conf):
+    """기다리는 실시간 기록을 모아서 저장. 더 없으면 끝. st 함수를 쓰지 않음"""
+    box, fails = _store(), 0
+    while True:
+        with box["lock"]:
+            take = dict(box["live_wait"])
+            if not take or fails >= LIVE_TRIES:
+                box["live_busy"] = False
+                return
+        try:
+            write_account_records(conf, take)
+            fails = 0
+            with box["lock"]:             # 저장하는 동안 더 높은 기록이 들어왔으면 남겨 둠
+                for k, e in take.items():
+                    if box["live_wait"].get(k) is e:
+                        del box["live_wait"][k]
+        except Exception:
+            fails += 1
+        time.sleep(LIVE_GAP * (1 + min(fails, 5)))
+
+
+def live_record(level):
+    """라운드 클리어: 로그인한 사람이 자기 최고기록을 넘었으면 게임이 끝나지 않아도 리더보드를 갱신"""
+    if not s.get("user"):
+        return
+    uid, mode, box = s.user, game_mode(), _store()
+    try:
+        rows = load_board(wait=False)     # 기다리지 않음: 게임이 멈추지 않게
+    except Exception:
+        rows = None
+    own = [r["클리어 레벨"] for r in rows or [] if r.get("계정") == uid and row_mode(r) == mode]
+    if own and level <= max(own):
+        return
+    live = s.get("live_rec")
+    s.live_rec = {"level": level, "known": live["known"] if live else rows is not None,
+                  "before": live["before"] if live else max(own, default=None)}
+    entry = record_entry(uid, mode, level)
+    with box["lock"]:
+        box["live_wait"][(uid, mode)] = entry
+    show_record(entry)
+    live_start()
+
+
+def live_rank():
+    """실시간으로 올라간 내 기록의 지금 순위 (이번 라운드에 갱신하지 않았으면 None)"""
+    live = s.get("live_rec")
+    rows = _store()["rows"]
+    if not (s.get("user") and live and live["known"] and live["level"] == s.level and rows):
+        return None
+    mode = game_mode()
+    return next((i for i, r in enumerate(ranked(board_of(rows, mode)), start=1) if r.get("계정") == s.user and r["클리어 레벨"] == s.level), None)
 
 
 def auto_record(cleared):
-    """로그인한 사람의 게임 종료: 최고기록을 갱신했으면 예전 기록을 지우고 새로 등록"""
-    uid, mode = s.user, game_mode()
+    """로그인한 사람의 게임 종료: 최고기록을 갱신했으면 예전 기록 대신 등록 (플레이 중에 이미 올라갔으면 확인만)"""
+    uid, mode, box = s.user, game_mode(), _store()
+    key, live = (uid, mode), s.get("live_rec")
+    with box["lock"]:
+        entry = box["live_wait"].get(key)
+    if entry is None or entry["클리어 레벨"] < cleared:
+        entry = record_entry(uid, mode, cleared)
     try:
-        best = account_best(uid, mode)
-        if best is not None and cleared <= best:
-            s.auto_rec_msg = f"👤 {uid}님의 {mode} 최고기록({best}라운드)을 넘지 못해서 리더보드는 그대로예요."
-            return "skip"
-        delete_account_records(uid, mode, below=cleared)
-        s.my_record = save_record(clean_name(uid), cleared, s.endless, account=uid)
-        s.auto_rec_msg = (f"👤 최고기록 갱신! {cleared}라운드 기록을 {mode} 리더보드에 자동으로 올렸어요"
-                          + (f" (예전 기록: {best}라운드)" if best is not None else ""))
-        return "done"
+        best = write_account_records(_sheet_conf(), {key: entry})[key]
     except Exception as e:
-        s.auto_rec_msg = "내 예전 기록을 확인하지 못해서 리더보드에 올리지 않았어요. " + board_error(e)
-        return "skip"                     # 예전 기록을 모르면 낮은 기록이 올라갈 수 있어 등록하지 않음
+        if live or cleared > 0:           # 저장할 때 시트의 기록과 비교하므로 낮은 기록이 올라가지는 않음
+            with box["lock"]:
+                box["live_wait"][key] = entry
+            live_start()
+        s.auto_rec_msg = "지금은 리더보드에 저장하지 못해서, 뒤에서 자동으로 다시 시도하고 있어요. " + board_error(e)
+        return "skip"
+    with box["lock"]:
+        if box["live_wait"].get(key) is entry:
+            del box["live_wait"][key]
+    if best is not None and (cleared < best or cleared == best and not (live and live["level"] >= cleared)):
+        s.auto_rec_msg = f"👤 {uid}님의 {mode} 최고기록({best}라운드)을 넘지 못해서 리더보드는 그대로예요."
+        return "skip"
+    show_record(entry)
+    old = (live["before"] if live["known"] else None) if live else best
+    with box["lock"]:                     # 순위 표시용: 리더보드에 실제로 있는 내 기록
+        s.my_record = next((r for r in box["rows"] or [] if r.get("계정") == uid and row_mode(r) == mode), entry)
+    s.auto_rec_msg = (f"👤 최고기록 갱신! {cleared}라운드 기록을 {mode} 리더보드에 자동으로 올렸어요"
+                      + (f" (예전 기록: {old}라운드)" if old is not None else ""))
+    return "done"
 
 
 def ranked(rows):
@@ -4851,6 +4987,9 @@ def board_screen():
 # ---------------------------------------------------------------- 공지사항 (패치 내역)
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
+    ("2027-01-02", [
+        "🏅 실시간 랭킹: 로그인하고 내 최고기록을 넘으면, 게임이 끝나지 않아도 라운드를 깰 때마다 리더보드가 바뀜",
+    ]),
     ("2027-01-01", [
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
         "📜 일일퀘스트 추가: 퀘스트로 MP를 모아 PP 상자를 열 수 있음 (로그인 필요)",
@@ -6327,7 +6466,7 @@ if not s.get("modes_hidden"):                 # 모드 목록을 숨기면 버�
         st.button("🔋 절약 모드 ON" if s.get("eco") else "🪫 절약 모드 OFF", key="sv_eco",
                   on_click=toggle_eco, use_container_width=True, type="primary" if s.get("eco") else "secondary")
     with st.container(key="fastmode"):        # 고속 모드 켜기/끄기
-        st.button(("⚡⚡ 고속 모드 ON" if fast_rate() < FAST_MODE else "⚡ 고속 모드 ON") if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
+        st.button(("⚡" * {1: 1, 2: 2, 4: 3}[round(FAST_MODE / fast_rate())] + " 고속 모드 ON") if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
                   on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
@@ -6382,7 +6521,8 @@ with st.sidebar:
         for k, n in s.relics.items():
             r = RELICS[k]
             st.markdown(f"{r['icon']} **{r['name']}**{f' `x{n}`' if n > 1 else ''} `{r['grade']}`  \n"
-                        f"{r['desc'].replace(chr(10), ' ')}")
+                        f"{r['desc'].replace(chr(10), ' ')}"
+                        + (f"  \n다음 정화까지 {PURIFIER_EVERY - s.get('purifier_n', 0)}라운드" if k == "purifier" else ""))
     if s.curses:
         st.header("내 저주")
         for k, n in s.curses.items():
@@ -6799,7 +6939,7 @@ SCENE_CSS = """
 
 
 def _fast_css(css, rate):
-    """고속 모드용 장면 CSS: 눈덩이를 던지는 애니메이션(날아가기와 그에 맞춘 맞기·피하기)만 rate배로 (1/8, 유물 20개 이상이면 1/16)
+    """고속 모드용 장면 CSS: 눈덩이를 던지는 애니메이션(날아가기와 그에 맞춘 맞기·피하기)만 rate배로 (fast_rate)
     (회복·능력 피해·이모티콘·해골·제자리 흔들기는 그대로)"""
     throw = (".to-op", ".to-me", ".ball i {", ".late", ".second", ".hit", ".hop")
     def scale(line):
@@ -6809,7 +6949,7 @@ def _fast_css(css, rate):
     return "\n".join(scale(l) for l in css.split("\n"))
 
 
-SCENE_CSS_FAST = {r: _fast_css(SCENE_CSS, r) for r in (FAST_MODE, FAST_MODE / 2)}
+SCENE_CSS_FAST = {r: _fast_css(SCENE_CSS, r) for r in (FAST_MODE, *(FAST_MODE / m for _, m in FAST_RELICS))}
 _scene_css_sent = False                   # 이번 화면 그리기에서 장면 CSS를 이미 보냈는지
 
 
@@ -7065,7 +7205,7 @@ ECO_DRAIN_FRAMES = 1     # 절약 모드: 한 번에 반영
 
 
 def speed_mult():
-    """고속 모드면 1/8 (유물 20개 이상이면 1/16), 아니면 1"""
+    """고속 모드면 fast_rate(), 아니면 1"""
     return fast_rate() if s.get("fast") else 1.0
 
 
@@ -7075,7 +7215,7 @@ def animate(speed=1.0):
     big = max(abs(s.my_delta), abs(s.opp_delta))
     if big == 0:
         return
-    frames = min(big, ECO_DRAIN_FRAMES if s.get("eco") else FAST_DRAIN_FRAMES if s.get("fast") else DRAIN_FRAMES)
+    frames = min(big, ECO_DRAIN_FRAMES if s.get("eco") else (2 if fast_rate() <= FAST_MODE / 4 else FAST_DRAIN_FRAMES) if s.get("fast") else DRAIN_FRAMES)
     chunk = {who: max(1, -(-abs(s[f"{who}_delta"]) // frames)) for who in ("my", "opp")}
     interval = DRAIN_TIME * speed / frames     # speed 0.25: 4배 빠르게 (능력의 무게·피의 희생)
     while s.my_delta or s.opp_delta:
@@ -7116,7 +7256,7 @@ def run_queue(head, default):
     animate(speed_mult())                     # 끊겼던 변화가 있으면 마저 반영
     while s.queue:
         st_ = s.queue.pop(0)
-        if s.get("fast") and "do" not in st_:  # 고속 모드: 이 로그의 모든 대기 시간 1/8 (유물 20개 이상: 1/16)
+        if s.get("fast") and "do" not in st_:  # 고속 모드: 이 로그의 모든 대기 시간을 fast_rate배로
             st_ = {**st_, "speed": st_.get("speed", 1.0) * fast_rate()}
         if "do" in st_:
             s.head_msg = None
@@ -7641,6 +7781,10 @@ if s.get("gain_msg"):
     st.success(s.gain_msg)
     s.gain_msg = None
 
+# 정화자의 장갑이 발동한 라운드의 첫 턴: 고속 모드에서는 로그가 금방 지나가서 알림을 계속 띄워 둠
+if s.get("glove_msg") and s.turn == 1 and s.phase in ("show", "pick", "throw"):
+    st.success(s.glove_msg)
+
 # 눈보라: 레벨을 클리어하기 전까지 알림을 계속 띄워 둠 (장면 아래, "레벨 클리어!"와 같은 자리)
 if s.phase in ("show", "pick", "throw") and storm_stage():
     _b = 1 + ccount("stormup")
@@ -7882,6 +8026,8 @@ if s.phase == "clear":
         s.new_record = False                  # 한 번만 축하
     else:
         st.success(f"🎉 {s.level}라운드 클리어!" + gold_note())
+    if (rank_ := live_rank()):
+        st.info(f"🏅 내 최고기록 갱신 중! {game_mode()} 리더보드 {rank_}위")
     if s.get("curse_msg"):
         st.warning(s.curse_msg)
     if s.get("offer_all"):
@@ -8135,11 +8281,12 @@ if s.phase == "show":
             if st.button(" ", key=f"ballbtn_{i}", disabled=not can):
                 if s.mode == "ignite":
                     s.balls.pop(i)
+                    dbl_ = s.get("bless_dbl")         # 증폭 축복의 목걸이: 없앤 만큼 번호를 당김
+                    s.bless_dbl = None if dbl_ is None or dbl_ == i else dbl_ - (dbl_ > i)
                     if bless_on and rcount("flamebless") and relic_ab_owned("flamebless"):
-                        bm = 1 + eff("bless") // 100      # 불꽃의 축복: 남은 눈덩이에 축복 한 번 더
+                        bm = bless_mult()                 # 불꽃의 축복: 남은 눈덩이에 축복 한 번 더
                         s.balls = [{**x, "v": x["v"] * bm} for x in s.balls]
                         s.head_msg = "🎇 불꽃의 축복! 남은 눈덩이에 축복이 한 번 더 적용됐어요"
-                    s.bless_dbl = None
                     use_ability(s.mode_idx)
                     cancel_mode()
                     p = Plan()                        # 점화: 상대에게 즉시 피해
@@ -8148,7 +8295,7 @@ if s.phase == "show":
                         if rcount("ignitesear"):      # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
                             ex_ = extra_dmg(int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE))
                         n, cm, cursed = curse_hit(n0 + ex_, bonus=ex_)
-                        s.ignite_dmg = n              # 악마의 점화: 이번 턴 점화 피해 기억
+                        s.ignite_dmg = s.get("ignite_dmg", 0) + n   # 악마의 점화: 이번 턴 점화 피해 (두 번 쓰면 합침)
                         burn = " · " + inflict("burn", more_of("ignite", "n"), more_of("ignite", "p"))
                         p.step(("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
                                 else f"🔥 점화! 상대 피해 {n}") + burn, opp=-n, pause=0.6, fx="zap")
@@ -8537,10 +8684,13 @@ elif s.phase == "pick":
                        + "".join(" · " + t for t in tags) + extra,
                        my=-(cost + extra_my), pause=0.4, fx="hurt")
                 if rcount("demonflame") and s.get("ignite_dmg"):   # 악마의 점화: 점화 피해의 44444%
-                    fn = int(s.ignite_dmg * DEMON_BIG)
-                    s.opp_max_down = s.get("opp_max_down", 0) + fn  # 상대 최대체력 영구 감소
-                    p.step(f"🔥 악마의 점화! 상대 피해 {fn:,} · 상대 최대체력 영구 -{fn:,}",
-                           opp=-fn, pause=0.5, fx="zap")
+                    fn, full = int(s.ignite_dmg * (DEMON_BIG - 1)), None
+                    if ccount("shield"):                   # 저주 '생체보호막': 한 번에 최대체력의 60%까지
+                        full, fn = fn, min(fn, max(1, int(opp_max_hp(s.level) * SHIELD_CAP)))
+                    down = int(fn * DEVIL_MULT + 0.5) if rcount("devilstaff") else fn   # 악마의 지팡이까지 적용된 피해만큼
+                    s.opp_max_down = s.get("opp_max_down", 0) + down  # 상대 최대체력 영구 감소
+                    p.step(f"🔥 악마의 점화! {'생체보호막! ' if full and full > fn else ''}상대 피해 {fn:,}"
+                           f" · 상대 최대체력 영구 -{down:,}", opp=-fn, pause=0.5, fx="zap")
                     if p.dead("opp"):
                         p.do("clear")
                 s.queue += p.steps
