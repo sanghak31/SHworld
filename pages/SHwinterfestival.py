@@ -86,7 +86,13 @@ def draw_ball():
 
 
 MAGIC_FROM_LEVEL = 20       # 이 라운드부터 눈덩이에 무작위 마법이 붙을 수 있음 (듀얼 모드)
-MAGIC_P = 0.20              # 눈덩이마다 마법이 붙을 확률
+
+
+def magic_p(level):
+    """눈덩이마다 마법이 붙을 확률: 라운드 숫자 그대로 % (20라운드 20%, 50라운드 50%, 100라운드부터 100%)"""
+    return min(level, 100) / 100 if level >= MAGIC_FROM_LEVEL else 0
+
+
 MAGIC_RANDOM = ("bleeding", "burn", "poison", "slow", "weak", "broken", "swift", "wound")   # 저절로 붙는 마법
 MAGIC_LATE = ("slow", "weak", "broken", "swift", "wound")    # 저절로 붙는 마법 중 MAGIC_LATE_LEVEL 라운드부터 나오는 것
 MAGIC_LATE_LEVEL = 40
@@ -95,7 +101,7 @@ MAGIC_ENCHANT = ("bleeding", "poison", "burn")   # 능력 '마법 부여'로 고
 
 def with_magic(b):
     """새로 뽑은 눈덩이에 확률로 무작위 마법 하나를 붙임. b["magic"] = {종류: 효과 배수}"""
-    if s.level >= MAGIC_FROM_LEVEL and not is_classic() and random.random() < MAGIC_P:
+    if not is_classic() and random.random() < magic_p(s.level):
         b["magic"] = {random.choice([k for k in MAGIC_RANDOM if s.level >= MAGIC_LATE_LEVEL or k not in MAGIC_LATE]): 1}
     return b
 
@@ -6085,7 +6091,7 @@ def dex_screen():
         f'<div class="dx-sub">나와 상대 모두 걸릴 수 있고, 라운드가 끝나면 모두 사라져요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in STATUS.values())}</div>'
         f'<div class="dx-sec" id="dx-magic">마법 눈덩이 ({len(MAGIC)})</div>'
-        f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 {MAGIC_P * 100:.0f}% 확률로 마법이 붙어요. 둔화·약화·손상·신속·상처는 {MAGIC_LATE_LEVEL}라운드부터 나와요 (악의 표식은 악마와의 거래로만)</div>'
+        f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 라운드 숫자만큼의 확률로 마법이 붙어요 (20라운드 20%, 100라운드 100%). 둔화·약화·손상·신속·상처는 {MAGIC_LATE_LEVEL}라운드부터 나와요 (악의 표식은 악마와의 거래로만)</div>'
         f'<div class="dx-grid">{"".join(_dx("rnd mg-" + k, MAGIC_LABEL[k][0], MAGIC_LABEL[k][1] + " 마법", "마법", t) for k, t in MAGIC.items())}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
