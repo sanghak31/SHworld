@@ -2747,6 +2747,8 @@ CLASSIC_EXCLUDE = {"greed", "farming"}            # 클래식 모드에는 나�
 
 
 def clear_level():
+    if not is_classic():
+        play_clear(s.level)                            # 유저 관리의 '가장 최근 클리어' (듀얼 모드)
     if not is_classic() and s.level not in s.get("skipped_lv", []):   # 일일퀘스트
         day_played()
         day_add(clear=1, **({"r50": 1} if s.level >= 50 else {}))
@@ -3471,7 +3473,7 @@ def save_peek(code):
 # 계정은 구글 시트의 'users' 탭(없으면 users.json)에: 아이디, 소금값, 비밀번호 해시(PBKDF2), 가입일
 # 비밀번호 자체는 어디에도 저장하지 않음. 계정 저장 기록은 saves 탭에 '@아이디' 코드로 보관
 USER_SHEET = "users"
-USER_HEADER = ["아이디", "salt", "hash", "가입일", "마지막 로그인", "플레이 시간(초)", "마지막 플레이"]
+USER_HEADER = ["아이디", "salt", "hash", "가입일", "마지막 로그인", "플레이 시간(초)", "마지막 플레이", "최근 클리어"]
 USER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
 ID_MIN, ID_MAX, PW_MIN = 2, 12, 4
 PW_ROUNDS = 120_000
@@ -3599,6 +3601,14 @@ def play_tick():
         threading.Thread(target=play_flush, args=(_sheet_conf(),), daemon=True).start()
 
 
+def play_clear(level):
+    """가장 최근에 클리어한 라운드 (유저 관리용). 서버에만 적어 두고 1분마다 함께 저장"""
+    if s.get("user"):
+        box = _store()
+        with box["lock"]:
+            box.setdefault("play_clear", {})[s.user] = level
+
+
 def play_flush(conf):
     """모아 둔 플레이 시간을 시트(또는 파일)에 더함. st 함수를 쓰지 않음. 실패하면 다음에 다시"""
     box = _store()
@@ -3606,17 +3616,18 @@ def play_flush(conf):
         take = {u: int(v) for u, v in box["play_wait"].items() if v >= 1}
         for u, v in take.items():             # 1초 미만은 남겨 둠
             box["play_wait"][u] -= v
-        seen = dict(box.get("play_seen", {}))
+        seen, clear = dict(box.get("play_seen", {})), dict(box.get("play_clear", {}))
     try:
         if conf is not None:
             ws = _tab_wide(conf, USER_SHEET, USER_HEADER)
-            ids, old = ws.col_values(1), ws.col_values(6)
+            rows = [(list(r) + [""] * 8)[:8] for r in ws.get_all_values()]
+            ids = [r[0] for r in rows]
             cells = []
             for u, v in take.items():
                 if u in ids[1:]:
                     i = ids.index(u)
-                    cells.append({"range": f"F{i + 1}:G{i + 1}",
-                                  "values": [[play_num(old[i] if i < len(old) else 0) + v, seen.get(u, "")]]})
+                    cells.append({"range": f"F{i + 1}:H{i + 1}",
+                                  "values": [[play_num(rows[i][5]) + v, seen.get(u, rows[i][6]), clear.get(u, rows[i][7])]]})
             if cells:
                 ws.batch_update(cells, value_input_option="RAW")
         else:
@@ -3625,7 +3636,8 @@ def play_flush(conf):
             for u, v in take.items():
                 if u in data:
                     data[u]["play"] = data[u].get("play", 0) + v
-                    data[u]["seen"] = seen.get(u, "")
+                    data[u]["seen"] = seen.get(u, data[u].get("seen", ""))
+                    data[u]["clear"] = clear.get(u, data[u].get("clear", ""))
             with open(USER_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
     except Exception:
@@ -5080,7 +5092,7 @@ def adm_load():
     """모든 회원의 정보 (비밀번호 관련 값은 꺼내지 않음)"""
     conf = _sheet_conf()
     if conf is not None:
-        users = [((list(r) + [""] * 7)[0], *(list(r) + [""] * 7)[3:7])
+        users = [((list(r) + [""] * 8)[0], *(list(r) + [""] * 8)[3:8])
                  for r in _tab_wide(conf, USER_SHEET, USER_HEADER).get_all_values()[1:]]
         pots = {r[0]: r[1] for r in _tab(conf, POT_SHEET, POT_HEADER).get_all_values()[1:] if len(r) > 1}
     else:
@@ -5090,7 +5102,8 @@ def adm_load():
                     return json.load(f)
             except FileNotFoundError:
                 return {}
-        users = [(k, u.get("date", ""), u.get("last", ""), u.get("play", 0), u.get("seen", "")) for k, u in read(USER_FILE).items()]
+        users = [(k, u.get("date", ""), u.get("last", ""), u.get("play", 0), u.get("seen", ""),
+                  u.get("clear", "")) for k, u in read(USER_FILE).items()]
         pots = read(POT_FILE)
     best = {}                                 # 리더보드의 듀얼 최고기록
     for r in _fetch_rows(conf):
@@ -5098,8 +5111,9 @@ def adm_load():
             best[r["계정"]] = max(best.get(r["계정"], 0), r["클리어 레벨"])
     wait = dict(_store().get("play_wait", {}))   # 아직 시트에 더하지 않은 플레이 시간
     now_seen = dict(_store().get("play_seen", {}))
+    now_clear = dict(_store().get("play_clear", {}))
     out = []
-    for uid, joined, last, play, seen in users:
+    for uid, joined, last, play, seen, clear in users:
         if not uid:
             continue
         try:
@@ -5107,10 +5121,11 @@ def adm_load():
         except Exception:                     # 기록이 깨진 회원이 있어도 나머지는 보여줌
             pot = pot_parse(None)
         runs = [int(x) for x in pot["runs"].values()]
+        recent = now_clear.get(uid) or play_num(clear) or (runs[-1] if runs else 0)   # 기록 전이면 마지막으로 끝낸 판
         out.append({"아이디": uid, "가입 날짜": joined or "-", "마지막 로그인": last or "-",
                     "마지막 플레이": now_seen.get(uid) or seen or "-",
                     "플레이 시간(분)": (play_num(play) + int(wait.get(uid, 0))) // 60,
-                    "최고 라운드": max([best.get(uid, 0)] + runs), "최근 판 라운드": runs[-1] if runs else 0,
+                    "최고 라운드": max([best.get(uid, 0), recent] + runs), "가장 최근 클리어": recent,
                     "총 PP 획득량": pot["total"], "보유 PP": pot["snp"]})
     return out
 
@@ -5738,7 +5753,7 @@ def quest_screen():
                 f'<div class="dq-l">{rows}</div></div>', unsafe_allow_html=True)
 
 
-ADM_STATS = ("플레이 시간(분)", "최고 라운드", "최근 판 라운드", "총 PP 획득량", "보유 PP")
+ADM_STATS = ("플레이 시간(분)", "최고 라운드", "가장 최근 클리어", "총 PP 획득량", "보유 PP")
 
 
 def adm_stats(rows):
@@ -5791,7 +5806,8 @@ def user_admin_screen():
                         f"- 🕓 마지막 로그인: **{html_escape(u['마지막 로그인']) if u['마지막 로그인'] != '-' else '기록 없음'}**\n"
                         f"- 🎮 마지막 플레이: **{html_escape(u['마지막 플레이']) if u['마지막 플레이'] != '-' else '기록 없음'}**\n"
                         f"- ⏱️ 플레이 시간: **{u['플레이 시간(분)']:,}분**\n"
-                        f"- 🌊 최고 라운드: **{u['최고 라운드']:,}** (최근 판: {u['최근 판 라운드']:,})\n"
+                        f"- 🌊 최고 라운드: **{u['최고 라운드']:,}**\n"
+                        f"- 🏁 가장 최근 클리어: **{u['가장 최근 클리어']:,}라운드**\n"
                         f"- 💎 총 PP 획득량: **{u['총 PP 획득량']:,}** (지금 보유: {u['보유 PP']:,})"
                         + (f"\n- 📮 아직 안 받은 PP: **{left:,}**" if left else ""))
         if s.get("adm_clear"):                # 보낸 메시지는 지움 (다음 회원에게 실수로 보내지 않게)
