@@ -1924,6 +1924,21 @@ WEAK_MULT = 0.5                 # 약화: 던지는 눈덩이 피해 50% 감소
 # 마법: 종류 → 눈덩이가 맞으면 주는 효과 설명 (이름·아이콘은 STATUS와 같음)
 MAGIC_TURNS = 2                 # 둔화·약화·손상 마법: 2스택
 MAGIC_LABEL = {**{k: v[:2] for k, v in STATUS.items()}, "swift": ("⚡", "신속")}   # 마법: (아이콘, 이름)
+MAGIC_BG = {   # 마법 눈덩이 카드의 배경색 (마법이 여러 개면 가장 최근에 붙은 마법의 색)
+    "poison": "#D3F0D0", "bleeding": "#FFD9DB", "burn": "#FFE3BF", "wound": "#FAD3E4", "swift": "#FFF6AE",
+    "slow": "#E3D6CD", "weak": "#EAF2AE", "broken": "#C9D3DA", "devil": "#DDD0F2",
+}
+
+
+def magic_cls(magic):
+    """가장 최근에 붙은 마법의 배경색 클래스 (마법이 없으면 빈 글자)"""
+    last = next((k for k in reversed(magic or {}) if k in MAGIC_BG), None)
+    return f"mg mg-{last}" if last else ""
+
+
+MAGIC_CSS = ("<style>" + " ".join(f".mg-{k} {{ background: {c} !important; }}" for k, c in MAGIC_BG.items())
+             + " .sb-card.mg .tag { color: #37474F !important; } .sb-card.mg.mine .tag { color: #B71C1C !important; }"
+               " .sb-card.mg.opp .tag { color: #0D47A1 !important; }</style>")
 MAGIC = {**{k: f"맞으면 눈덩이의 피해량만큼 {STATUS[k][1]}에 걸려요" for k in ("bleeding", "burn", "poison", "wound")},
          **{k: f"맞으면 {STATUS[k][1]} {MAGIC_TURNS}에 걸려요" for k in TURN_STATUS},
          "swift": "던지는 쪽의 둔화를 없애고 이번 턴에 먼저 던져요",
@@ -2113,7 +2128,7 @@ def enchant_ball(i, kinds):
     magic = dict(b.get("magic") or {})
     pct = eff("enchant") * (2 if magic and rcount("enchstack") else 1)   # 중첩 마법 증폭
     for k in kinds:
-        magic[k] = magic[k] * 2 if k in magic else 1
+        magic[k] = magic.pop(k) * 2 if k in magic else 1   # 다시 넣어서 가장 최근 마법이 맨 뒤에 오게
     s.balls[i] = {**b, "v": int(b["v"] * (100 + pct) / 100 + 0.5), "magic": magic, "ench": True}
 
 
@@ -4805,6 +4820,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "🎨 마법 눈덩이마다 배경색 추가 (마법이 2개 이상이면 가장 최근에 부여한 마법의 색)",
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
         "📜 일일퀘스트 추가: 퀘스트로 MP를 모아 PP 상자를 열 수 있음 (로그인 필요)",
         "🔴 출석체크, 일일퀘스트, 우편함에 받을 것이 있으면 빨간 점으로 표시",
@@ -6047,7 +6063,7 @@ def dex_cast_pair(k):
 
 def dex_screen():
     """모든 능력의 설명을 보여주는 도감"""
-    st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
+    st.markdown(TITLE_CSS + DEX_CSS.rstrip() + MAGIC_CSS, unsafe_allow_html=True)
     nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
            ("special", "🎲 특별 능력"), ("status", "☠️ 상태이상"), ("magic", "🔮 마법 눈덩이"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
            ("unique", "🗝️ 고유 유물"), ("collab", "🌈 초월 고유 유물"),
@@ -6074,7 +6090,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in STATUS.values())}</div>'
         f'<div class="dx-sec" id="dx-magic">마법 눈덩이 ({len(MAGIC)})</div>'
         f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 {MAGIC_P * 100:.0f}% 확률로 마법이 붙어요 (악의 표식은 악마와의 거래로만)</div>'
-        f'<div class="dx-grid">{"".join(_dx("rnd", MAGIC_LABEL[k][0], MAGIC_LABEL[k][1] + " 마법", "마법", t) for k, t in MAGIC.items())}</div>'
+        f'<div class="dx-grid">{"".join(_dx("rnd mg-" + k, MAGIC_LABEL[k][0], MAGIC_LABEL[k][1] + " 마법", "마법", t) for k, t in MAGIC.items())}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
@@ -6441,7 +6457,7 @@ CARD_CSS = """
 }
 </style>
 """
-st.markdown(CARD_CSS, unsafe_allow_html=True)
+st.markdown(CARD_CSS.rstrip() + MAGIC_CSS, unsafe_allow_html=True)
 
 
 def ball_text(b):
@@ -8084,7 +8100,7 @@ if s.phase == "show":
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
         with cols[i].container(key=f"ballcard_{i}"):
-            cls = f"{b['t']} still" + (" sel" if i in s.sel else "")
+            cls = f"{b['t']} still" + (" sel" if i in s.sel else "") + " " + magic_cls(b.get("magic"))
             name = ("✨ " if bless_on else "") + ball_name(shown(b), i)
             st.markdown(card_html(i, ball_text(shown(b)), "show", name, cls),
                         unsafe_allow_html=True)
@@ -8357,7 +8373,11 @@ elif s.phase == "pick":
                 label += f" {icon_}"
         return label
 
-    with st.container(key="ballrow"):
+    _bg = [f".st-key-pick{i} button {{ background: {MAGIC_BG[c[6:]]} !important; color: #12263F !important; }}"
+           for i in s.detected if i < n_balls for c in [magic_cls(s.balls[i].get("magic"))] if c]
+    with st.container(key="ballrow"):         # 정보를 아는 마법 눈덩이는 고르는 버튼도 같은 배경색
+        if _bg:
+            st.html("<style>" + " ".join(_bg) + "</style>")
         cols = st.columns(3)
         for i in range(n_balls):
             if s.mode == "detect":
@@ -8497,7 +8517,7 @@ elif s.phase == "pick":
                         lost = lose_max_hp(amt)
                         extra = f" · 👹 추가 사용! 최대체력 -{lost}"
                 p = Plan()
-                p.step(f"👿 악마와의 거래! 체력 {cost + extra_my} 잃음 · 모든 눈덩이 피해 +{boost:,}% · 이번 눈덩이에 악의 표식"
+                p.step(f"👿 악마와의 거래! 체력 -{cost + extra_my}! 모든 눈덩이 피해 +{boost:,}% &악의 표식 부여"
                        + "".join(" · " + t for t in tags) + extra,
                        my=-(cost + extra_my), pause=0.4, fx="hurt")
                 if rcount("demonflame") and s.get("ignite_dmg"):   # 악마의 점화: 점화 피해의 44444%
@@ -8555,7 +8575,7 @@ elif s.phase == "throw":
     for i, b in enumerate(s.balls):
         if i in s.my_idxs:
             swapped = "내가 고른 눈덩이" + (" · 🔄 교체" if s.swap_from is not None else "")
-            cols[i].markdown(card_html(i, my_text[i], "mine", swapped + mg_tag(my_mg[i])), unsafe_allow_html=True)
+            cols[i].markdown(card_html(i, my_text[i], "mine", swapped + mg_tag(my_mg[i]), magic_cls(my_mg[i])), unsafe_allow_html=True)
         elif i == s.ai_idx:
             tag = "상대가 고른 눈덩이"
             hit_ = "".join(v[0] for v in TRAPS.values() if i == s.get(v[2]))
@@ -8563,12 +8583,12 @@ elif s.phase == "throw":
                 tag += f" · {hit_} 함정!"
             if reflect:
                 tag += " · 🪞 반사"
-            cols[i].markdown(card_html(i, ai_text, "opp", tag + mg_tag(ai_mg)), unsafe_allow_html=True)
+            cols[i].markdown(card_html(i, ai_text, "opp", tag + mg_tag(ai_mg), magic_cls(ai_mg)), unsafe_allow_html=True)
         elif i == s.get("burned_idx"):            # 눈덩이 화형
             cols[i].markdown(card_html(i, "♨️", "rest", "소멸한 상대 눈덩이"), unsafe_allow_html=True)
         else:
             cols[i].markdown(card_html(i, ball_text(b) if not s.throw_pending else str(b["v"]), "rest",
-                                       "아무도 안 고른 눈덩이" + mg_tag(b.get("magic"))),
+                                       "아무도 안 고른 눈덩이" + mg_tag(b.get("magic")), magic_cls(b.get("magic"))),
                              unsafe_allow_html=True)
 
     # 눈덩이와 능력 사이에 던지기 버튼
