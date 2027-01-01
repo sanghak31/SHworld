@@ -848,7 +848,7 @@ RELICS = {
     "coldblood": {"name": "냉각 혈", "icon": "🩵", "grade": "전설", "price": 35000, "stack": False,
                  "desc": "빙결의 지속시간 동안\n적의 회복 효과가\n50% 감소합니다"},
     "supercool": {"name": "초냉각의 장갑", "icon": "🧊", "grade": "신화", "price": 90000, "stack": False,
-                 "desc": "빙결의 지속시간이\n1턴 증가합니다"},
+                 "desc": "빙결의 피해증가 효과의\n지속시간이\n1턴 증가합니다"},
     "frostheal": {"name": "동결 치료", "icon": "💚", "grade": "영웅", "price": 14000, "stack": False,
                  "desc": "동결된 눈덩이를 고를시\n체력을 10 회복합니다"},
     "frostmark": {"name": "얼음 표식", "icon": "❄️", "grade": "전설", "price": 55000, "stack": False,
@@ -1119,8 +1119,13 @@ def relic_kind(k):
 
 
 def frozen():
-    """지금 빙결 상태인지 (빙결을 켰거나, 초냉각의 장갑으로 이어지는 턴)"""
-    return any(s.abilities[i] == "freeze" for i in s.get("active", ())) or s.get("freeze_carry", False)
+    """지금 빙결 상태인지 (이번 턴에 빙결을 켬)"""
+    return any(s.abilities[i] == "freeze" for i in s.get("active", ()))
+
+
+def freeze_hurt():
+    """빙결의 피해 증가 효과가 적용되는 턴인지 (빙결 중이거나, 초냉각의 장갑으로 이어지는 다음 턴)"""
+    return frozen() or s.get("freeze_carry", False)
 
 
 def relic_ab_owned(k):
@@ -2414,7 +2419,7 @@ def start_level(level):
     s.plague_until = 0                    # 역병 수류탄이 지속되는 마지막 턴
     s.dots = []                           # 소각의 불꽃·역병 수류탄·불꽃 함정: 다음 턴들에 줄 피해
     s.status = {"my": {}, "opp": {}}      # 상태이상은 라운드가 끝나면 모두 사라짐
-    s.freeze_carry = False                # 초냉각의 장갑: 다음 턴까지 빙결
+    s.freeze_carry = False                # 초냉각의 장갑: 다음 턴까지 빙결의 피해 증가 효과만 이어짐
     s.freeze_weak = False                 # 저주의 빙결: 다음 적 피해 -50%
     s.slam_msg = None
     s.curse_msg = None
@@ -2562,6 +2567,7 @@ def reset_game():
     s.gold, s.gold_gain = 0, 0            # 골드 (무한모드부터 사용)
     s.reroll_n, s.boost_n = 0, 0          # 리롤·강화를 한 횟수 (비용이 계속 오름, 한 판 동안 유지)
     s.creroll_n, s.cskip_n = 0, 0         # 저주 리롤·저주 스킵을 한 횟수
+    s.creroll_visit = 0                   # 이번 저주 라운드에 쓴 무료 저주 리롤 (잠재력 '저주 리롤 제공')
     s.creroll_free_used, s.cskip_free_used = 0, 0   # 잠재력 무료 저주 리롤·스킵을 쓴 횟수
     s.gift_done, s.gift_choose, s.gift_msg = False, None, None   # 잠재력: 상점의 인심
     s.relics = {}                         # 가진 유물 {유물: 개수}
@@ -2712,12 +2718,12 @@ def end_round():
         for i in cand[:extra_cd]:
             s.cd[i] = max(0, s.cd[i] - 1)
     was_frozen = frozen()
-    carry = rcount("supercool") > 0 and any(s.abilities[i] == "freeze" for i in s.active)   # 초냉각의 장갑
+    carry = rcount("supercool") > 0 and was_frozen   # 초냉각의 장갑
     before = storm_stage()
     s.turn += 1
     new_round()
     s.freeze_carry = carry
-    if was_frozen and not carry and rcount("freezecurse"):   # 저주의 빙결: 빙결이 끝나면 다음 적 피해 -50%
+    if was_frozen and rcount("freezecurse"):   # 저주의 빙결: 빙결이 끝나면 다음 적 피해 -50%
         s.freeze_weak = True
     after = storm_stage()
     if after != before:                       # 눈보라 시작 / 강해짐 알림
@@ -2898,6 +2904,7 @@ def clear_level():
         s.phase = "shop"
     if s.phase in ("clear", "shop") and is_curse_level(s.level) and not is_classic():
         s.curse_offer = make_curse_offer()
+        s.creroll_visit = 0                            # 잠재력 '저주 리롤 제공': 저주 라운드마다 다시 채움
         s.curse_left = curses_per_round(s.level)       # 이번 라운드에 고를 저주 수 (80레벨부터 2개, 90레벨부터 3개)
         s.curse_msg = None
         if s.curse_offer:
@@ -3047,9 +3054,15 @@ def boost_cost():
     return int(BOOST_BASE * BOOST_UP ** s.get("boost_n", 0) * price_mult() + 0.5)
 
 
+def curse_reroll_visit():
+    """이번 저주 라운드에 남은 무료 저주 리롤 (잠재력 '저주 리롤 제공': 저주 라운드마다 다시 채워짐)"""
+    return max(0, has_node("3-2-4") + has_node("3-2-4-1") + has_node("3-2-4-1-1") - s.get("creroll_visit", 0))
+
+
 def curse_reroll_free():
-    """잠재력 '마녀의 인심': 이번 판에서 남은 무료 저주 리롤 수"""
-    return has_node("3-2-1") + has_node("3-2-1-1") + has_node("3-2-1-1-1") - s.get("creroll_free_used", 0)
+    """남은 무료 저주 리롤: 저주 라운드마다 주는 것 + 한 판에 한 번씩인 '마녀의 인심'"""
+    return curse_reroll_visit() + max(0, has_node("3-2-1") + has_node("3-2-1-1") + has_node("3-2-1-1-1")
+                                      - s.get("creroll_free_used", 0))
 
 
 def curse_skip_free():
@@ -4098,6 +4111,9 @@ POT_NODES = {
     "3-2-3": ("📉", "저주 리롤 가격 증가 감소", "저주 리롤의 가격 증가폭이 10% 감소합니다", 40000),
     "3-2-3-1": ("📉", "상급 저주 리롤 가격 증가 감소", "저주 리롤의 가격 증가폭이 15% 더 감소합니다", 625200),
     "3-2-3-1-1": ("📉", "최종 저주 리롤 가격 증가 감소", "저주 리롤의 가격 증가폭이 25% 더 감소합니다", 3829500),
+    "3-2-4": ("🆓", "저주 리롤 제공", "저주 라운드 승리시 첫 저주 리롤이 무료가 됩니다", 600000),
+    "3-2-4-1": ("🆓", "추가 저주 리롤 제공", "저주 라운드 승리시 두번째 저주 리롤이 무료가 됩니다", 5800000),
+    "3-2-4-1-1": ("🆓", "최종 저주 리롤 제공", "저주 라운드 승리시 세번째 저주 리롤이 무료가 됩니다", 46583000),
     "3-3":   ("⏭️", "저주 스킵 할인", "저주 스킵의 가격이 10% 감소합니다", 10000),
     "3-3-1": ("🕊️", "마녀의 자비", "첫 저주 스킵은 무료가 됩니다", 80000),
     "3-3-1-1": ("🕊️", "추가 마녀의 자비", "두번째 저주 스킵도 무료가 됩니다", 250000),
@@ -5022,6 +5038,7 @@ def board_screen():
 NOTICES = [
     ("2027-01-02", [
         "🏅 실시간 랭킹: 로그인하고 내 최고기록을 넘으면, 게임이 끝나지 않아도 라운드를 깰 때마다 리더보드가 바뀜",
+        "🆓 마녀 트리에 저주 리롤 제공 노드 3개 추가: 저주 라운드마다 저주 리롤이 최대 3번 무료",
     ]),
     ("2027-01-01", [
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
@@ -7494,8 +7511,8 @@ def compute_throw():
     if "focus" in act and rcount("focusamp"):     # 증폭 사격: 치명타 피해 +200%
         c["crit_mult"] += FOCUSAMP_CRIT
     # 빙결 강화: 상대가 받는 피해 배율 (치명타 배율과 곱해서 적용)
-    c["freeze_mult"] = (100 + eff("freeze")) / 100 if frozen() else 1
-    if frozen() and devil_on and rcount("demonfreeze"):        # 악마의 빙결: 적이 받는 피해 +444%
+    c["freeze_mult"] = (100 + eff("freeze")) / 100 if freeze_hurt() else 1
+    if freeze_hurt() and devil_on and rcount("demonfreeze"):        # 악마의 빙결: 적이 받는 피해 +444%
         c["freeze_mult"] = round(c["freeze_mult"] * DEMON_444, 2)
     if "focus" in act and rcount("focusweak"):    # 약점 분석 사격: 받는 피해 +20%
         c["freeze_mult"] = round(c["freeze_mult"] * FOCUSWEAK_RATE, 2)
@@ -7602,7 +7619,7 @@ def resolve_throw(skip_me=False):
         total = c["total"]
         crit = random.random() < c["crit_p"]                 # 치명타: 2배 (+ 초과 확률만큼)
         fz = c["freeze_mult"] > 1                            # 빙결 강화·약점 분석 사격: 받는 피해 증가
-        fz_name = "약점 분석" if not (frozen() and eff("freeze")) else "빙결"
+        fz_name = "약점 분석" if not (freeze_hurt() and eff("freeze")) else "빙결"
         # 배율은 곱해서 적용 (예: 치명타 2배 x 빙결 1.5배 = 3배), 소수점은 반올림
         m = round((c["crit_mult"] if crit else 1) * c["freeze_mult"], 2)
         if crit and "bloodlust" in c["act"]:                  # 살기의 축복: 치명타면 피해 더 증가
@@ -7889,9 +7906,11 @@ if s.phase == "curse":
     if s.get("shop_msg"):
         st.warning(s.shop_msg)
     cr, cs = curse_reroll_cost(), curse_skip_cost()
-    if st.button(f"🔄 저주 리롤 ({cr:,}골드)" if cr or curse_reroll_free() <= 0 else "🔄 저주 리롤 (🎁 무료)",
+    if st.button(f"🔄 저주 리롤 ({cr:,}골드)" if cr or curse_reroll_free() <= 0 else f"🔄 저주 리롤 (🎁 무료 · {curse_reroll_free()}번 남음)",
                  key="bigbtn_curse_reroll", use_container_width=True, disabled=s.gold < cr):
-        if curse_reroll_free() > 0:               # 마녀의 인심: 무료 (가격도 오르지 않음)
+        if curse_reroll_visit() > 0:              # 저주 리롤 제공: 다시 채워지는 것부터 씀 (가격도 오르지 않음)
+            s.creroll_visit = s.get("creroll_visit", 0) + 1
+        elif curse_reroll_free() > 0:             # 마녀의 인심: 무료 (가격도 오르지 않음)
             s.creroll_free_used = s.get("creroll_free_used", 0) + 1
         else:
             spend_gold(cr)
