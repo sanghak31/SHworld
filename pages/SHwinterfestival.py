@@ -1447,10 +1447,11 @@ CURSE_FIRST = 10            # 첫 저주: 레벨 10 클리어
 # (간격: 5 두 번 → 4 세 번 → 2 네 번 → 그 뒤로는 매 레벨)
 CURSE_GAPS = [5, 5, 4, 4, 4, 2, 2, 2, 2]
 CURSE_DOUBLE_LEVEL = 80     # 이 레벨부터는 매 라운드 저주를 2개 고름
+CURSE_TRIPLE_LEVEL = 90     # 이 레벨부터는 매 라운드 저주를 3개 고름
 
 
 def curses_per_round(level):
-    return 2 if level >= CURSE_DOUBLE_LEVEL else 1
+    return 3 if level >= CURSE_TRIPLE_LEVEL else 2 if level >= CURSE_DOUBLE_LEVEL else 1
 
 
 def is_curse_level(level):
@@ -2870,7 +2871,7 @@ def clear_level():
         s.phase = "shop"
     if s.phase in ("clear", "shop") and is_curse_level(s.level) and not is_classic():
         s.curse_offer = make_curse_offer()
-        s.curse_left = curses_per_round(s.level)       # 이번 라운드에 고를 저주 수 (80레벨부터 2개)
+        s.curse_left = curses_per_round(s.level)       # 이번 라운드에 고를 저주 수 (80레벨부터 2개, 90레벨부터 3개)
         s.curse_msg = None
         if s.curse_offer:
             s.phase = "curse"
@@ -6094,7 +6095,7 @@ def dex_screen():
         f'<div class="dx-grid">{"".join(dex_relic(k) for k in relic_order(normal))}</div>'
         f'{dex_unique_relics()}'
         f'<div class="dx-sec" id="dx-curse">저주 ({len(CURSES)})</div>'
-        f'<div class="dx-sub">10, 15, 20, 24, 28 ... 라운드를 클리어할 때마다 저주를 하나 골라야 해요</div>'
+        f'<div class="dx-sub">10, 15, 20, 24, 28 ... 라운드를 클리어할 때마다 저주를 하나 골라야 해요 (80라운드부터 2개, 90라운드부터 3개)</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", c["icon"], c["name"], "저주", curse_desc(k)) for k, c in CURSES.items())}</div>',
         unsafe_allow_html=True,
     )
