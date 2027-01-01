@@ -1968,9 +1968,9 @@ def magic_name(magic):
 
 
 def my_magic(i):
-    """내가 던질 눈덩이 i의 마법 (악마와의 거래를 쓴 턴의 첫 눈덩이에는 악의 표식이 더해짐)"""
+    """내가 던질 눈덩이 i의 마법 (악마와의 거래를 쓴 턴에 던지는 모든 눈덩이에는 악의 표식이 더해짐)"""
     m = dict(s.balls[i].get("magic") or {})
-    if s.get("devil_turn_n") and s.my_idxs and i == s.my_idxs[0]:
+    if s.get("devil_turn_n") and i in s.my_idxs:
         m["devil"] = s.devil_turn_n
     return m
 
@@ -7515,7 +7515,7 @@ def compute_throw():
     c["act"] = act
     pebble = eff("pebble")                                     # 상시
     devil_on = "devildeal" in s.get("ab_used_turn", [])        # 이번 턴 악마와의 거래를 썼는지
-    rock = eff("rock") if "rock" in act else 0                 # 첫 번째 눈덩이에만
+    rock = eff("rock") if "rock" in act else 0                 # 던지는 모든 눈덩이에 (양손잡이면 각각)
     if rock and devil_on and rcount("demonrock"):             # 악마의 짱돌
         rock = int(rock * DEMON_BIG)
     padding = eff("padding") if "padding" in act else 0
@@ -7546,10 +7546,10 @@ def compute_throw():
         if i in s.get("radar_found", []) and (rcount("radaramp") or s.get("radar_all")):   # 증폭 레이더
             base = int(base * (100 + RADARAMP_RATE) / 100 + 0.5)
         # 눈보라 → 그 위에 자갈돌·짱돌·교체 추가피해 (표시는 합쳐서 하나: 1+11)
-        plus = storm_val(base) - base + pebble + (rock if first else 0) + swap_bonus
+        plus = storm_val(base) - base + pebble + rock + swap_bonus
         if first and rcount("yeti") and storm_stage() and not s.get("yeti_used"):   # 설인의 형상
             plus += YETI_PLUS * rcount("yeti")
-        if not (rock and first) and split_used < split_n and split_v:   # 분열 짱돌
+        if not rock and split_used < split_n and split_v:   # 분열 짱돌
             plus += split_v
             split_used += 1
         if s.get("sac_lost"):                 # 피의 희생: 잃은 체력 1당 피해 증가
@@ -7574,7 +7574,7 @@ def compute_throw():
             plus = int((base + plus) * DEMON_44 + 0.5) - base
         if devil_on and b.get("merged") and rcount("demonmerge"):  # 악마의 결합
             plus = int((base + plus) * DEMON_44 + 0.5) - base
-        if b.get("ench") and first and s.get("devil_turn_n") and rcount("demonench"):   # 악마의 마법 부여
+        if b.get("ench") and s.get("devil_turn_n") and rcount("demonench"):   # 악마의 마법 부여
             plus = int((base + plus) * DEMON_444 + 0.5) - base
         if b.get("ench") and "magicup" in act and combo_on("greatench"):   # 대마법 부여 증폭: +300%
             plus = (base + plus) * 4 - base
