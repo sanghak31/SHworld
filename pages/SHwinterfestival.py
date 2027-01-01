@@ -3593,7 +3593,7 @@ def log_in(uid, pw):
     return True, f"👋 {uid}님, 어서 오세요!"
 
 
-# ---- 플레이 시간 (로그인한 회원이 게임 화면에 있던 시간)
+# ---- 플레이 시간 (로그인한 회원이 처음 화면·메뉴·게임 등 어느 화면이든 있던 시간)
 # 서버에 모아 뒀다가 PLAY_FLUSH초마다 모든 회원의 몫을 한 번에 시트에 더함 (시트를 자주 쓰지 않게, 게임이 느려지지 않게 뒤에서)
 PLAY_GAP = 120                  # 아무것도 안 누른 시간은 한 번에 최대 2분까지만 플레이로 셈 (자리를 비운 시간 제외)
 PLAY_FLUSH = 60                 # 플레이 시간과 마지막 플레이를 저장하는 간격(초): 모든 회원 몫을 1분에 한 번만
@@ -3609,17 +3609,19 @@ def play_num(v):
 def play_tick():
     """화면이 바뀔 때마다 불러서, 지난번부터 흐른 시간을 플레이 시간에 더함"""
     now, last = time.time(), s.get("play_last")
-    on = bool(s.get("user")) and s.screen == "game" and s.get("phase") not in (None, "lose")
+    on = bool(s.get("user"))                  # 처음 화면, 도감, 게임 등 모든 화면
     s.play_last = now if on else None
     box = _store()
     with box["lock"]:
         wait = box.setdefault("play_wait", {})
         if on:                                # 마지막 플레이: 서버에만 적어 두고 1분마다 함께 저장
-            box.setdefault("play_seen", {})[s.user] = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+            stamp = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+            if box.setdefault("play_seen", {}).get(s.user) != stamp:
+                box["play_seen"][s.user] = stamp
+                box.setdefault("play_new", set()).add(s.user)   # 잠깐 들어왔다 나가도 시각은 저장
         if last and s.get("user"):
             wait[s.user] = wait.get(s.user, 0) + min(max(now - last, 0), PLAY_GAP)
-        gap = PLAY_FLUSH if on else 10        # 게임 화면을 떠나면 바로 저장
-        go = any(v >= 1 for v in wait.values()) and not box.get("play_busy") and now - box.get("play_t", 0) >= gap
+        go = (any(v >= 1 for v in wait.values()) or box.get("play_new")) and not box.get("play_busy") and now - box.get("play_t", 0) >= PLAY_FLUSH
         if go:
             box["play_busy"] = True
     if go:
@@ -3641,6 +3643,9 @@ def play_flush(conf):
         take = {u: int(v) for u, v in box["play_wait"].items() if v >= 1}
         for u, v in take.items():             # 1초 미만은 남겨 둠
             box["play_wait"][u] -= v
+        for u in box.get("play_new", ()):
+            take.setdefault(u, 0)
+        box["play_new"] = set()
         seen, clear = dict(box.get("play_seen", {})), dict(box.get("play_clear", {}))
     try:
         if conf is not None:
@@ -3669,6 +3674,7 @@ def play_flush(conf):
         with box["lock"]:
             for u, v in take.items():
                 box["play_wait"][u] = box["play_wait"].get(u, 0) + v
+            box.setdefault("play_new", set()).update(take)
     finally:
         box["play_t"], box["play_busy"] = time.time(), False
 
@@ -5857,7 +5863,7 @@ def user_admin_screen():
                 s.adm_ask = None
                 st.rerun()
     st.subheader("전체 회원")
-    st.caption("칸 제목을 누르면 순서대로 볼 수 있어요. 플레이 시간과 마지막 플레이는 이 기능을 넣은 뒤부터, 1분마다 기록돼요.")
+    st.caption("칸 제목을 누르면 순서대로 볼 수 있어요. 플레이 시간과 마지막 플레이는 이 기능을 넣은 뒤부터, 처음 화면을 포함한 모든 화면에서 1분마다 기록돼요.")
     st.dataframe(s.adm_list, use_container_width=True, hide_index=True)
 
 
