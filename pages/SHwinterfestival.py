@@ -756,7 +756,7 @@ RELICS = {
     "sand":     {"name": "모래", "icon": "⏳", "grade": "일반", "price": 2000, "stack": True,
                  "desc": "자갈돌 첨가의 피해량\n증가량이 100% 증가합니다"},
     "farmrest": {"name": "농부의 쉼터", "icon": "🛖", "grade": "전설", "price": 45000, "stack": False,
-                 "desc": "파밍시 체력을 5 회복하고\n최대체력을 1 얻습니다"},
+                 "desc": "파밍시 체력을 10 회복하고\n최대체력을 2 얻습니다"},
     "giantsword": {"name": "거인학살자의 검", "icon": "🗡️", "grade": "신화", "price": 120000, "stack": False,
                    "desc": "라운드 시작시\n적과 나의 체력 차이의\n40%만큼 피해를 줍니다"},
     "padding2": {"name": "2겹 패딩", "icon": "🥼", "grade": "영웅", "price": 12000, "stack": False,
@@ -1062,7 +1062,7 @@ RELIC_AB.update({      # 상태이상·마법 능력의 고유 유물
 RELIC_AB_BONUS = 0.5            # 관련 상시 능력이 있으면 중요도 +50%
 UNIQUE_AB_BONUS = 1.5           # 고유 유물: 그 사용 능력이 있으면 중요도 +150%
 REDCLOAK_MULT = 10              # 붉은 망토: 받은 피해의 10배 골드
-FARMREST_HEAL, FARMREST_MAX = 5, 1   # 농부의 쉼터: 파밍시 회복 / 최대체력 (1개마다)
+FARMREST_HEAL, FARMREST_MAX = 10, 2   # 농부의 쉼터: 파밍시 회복 / 최대체력 (1개마다)
 GIANTSWORD_RATE = 0.4           # 거인학살자의 검: 라운드 시작시 체력 차이의 40%
 PADLEATHER_RATE = 0.5           # 패딩 가죽: 패딩 착용시 상대 피해 -50%
 ROCKSPLIT_RATE, ROCKSPLIT_N = 0.2, 2   # 분열 짱돌: 다음 눈덩이 2개에 짱돌 20%
@@ -2627,6 +2627,14 @@ def use_ability(idx):
 
 
 FAST_MODE = 1 / 8          # 고속 모드: 모든 로그가 8배 빠르게
+FAST_RELICS = 20           # 유물이 이만큼 이상이면 고속 모드의 속도가 2배 (16배 빠르게)
+
+
+def fast_rate():
+    """고속 모드의 대기 시간 배율: 1/8, 유물이 20개 이상이면 1/16"""
+    return FAST_MODE / 2 if relic_total() >= FAST_RELICS else FAST_MODE
+
+
 POP_TIME = 1.0          # 이모티콘 이펙트 길이(초)
 DEATH_TIME = 1.4        # 사망 모션(해골) 길이(초)
 
@@ -6319,7 +6327,7 @@ if not s.get("modes_hidden"):                 # 모드 목록을 숨기면 버�
         st.button("🔋 절약 모드 ON" if s.get("eco") else "🪫 절약 모드 OFF", key="sv_eco",
                   on_click=toggle_eco, use_container_width=True, type="primary" if s.get("eco") else "secondary")
     with st.container(key="fastmode"):        # 고속 모드 켜기/끄기
-        st.button("⚡ 고속 모드 ON" if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
+        st.button(("⚡⚡ 고속 모드 ON" if fast_rate() < FAST_MODE else "⚡ 고속 모드 ON") if s.get("fast") else "🐢 고속 모드 OFF", key="sv_fast",
                   on_click=toggle_fast, use_container_width=True, type="primary" if s.get("fast") else "secondary")
 gold_panel()                                  # 왼쪽 빈 공간 나의 골드
 
@@ -6790,18 +6798,18 @@ SCENE_CSS = """
 """
 
 
-def _fast_css(css):
-    """고속 모드용 장면 CSS: 눈덩이를 던지는 애니메이션(날아가기와 그에 맞춘 맞기·피하기)만 1/8로
+def _fast_css(css, rate):
+    """고속 모드용 장면 CSS: 눈덩이를 던지는 애니메이션(날아가기와 그에 맞춘 맞기·피하기)만 rate배로 (1/8, 유물 20개 이상이면 1/16)
     (회복·능력 피해·이모티콘·해골·제자리 흔들기는 그대로)"""
     throw = (".to-op", ".to-me", ".ball i {", ".late", ".second", ".hit", ".hop")
     def scale(line):
         if "animation" not in line or not any(t in line for t in throw):
             return line
-        return re.sub(r"(?<![\w.-])(\d+(?:\.\d+)?)s\b", lambda m: f"{float(m.group(1)) * FAST_MODE:.3g}s", line)
+        return re.sub(r"(?<![\w.-])(\d+(?:\.\d+)?)s\b", lambda m: f"{float(m.group(1)) * rate:.3g}s", line)
     return "\n".join(scale(l) for l in css.split("\n"))
 
 
-SCENE_CSS_FAST = _fast_css(SCENE_CSS)
+SCENE_CSS_FAST = {r: _fast_css(SCENE_CSS, r) for r in (FAST_MODE, FAST_MODE / 2)}
 _scene_css_sent = False                   # 이번 화면 그리기에서 장면 CSS를 이미 보냈는지
 
 
@@ -6864,7 +6872,7 @@ def draw_scene(fx=None, ball="snow"):
         return
     if not _scene_css_sent:
         scene_css_ph.markdown("<style>.st-key-scenecss { display: none; }</style>"
-                              + (SCENE_CSS_FAST if s.get("fast") else SCENE_CSS), unsafe_allow_html=True)
+                              + (SCENE_CSS_FAST[fast_rate()] if s.get("fast") else SCENE_CSS), unsafe_allow_html=True)
         _scene_css_sent = True
     scene_ph.markdown(
         f'<div class="sc s{stage}" data-n="{time.time()}">{flakes}'
@@ -7057,8 +7065,8 @@ ECO_DRAIN_FRAMES = 1     # 절약 모드: 한 번에 반영
 
 
 def speed_mult():
-    """고속 모드면 1/8, 아니면 1"""
-    return FAST_MODE if s.get("fast") else 1.0
+    """고속 모드면 1/8 (유물 20개 이상이면 1/16), 아니면 1"""
+    return fast_rate() if s.get("fast") else 1.0
 
 
 def animate(speed=1.0):
@@ -7108,8 +7116,8 @@ def run_queue(head, default):
     animate(speed_mult())                     # 끊겼던 변화가 있으면 마저 반영
     while s.queue:
         st_ = s.queue.pop(0)
-        if s.get("fast") and "do" not in st_:  # 고속 모드: 이 로그의 모든 대기 시간 1/8
-            st_ = {**st_, "speed": st_.get("speed", 1.0) * FAST_MODE}
+        if s.get("fast") and "do" not in st_:  # 고속 모드: 이 로그의 모든 대기 시간 1/8 (유물 20개 이상: 1/16)
+            st_ = {**st_, "speed": st_.get("speed", 1.0) * fast_rate()}
         if "do" in st_:
             s.head_msg = None
             if st_["do"] == "end" and s.opp_hp + s.opp_delta <= 0 and s.my_hp + s.my_delta > 0:
@@ -8650,7 +8658,7 @@ elif s.phase == "throw":
                         s.queue.append({"msg": f"🤑 탐욕의 악마! 체력 {dmg} 잃음", "my": -dmg,
                                         "opp": 0, "pause": 0.4, "fx": "hurt"})
                 s.throw_pending = True                # 던지기 잠금
-                if rcount("farmrest"):                # 농부의 쉼터: 최대체력 +1 (회복은 아래에서)
+                if rcount("farmrest"):                # 농부의 쉼터: 최대체력 +2 (회복은 아래에서)
                     s.my_max += FARMREST_MAX * rcount("farmrest")
                 p = Plan()
                 if not p.dead("my"):
