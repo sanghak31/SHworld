@@ -1908,16 +1908,16 @@ def extra_dmg(n):
 # ---------------------------------------------------------------- 상태이상 (나와 상대 모두, 라운드가 끝날 때까지)
 STATUS = {   # 종류: (아이콘, 이름, 칩 색, 설명)
     "vuln":   ("🎯", "취약", "#FFFACE", "스택 1당 모든 받는 피해가\n1% 증가합니다"),
-    "slow":   ("🐌", "둔화", "#E7ECEE", "스택 1당 1턴 지속\n지속시간 동안\n먼저 던질 수 없습니다"),
+    "slow":   ("🐌", "둔화", "#E7ECEE", "먼저 던질 수 없습니다\n눈덩이를 던지고 나면\n스택이 1 감소합니다"),
     "devil":  ("👿", "악의 표식", "#E8E2F4", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입고\n스택 1당 모든 받는 피해가\n1 증가합니다"),
-    "weak":   ("🥀", "약화", "#EEF6E4", "스택 1당 1턴 지속\n지속시간 동안 던지는\n눈덩이의 피해가\n50% 감소합니다"),
-    "broken": ("💢", "손상", "#FFD5C8", "스택 1당 1턴 지속\n지속시간 동안 모든 받는\n피해가 50% 증가합니다"),
+    "weak":   ("🥀", "약화", "#EEF6E4", "던지는 눈덩이의 피해가\n50% 감소합니다\n눈덩이를 던지고 나면\n스택이 1 감소합니다"),
+    "broken": ("💢", "손상", "#FFD5C8", "모든 받는 피해가\n50% 증가합니다\n눈덩이를 던지고 나면\n스택이 1 감소합니다"),
     "wound":  ("🩹", "상처", "#FFE6DE", "스택 1당 모든 받는 피해가\n1 증가합니다"),
     "bleeding": ("🩸", "출혈", "#FFE6E8", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막을 무시합니다"),
     "burn":   ("🔥", "화염", "#FFF0D8", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
     "poison": ("☠️", "중독", "#F0DEF3", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n중독이 준 피해의 10%만큼\n눈덩이의 피해량이 감소합니다\n(최대 90%)"),
 }
-TURN_STATUS = ("slow", "weak", "broken")   # 턴이 끝날 때마다 1씩 줄어드는 상태이상 (나머지는 라운드 끝까지)
+TURN_STATUS = ("slow", "weak", "broken")   # 걸린 쪽이 눈덩이를 던지고 나면 1씩 줄어드는 상태이상 (나머지는 라운드 끝까지)
 BURN_SHIELD = 5                 # 화염: 보호막에는 5배
 POISON_RATE = 0.1               # 중독: 중독으로 잃은 체력의 10%만큼 이번 눈덩이 피해 감소 (50 잃으면 -5)
 POISON_MAX = 0.9                # 중독: 눈덩이 피해 감소 최대 90%
@@ -1927,8 +1927,8 @@ WEAK_MULT = 0.5                 # 약화: 던지는 눈덩이 피해 50% 감소
 MAGIC_TURNS = 2                 # 둔화·약화·손상 마법: 2스택
 MAGIC_LABEL = {**{k: v[:2] for k, v in STATUS.items()}, "swift": ("⚡", "신속")}   # 마법: (아이콘, 이름)
 MAGIC_BG = {   # 마법 눈덩이 카드의 배경색 (마법이 여러 개면 가장 최근에 붙은 마법의 색)
-    "poison": "#E7F7E5", "bleeding": "#FFEAEB", "burn": "#FFF0DC", "wound": "#FCE7F0", "swift": "#FFFAD2",
-    "slow": "#F0E8E4", "weak": "#F3F8D2", "broken": "#E1E7EB", "devil": "#ECE5F8",
+    "poison": "#F3FBF2", "bleeding": "#FFF4F5", "burn": "#FFF8EE", "wound": "#FEF3F8", "swift": "#FFFCE8",
+    "slow": "#F8F4F2", "weak": "#F9FCE8", "broken": "#F0F3F5", "devil": "#F6F2FC",
 }
 
 
@@ -2148,14 +2148,14 @@ def take_up(who, n):
     return (n * 3 + 1) // 2 if st_n(who, "broken") else n
 
 
-def status_turn_end():
-    """턴이 끝나면 둔화·약화·손상이 1씩 줄어듦"""
-    for box in (s.get("status") or {}).values():
-        for k in TURN_STATUS:
-            if box.get(k, 0) > 1:
-                box[k] -= 1
-            else:
-                box.pop(k, None)
+def status_thrown(who, had):
+    """who가 눈덩이를 던지고 나면 둔화·약화·손상이 1씩 줄어듦. had: 던지기 전에 걸려 있던 것만 (반사로 방금 걸린 것은 제외)"""
+    box = (s.get("status") or {}).get(who, {})
+    for k in had:
+        if box.get(k, 0) > 1:
+            box[k] -= 1
+        else:
+            box.pop(k, None)
 
 
 def status_copy():
@@ -2670,7 +2670,6 @@ def storm_val(v, opp=False):
 
 
 def end_round():
-    status_turn_end()
     s.opp_shield = 0                          # 턴이 끝나면 보호막은 모두 사라짐
     if not rcount("canteen"):                 # 수통: 나는 보호막을 잃지 않음
         s.my_shield = 0
@@ -4829,6 +4828,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "🐌 둔화, 약화, 손상이 턴이 끝날 때가 아니라 눈덩이를 던지고 난 뒤에 1 감소하도록 변경",
         "☠️ 중독 변경: 눈덩이의 피해량이 중독이 준 피해의 10%만큼 감소 (최대 90%)",
         "🎨 마법 눈덩이마다 배경색 추가 (마법이 2개 이상이면 가장 최근에 부여한 마법의 색)",
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
@@ -6397,7 +6397,7 @@ CARD_CSS = """
     align-items: center; justify-content: center; position: relative;
 }
 .sb-card .big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: #000; }
-.sb-card .tag { font-size: 0.95rem; font-weight: 700; margin-top: 4px; }
+.sb-card .tag { font-size: 0.95rem; font-weight: 700; margin-top: 4px; text-align: center; line-height: 1.35; word-break: keep-all; }
 .sb-card.flip { animation: sbflip 0.8s ease; background: #fff; }
 .sb-card.still { animation: none; }
 .sb-card.mine { border-color: #e53935; }
@@ -7584,6 +7584,14 @@ def resolve_throw(skip_me=False):
                         return True
         return False
 
+    def throw(who):
+        """한쪽이 던지고, 던진 쪽의 둔화·약화·손상을 1 줄임 (던지지 않았으면 그대로). 누군가 쓰러지면 True"""
+        had = [k for k in TURN_STATUS if st_n(who, k)]
+        over = my_part() if who == "my" else opp_part()
+        if not over and (c["my_final"] if who == "my" else c["ai_attack"]):
+            status_thrown(who, had)
+        return over
+
     if c["ai_attack"] and s.get("freeze_weak"):
         s.freeze_weak = False                                 # 저주의 빙결은 한 번만
     swift = ccount("swift") and s.turn == 1               # 저주 '신속': 첫 턴은 상대가 먼저
@@ -7605,9 +7613,9 @@ def resolve_throw(skip_me=False):
         opp_first, first_msg = True, "🐌 둔화! 상대가 먼저 던져요"
     if c["ai_attack"] and opp_first:                      # 선제 타격: 상대가 먼저 던짐
         p.step(first_msg, pause=0.6)
-        if opp_part() or my_part():
+        if throw("opp") or throw("my"):
             return p.steps
-    elif my_part() or opp_part():
+    elif throw("my") or throw("opp"):
         return p.steps
     if rcount("potato") and 0 < p.hp["my"] < p.my_max:       # 감자: 턴 종료시 회복
         h, _ = curse_heal(POTATO_HP * rcount("potato"), p.hp["my"])
@@ -8384,11 +8392,7 @@ elif s.phase == "pick":
                 label += f" {icon_}"
         return label
 
-    _bg = [f".st-key-pick{i} button {{ background: {MAGIC_BG[c[6:]]} !important; color: #12263F !important; }}"
-           for i in s.detected if i < n_balls for c in [magic_cls(s.balls[i].get("magic"))] if c]
-    with st.container(key="ballrow"):         # 정보를 아는 마법 눈덩이는 고르는 버튼도 같은 배경색
-        if _bg:
-            st.html("<style>" + " ".join(_bg) + "</style>")
+    with st.container(key="ballrow"):
         cols = st.columns(3)
         for i in range(n_balls):
             if s.mode == "detect":
@@ -8579,16 +8583,21 @@ elif s.phase == "throw":
     if not s.throw_pending and s.get("halluc_on") and s.my_idxs and s.ai_idx is not None:   # 환각: 마법 정보도 뒤바뀜
         my_mg[s.my_idxs[0]], ai_mg = ai_mg, my_mg[s.my_idxs[0]]
 
+    kinds = [BALL_KIND.get(b["t"], "눈덩이") for b in s.balls]   # 눈덩이 / 얼음덩이 / 거대 눈덩이 / 거대 얼음덩이
+    if not s.throw_pending and s.get("halluc_on") and s.my_idxs and s.ai_idx is not None:   # 환각: 종류도 뒤바뀌어 보임
+        m0 = s.my_idxs[0]
+        kinds[m0], kinds[s.ai_idx] = kinds[s.ai_idx], kinds[m0]
+
     def mg_tag(magic):
         return f"<br>{magic_icons(magic)}" if magic else ""
 
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
         if i in s.my_idxs:
-            swapped = "내가 고른 눈덩이" + (" · 🔄 교체" if s.swap_from is not None else "")
+            swapped = f"내가 고른 {kinds[i]}" + (" · 🔄 교체" if s.swap_from is not None else "")
             cols[i].markdown(card_html(i, my_text[i], "mine", swapped + mg_tag(my_mg[i]), magic_cls(my_mg[i])), unsafe_allow_html=True)
         elif i == s.ai_idx:
-            tag = "상대가 고른 눈덩이"
+            tag = f"상대가 고른 {kinds[i]}"
             hit_ = "".join(v[0] for v in TRAPS.values() if i == s.get(v[2]))
             if hit_:
                 tag += f" · {hit_} 함정!"
@@ -8596,10 +8605,10 @@ elif s.phase == "throw":
                 tag += " · 🪞 반사"
             cols[i].markdown(card_html(i, ai_text, "opp", tag + mg_tag(ai_mg), magic_cls(ai_mg)), unsafe_allow_html=True)
         elif i == s.get("burned_idx"):            # 눈덩이 화형
-            cols[i].markdown(card_html(i, "♨️", "rest", "소멸한 상대 눈덩이"), unsafe_allow_html=True)
+            cols[i].markdown(card_html(i, "♨️", "rest", f"소멸한 상대 {kinds[i]}"), unsafe_allow_html=True)
         else:
             cols[i].markdown(card_html(i, ball_text(b) if not s.throw_pending else str(b["v"]), "rest",
-                                       "아무도 안 고른 눈덩이" + mg_tag(b.get("magic")), magic_cls(b.get("magic"))),
+                                       f"아무도 안 고른 {kinds[i]}" + mg_tag(b.get("magic")), magic_cls(b.get("magic"))),
                              unsafe_allow_html=True)
 
     # 눈덩이와 능력 사이에 던지기 버튼
