@@ -88,13 +88,15 @@ def draw_ball():
 MAGIC_FROM_LEVEL = 20       # 이 라운드부터 눈덩이에 무작위 마법이 붙을 수 있음 (듀얼 모드)
 MAGIC_P = 0.20              # 눈덩이마다 마법이 붙을 확률
 MAGIC_RANDOM = ("bleeding", "burn", "poison", "slow", "weak", "broken", "swift", "wound")   # 저절로 붙는 마법
+MAGIC_LATE = ("slow", "weak", "broken")    # 저절로 붙는 마법 중 MAGIC_LATE_LEVEL 라운드부터 나오는 것
+MAGIC_LATE_LEVEL = 40
 MAGIC_ENCHANT = ("bleeding", "poison", "burn")   # 능력 '마법 부여'로 고를 수 있는 마법
 
 
 def with_magic(b):
     """새로 뽑은 눈덩이에 확률로 무작위 마법 하나를 붙임. b["magic"] = {종류: 효과 배수}"""
     if s.level >= MAGIC_FROM_LEVEL and not is_classic() and random.random() < MAGIC_P:
-        b["magic"] = {random.choice(MAGIC_RANDOM): 1}
+        b["magic"] = {random.choice([k for k in MAGIC_RANDOM if s.level >= MAGIC_LATE_LEVEL or k not in MAGIC_LATE]): 1}
     return b
 
 
@@ -4828,6 +4830,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "🔮 둔화, 약화, 손상 눈덩이는 40라운드부터 등장하도록 변경",
         "🐌 둔화, 약화, 손상이 턴이 끝날 때가 아니라 눈덩이를 던지고 난 뒤에 1 감소하도록 변경",
         "☠️ 중독 변경: 눈덩이의 피해량이 중독이 준 피해의 10%만큼 감소 (최대 90%)",
         "🎨 마법 눈덩이마다 배경색 추가 (마법이 2개 이상이면 가장 최근에 부여한 마법의 색)",
@@ -6099,7 +6102,7 @@ def dex_screen():
         f'<div class="dx-sub">나와 상대 모두 걸릴 수 있고, 라운드가 끝나면 모두 사라져요</div>'
         f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in STATUS.values())}</div>'
         f'<div class="dx-sec" id="dx-magic">마법 눈덩이 ({len(MAGIC)})</div>'
-        f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 {MAGIC_P * 100:.0f}% 확률로 마법이 붙어요 (악의 표식은 악마와의 거래로만)</div>'
+        f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 {MAGIC_P * 100:.0f}% 확률로 마법이 붙어요. 둔화·약화·손상은 {MAGIC_LATE_LEVEL}라운드부터 나와요 (악의 표식은 악마와의 거래로만)</div>'
         f'<div class="dx-grid">{"".join(_dx("rnd mg-" + k, MAGIC_LABEL[k][0], MAGIC_LABEL[k][1] + " 마법", "마법", t) for k, t in MAGIC.items())}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
@@ -6936,7 +6939,7 @@ def status_row(who):
     view = (s.get("st_view") or {}).get(who, {})
     chips = "".join(
         f'<span title="{html_escape(desc.replace(chr(10), " "))}" style="background:{color};color:#212121;border-radius:999px;'
-        f'padding:2px 10px;font-size:14px;font-weight:800;white-space:nowrap">{icon} {name} {view[k]:,}</span>'
+        f'padding:2px 10px;font-size:14px;font-weight:800;white-space:nowrap">{icon} {name} {abcd(view[k])}</span>'
         for k, (icon, name, color, desc) in STATUS.items() if view.get(k, 0) > 0)
     return f'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 90px">{chips}</div>' if chips else ""
 
