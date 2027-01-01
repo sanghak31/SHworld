@@ -184,10 +184,10 @@ ABILITIES = {
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        more=lambda lv: {"n": 10 * lv, "m": 4 * lv, "k": 5 * lv},
-        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n출혈 {n}을 주고 출혈 2배\n던지기 전에 {m} 피해와\n출혈 {k}, 출혈 20% 증폭",
+        more=lambda lv: {"n": 10 * lv, "p": 100 * lv, "m": 4 * lv, "k": 5 * lv, "q": 20 * lv},
+        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n출혈 {n}, 출혈 {p}% 증폭\n던지기 전에 {m} 피해와\n출혈 {k}, 출혈 {q}% 증폭",
         up_name="가시 함정 강화",
-        up="가시 함정의 피해 {a}→{b}\n출혈 {n1}→{n2}"),
+        up="가시 함정의 피해 {a}→{b}\n출혈 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
         eff=lambda lv: stamina_gain() * lv,           # 1단계마다 최대 체력 +20 (덤벨이 있으면 더)
@@ -199,10 +199,10 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        more=lambda lv: {"n": 8 * lv},
-        desc="고른 눈덩이를 없애고\n상대에게 {v} 피해와\n화염 {n}을 준 다음\n화염을 50% 증폭합니다",
+        more=lambda lv: {"n": 8 * lv, "p": 50 * lv},
+        desc="고른 눈덩이를 없애고\n상대에게 {v} 피해와\n화염 {n}을 준 다음\n화염을 {p}% 증폭합니다",
         up_name="점화 강화",
-        up="점화의 피해 {a}→{b}\n화염 {n1}→{n2}"),
+        up="점화의 피해 {a}→{b}\n화염 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
         eff=lambda lv: 10 * (lv - 1),                 # 반사된 눈덩이 피해 +10%씩
@@ -298,17 +298,17 @@ ABILITIES = {
     "plague": dict(
         name="역병 수류탄", icon="🦠", kind="shuffle", cd=4,
         eff=lambda lv: 5 * lv,
-        more=lambda lv: {"n": 5 * lv, "m": 2 * lv},
-        desc="즉시 {v} 피해와 중독 {n}을\n주고 중독을 50% 증폭\n다음 두 턴 시작시\n{m} 피해와 중독 {m}을 주고\n중독을 20% 증폭합니다",
+        more=lambda lv: {"n": 5 * lv, "p": 50 * lv, "m": 2 * lv, "q": 20 * lv},
+        desc="즉시 {v} 피해와 중독 {n}을\n주고 중독을 {p}% 증폭\n다음 두 턴 시작시\n{m} 피해와 중독 {m}을 주고\n중독을 {q}% 증폭합니다",
         up_name="역병 수류탄 강화",
-        up="역병 수류탄의 피해 {a}→{b}\n중독 {n1}→{n2}"),
+        up="역병 수류탄의 피해 {a}→{b}\n중독 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "dagger": dict(
         name="단검 투척", icon="🔪", kind="shuffle", cd=3,
         eff=lambda lv: 3 * lv,
-        more=lambda lv: {"n": 10 * lv},
-        desc="즉시 {v} 피해와\n출혈 {n}을 준 다음\n출혈을 50% 증폭합니다",
+        more=lambda lv: {"n": 10 * lv, "p": 50 * lv},
+        desc="즉시 {v} 피해와\n출혈 {n}을 준 다음\n출혈을 {p}% 증폭합니다",
         up_name="단검 투척 강화",
-        up="단검 투척의 피해 {a}→{b}\n출혈 {n1}→{n2}"),
+        up="단검 투척의 피해 {a}→{b}\n출혈 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "enchant": dict(
         name="마법 부여", icon="🧙", kind="shuffle", cd=5,
         eff=lambda lv: 100 * lv,
@@ -318,17 +318,17 @@ ABILITIES = {
     "rattrap": dict(
         name="쥐 함정", icon="🐀", kind="pre", cd=4,
         eff=lambda lv: 8 * lv,
-        more=lambda lv: {"n": 10 * lv},
-        desc="고른 눈덩이에 설치하고\n그 눈덩이의 피해 절반\n상대가 고르면 {v} 피해와\n중독 {n}을 주고 중독 2배",
+        more=lambda lv: {"n": 10 * lv, "p": 100 * lv},
+        desc="고른 눈덩이에 설치하고\n그 눈덩이의 피해 절반\n상대가 고르면 {v} 피해와\n중독 {n}을 주고\n중독을 {p}% 증폭합니다",
         up_name="쥐 함정 강화",
-        up="쥐 함정의 피해 {a}→{b}\n중독 {n1}→{n2}"),
+        up="쥐 함정의 피해 {a}→{b}\n중독 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "firetrap": dict(
         name="불꽃 함정", icon="🧨", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,
-        more=lambda lv: {"n": 10 * lv, "m": 3 * lv, "k": 4 * lv},
-        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n화염 {n}을 주고 화염 2배\n다음 두 턴 시작시 {m} 피해와\n화염 {k}, 화염 20% 증폭",
+        more=lambda lv: {"n": 10 * lv, "p": 100 * lv, "m": 3 * lv, "k": 4 * lv, "q": 20 * lv},
+        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n화염 {n}, 화염 {p}% 증폭\n다음 두 턴 시작시 {m} 피해와\n화염 {k}, 화염 {q}% 증폭",
         up_name="불꽃 함정 강화",
-        up="불꽃 함정의 피해 {a}→{b}\n화염 {n1}→{n2}"),
+        up="불꽃 함정의 피해 {a}→{b}\n화염 {n1}→{n2}\n증폭 {p1}%→{p2}%"),
     "magicup": dict(
         name="마법 강화", icon="🔮", kind="post", cd=4,
         eff=lambda lv: 100 * lv,
@@ -1879,7 +1879,7 @@ def inflict(kind, n, amp=0):
     msg = add_status("opp", kind, n)
     if amp:
         amp_status("opp", kind, amp)
-        msg += f" → {amp}% 증폭 ({st_n('opp', kind):,})"
+        msg += f" → {amp:,}% 증폭 ({st_n('opp', kind):,})"
     return msg
 
 
@@ -4494,6 +4494,7 @@ NOTICES = [
         "🔮 20라운드부터 마법이 붙은 눈덩이 등장",
         "🔆 새 능력: 역병 수류탄, 단검 투척, 마법 부여, 쥐 함정, 불꽃 함정, 마법 강화",
         "🔥 점화, 가시 함정, 악마와의 거래 개편",
+        "📈 출혈·화염·중독을 주는 능력을 강화하면 증폭도 증가",
         "🌌 확장 트리 추가: 사용 능력을 종류별로 하나씩 더 가질 수 있음",
         "💬 문의에 제작자의 답장 기능 추가 (문의하기 탭에서 확인)",
         "💎 PP 획득량 노드 조정: 추가 40% → 30%, 상급 60% → 40%, 최상급 80% → 60%",
@@ -6433,7 +6434,7 @@ def resolve_throw(skip_me=False):
         """상대의 눈덩이 (누군가 쓰러지면 True)"""
         ai_b, keep = c["ai_b"], 1
         if c["ai_attack"] and s.get("trap_hit"):      # 가시 함정이 발동한 턴: 상대가 던지기 전에 한 번 더
-            if strike(p, "🌵 가시에 찔렸어요!", more_of("trap", "m"), "bleeding", more_of("trap", "k"), 20, pause=0.4):
+            if strike(p, "🌵 가시에 찔렸어요!", more_of("trap", "m"), "bleeding", more_of("trap", "k"), more_of("trap", "q"), pause=0.4):
                 return True
         if c["ai_attack"]:
             over_, keep = status_tick(p, "opp")   # 상태이상: 상대가 던지기 전
@@ -7040,7 +7041,7 @@ if s.phase == "show":
                             ex_ = extra_dmg(int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE))
                         n, cm, cursed = curse_hit(n0 + ex_, bonus=ex_)
                         s.ignite_dmg = n              # 악마의 불꽃: 이번 턴 점화 피해 기억
-                        burn = " · " + inflict("burn", more_of("ignite", "n"), 50)
+                        burn = " · " + inflict("burn", more_of("ignite", "n"), more_of("ignite", "p"))
                         p.step(("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
                                 else f"🔥 점화! 상대 피해 {n}") + burn, opp=-n, pause=0.6, fx="zap")
                         if p.dead("opp"):
@@ -7135,9 +7136,9 @@ if s.phase == "show":
                 p = Plan()
                 if not p.dead("my"):                  # 스킬의 무게로 쓰러졌으면 생략
                     if k_ == "dagger":
-                        strike(p, "🔪 단검 투척!", eff(k_), "bleeding", more_of(k_, "n"), 50)
-                    elif not strike(p, "🦠 역병 수류탄!", eff(k_), "poison", more_of(k_, "n"), 50):
-                        add_status_dot(k_, more_of(k_, "m"), "poison", more_of(k_, "m"), 20)
+                        strike(p, "🔪 단검 투척!", eff(k_), "bleeding", more_of(k_, "n"), more_of(k_, "p"))
+                    elif not strike(p, "🦠 역병 수류탄!", eff(k_), "poison", more_of(k_, "n"), more_of(k_, "p")):
+                        add_status_dot(k_, more_of(k_, "m"), "poison", more_of(k_, "m"), more_of(k_, "q"))
                     s.queue += p.steps
             elif s.abilities[clicked] == "merge" and rcount("mergeall") and len(s.balls) >= 3:
                 merge_balls(list(range(len(s.balls))))   # 초결합: 3개 모두 결합 + 새 눈덩이 2개
@@ -7216,7 +7217,7 @@ elif s.phase == "pick":
             if rcount("trapsmash"):                   # 강타 가시: 최대 체력의 10% 추가피해
                 ex_ += extra_dmg(int(opp_max_hp(s.level) * SMASH_MAX_RATE))
             n, cm, cursed = curse_hit(n0 + ex_, bonus=ex_)
-            bleed_ = " · " + inflict("bleeding", more_of("trap", "n"), 100)
+            bleed_ = " · " + inflict("bleeding", more_of("trap", "n"), more_of("trap", "p"))
             p.step(("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
                     else f"🌵 가시 함정 발동! 상대 피해 {n}") + bleed_, opp=-n, pause=0.5, fx="zap")
             s.trap_hit = True                         # 가시 박힌 짱돌용
@@ -7235,12 +7236,12 @@ elif s.phase == "pick":
         for k_, kind_ in (("rattrap", "poison"), ("firetrap", "burn")):   # 쥐 함정·불꽃 함정
             if s.get(TRAPS[k_][2]) is None or s.ai_idx != s.get(TRAPS[k_][2]):
                 continue
-            if strike(p, f"{TRAPS[k_][0]} {TRAPS[k_][1]} 발동!", eff(k_), kind_, more_of(k_, "n"), 100):
+            if strike(p, f"{TRAPS[k_][0]} {TRAPS[k_][1]} 발동!", eff(k_), kind_, more_of(k_, "n"), more_of(k_, "p")):
                 s.queue += p.steps
                 s.phase = "throw"
                 return
             if k_ == "firetrap":                      # 다음 두 턴 시작에도
-                add_status_dot(k_, more_of(k_, "m"), "burn", more_of(k_, "k"), 20)
+                add_status_dot(k_, more_of(k_, "m"), "burn", more_of(k_, "k"), more_of(k_, "q"))
         if rcount("frostheal") and any(s.balls[i].get("frost") for i in s.my_idxs) and p.hp["my"] < p.my_max:
             h, cursed = curse_heal(FROSTHEAL_HP, p.hp["my"])   # 동결 치료
             p.step(f"💚 동결 치료! 체력 {h} 회복", my=h, fx="heal")
