@@ -81,7 +81,19 @@ def draw_ball():
         v += ice_bonus(s.level) * GIANT_MULT
     elif t == "giant_ice":                   # 거대 눈덩이의 2배를 다시 2배 (기본 거대 얼음덩이 피해 2배)
         v += ice_bonus(s.level) * GIANT_MULT * 4
-    return {"v": v, "t": t}
+    return with_magic({"v": v, "t": t})
+
+
+MAGIC_FROM_LEVEL = 20       # 이 라운드부터 눈덩이에 무작위 마법이 붙을 수 있음 (듀얼 모드)
+MAGIC_P = 0.20              # 눈덩이마다 마법이 붙을 확률
+MAGIC_RANDOM = ("bleeding", "burn", "poison", "slow", "weak", "broken")   # 저절로 붙거나 마법 부여로 고를 수 있는 마법
+
+
+def with_magic(b):
+    """새로 뽑은 눈덩이에 확률로 무작위 마법 하나를 붙임. b["magic"] = {종류: 효과 배수}"""
+    if s.level >= MAGIC_FROM_LEVEL and not is_classic() and random.random() < MAGIC_P:
+        b["magic"] = {random.choice(MAGIC_RANDOM): 1}
+    return b
 
 
 def draw_giant():
@@ -91,7 +103,7 @@ def draw_giant():
     weights = now[-1] if now else [1] * len(values)
     vs = [(v, w) for v, w in zip(values, weights) if w > 0] or [(v, 1) for v in values]
     v = random.choices([x[0] for x in vs], weights=[x[1] for x in vs])[0]
-    return {"v": v + ice_bonus(s.level) * GIANT_MULT, "t": "giant"}
+    return with_magic({"v": v + ice_bonus(s.level) * GIANT_MULT, "t": "giant"})
 
 
 def ensure_giants():
@@ -172,9 +184,10 @@ ABILITIES = {
     "trap": dict(
         name="가시 함정", icon="🌵", kind="pre", cd=3,
         eff=lambda lv: 8 * lv,                        # 8 → 16 → 24 ...
-        desc="사용시 눈덩이를 고르고\n상대가 그 눈덩이를\n고르면 {v} 피해를 줍니다",
+        more=lambda lv: {"n": 10 * lv, "m": 4 * lv, "k": 5 * lv},
+        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n출혈 {n}을 주고 출혈 2배\n던지기 전에 {m} 피해와\n출혈 {k}, 출혈 20% 증폭",
         up_name="가시 함정 강화",
-        up="가시 함정의 피해량이\n{a}→{b}{ro} 증가합니다"),
+        up="가시 함정의 피해 {a}→{b}\n출혈 {n1}→{n2}"),
     "stamina": dict(
         name="체력 훈련", icon="💪", kind="passive", cd=0,
         eff=lambda lv: stamina_gain() * lv,           # 1단계마다 최대 체력 +20 (덤벨이 있으면 더)
@@ -186,9 +199,10 @@ ABILITIES = {
     "ignite": dict(
         name="점화", icon="🔥", kind="shuffle", cd=2,
         eff=lambda lv: 3 * lv,                        # 3 → 6 → 9 ...
-        desc="사용시 지정한\n눈덩이를 없애고\n상대에게 {v} 피해를 줍니다",
+        more=lambda lv: {"n": 8 * lv},
+        desc="고른 눈덩이를 없애고\n상대에게 {v} 피해와\n화염 {n}을 준 다음\n화염을 50% 증폭합니다",
         up_name="점화 강화",
-        up="점화의 피해량이 {a}→{b}{ro} 증가합니다"),
+        up="점화의 피해 {a}→{b}\n화염 {n1}→{n2}"),
     "reflect": dict(
         name="반사", icon="🪞", kind="post", cd=8,
         eff=lambda lv: 10 * (lv - 1),                 # 반사된 눈덩이 피해 +10%씩
@@ -277,10 +291,50 @@ ABILITIES = {
         up="위력 복제의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
     "devildeal": dict(
         name="악마와의 거래", icon="👿", kind="pre", cd=4,
-        eff=lambda lv: 200 * lv,                      # 모든 눈덩이 피해 +200% (강화 +400%)
-        desc="사용시 최대 체력의 44%\n만큼 체력을 잃고\n모든 눈덩이의 피해를\n{v}% 증가시킵니다",
+        eff=lambda lv: 100 * lv,                      # 모든 눈덩이 피해 +100% (강화 +200%)
+        desc="최대 체력의 44%를 잃고\n모든 눈덩이의 피해를\n{v}% 증가시킵니다\n이번에 던지는 눈덩이에\n악의 표식 마법을 부여합니다",
         up_name="악마와의 거래 강화",
         up="악마와의 거래의 피해량 증가량이\n{a}%→{b}%로 증가합니다"),
+    "plague": dict(
+        name="역병 수류탄", icon="🦠", kind="shuffle", cd=4,
+        eff=lambda lv: 5 * lv,
+        more=lambda lv: {"n": 5 * lv, "m": 2 * lv},
+        desc="즉시 {v} 피해와 중독 {n}을\n주고 중독을 50% 증폭\n다음 두 턴 시작시\n{m} 피해와 중독 {m}을 주고\n중독을 20% 증폭합니다",
+        up_name="역병 수류탄 강화",
+        up="역병 수류탄의 피해 {a}→{b}\n중독 {n1}→{n2}"),
+    "dagger": dict(
+        name="단검 투척", icon="🔪", kind="shuffle", cd=3,
+        eff=lambda lv: 3 * lv,
+        more=lambda lv: {"n": 10 * lv},
+        desc="즉시 {v} 피해와\n출혈 {n}을 준 다음\n출혈을 50% 증폭합니다",
+        up_name="단검 투척 강화",
+        up="단검 투척의 피해 {a}→{b}\n출혈 {n1}→{n2}"),
+    "enchant": dict(
+        name="마법 부여", icon="🧙", kind="shuffle", cd=5,
+        eff=lambda lv: 100 * lv,
+        desc="고른 눈덩이의 피해를\n{v}% 증가시키고\n마법 6종 중 하나를 부여\n(같은 마법이면 효과 2배)",
+        up_name="마법 부여 강화",
+        up="마법 부여의 피해 증가량이\n{a}%→{b}%로 증가합니다"),
+    "rattrap": dict(
+        name="쥐 함정", icon="🐀", kind="pre", cd=4,
+        eff=lambda lv: 8 * lv,
+        more=lambda lv: {"n": 10 * lv},
+        desc="고른 눈덩이에 설치하고\n그 눈덩이의 피해 절반\n상대가 고르면 {v} 피해와\n중독 {n}을 주고 중독 2배",
+        up_name="쥐 함정 강화",
+        up="쥐 함정의 피해 {a}→{b}\n중독 {n1}→{n2}"),
+    "firetrap": dict(
+        name="불꽃 함정", icon="🧨", kind="pre", cd=3,
+        eff=lambda lv: 8 * lv,
+        more=lambda lv: {"n": 10 * lv, "m": 3 * lv, "k": 4 * lv},
+        desc="고른 눈덩이에 설치하고\n상대가 고르면 {v} 피해와\n화염 {n}을 주고 화염 2배\n다음 두 턴 시작시 {m} 피해와\n화염 {k}, 화염 20% 증폭",
+        up_name="불꽃 함정 강화",
+        up="불꽃 함정의 피해 {a}→{b}\n화염 {n1}→{n2}"),
+    "magicup": dict(
+        name="마법 강화", icon="🔮", kind="post", cd=4,
+        eff=lambda lv: 100 * lv,
+        desc="이번에 던지는 나의\n눈덩이로 주는 상태이상의\n양이 {v}% 증가합니다",
+        up_name="마법 강화의 강화",
+        up="마법 강화의 상태이상\n증가량이 {a}%→{b}%로\n증가합니다"),
 }
 
 
@@ -398,7 +452,12 @@ def desc_of(k, lv=None):
         if current:
             v -= SLOW_P * ccount("slow")
         return a["desc"].format(v=min(max(v, 0), 100))
-    return a["desc"].format(v=eff(k, lv))
+    return a["desc"].format(v=eff(k, lv), **(a["more"](lv) if "more" in a else {}))
+
+
+def more_of(k, key):
+    """능력의 추가 수치 (상태이상 스택 등)"""
+    return ABILITIES[k]["more"](lv_of(k))[key]
 
 
 def up_desc_of(k, lv=None, step=1):
@@ -414,7 +473,9 @@ def up_desc_of(k, lv=None, step=1):
         return f"빙결 사용시 상대방이\n받는 피해 +{b_}% 증가"
     if k in BONUS_LABEL and a_ == 0:
         return f"{BONUS_LABEL[k]} +{b_}{'%' if k in ('merge', 'reflect') else ''}"
-    return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_))
+    more = ABILITIES[k].get("more")
+    extra = {f"{x}{i}": v for i, l in ((1, lv), (2, lv + step)) for x, v in more(l).items()} if more else {}
+    return ABILITIES[k]["up"].format(a=a_, b=b_, ro=josa_ro(b_), **extra)
 
 
 def agile_dodge():
@@ -676,7 +737,7 @@ RELICS = {
     "yeti": {"name": "설인의 형상", "icon": "🦍", "grade": "영웅", "price": 20000, "stack": True,
                  "desc": "눈보라가 찾아올시\n나의 첫번째 눈덩이의\n피해량이 1000 증가합니다"},
     "roguedagger": {"name": "도적의 단검", "icon": "🔪", "grade": "영웅", "price": 18000, "stack": False,
-                 "desc": "회피시 적에게\n최대체력의 4%만큼의\n피해를 입힙니다"},
+                 "desc": "회피시 적에게\n최대체력의 4%만큼의\n추가피해를 입힙니다"},
     "phantomsword": {"name": "환영의 검", "icon": "⚔️", "grade": "영웅", "price": 16000, "stack": False,
                  "desc": "라운드 시작시 적에게\n최대체력의 5%만큼의\n피해를 입힙니다"},
     "gtemper":  {"name": "도박꾼의 장갑", "icon": "🃏", "grade": "희귀", "price": 6000, "stack": True,
@@ -1745,13 +1806,51 @@ def extra_dmg(n):
 
 # ---------------------------------------------------------------- 상태이상 (나와 상대 모두, 라운드가 끝날 때까지)
 STATUS = {   # 종류: (아이콘, 이름, 칩 색, 설명)
-    "wound":  ("🩹", "상처", "#FFCCBC", "스택 1당 눈덩이와\n상태이상으로 받는 피해가\n1% 증가합니다"),
-    "burn":   ("🔥", "화염", "#FFE0B2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
+    "vuln":   ("🎯", "취약", "#FFF59D", "스택 1당 모든 받는 피해가\n1% 증가합니다"),
+    "slow":   ("🐌", "둔화", "#CFD8DC", "스택 1당 1턴 지속\n지속시간 동안\n먼저 던질 수 없습니다"),
+    "devil":  ("👿", "악의 표식", "#D1C4E9", "스택 1당 모든 받는 피해가\n1 그리고 1% 증가합니다"),
+    "weak":   ("🥀", "약화", "#DCEDC8", "스택 1당 1턴 지속\n지속시간 동안 던지는\n눈덩이의 피해가\n50% 감소합니다"),
+    "broken": ("💢", "손상", "#FFAB91", "스택 1당 1턴 지속\n지속시간 동안 모든 받는\n피해가 50% 증가합니다"),
+    "wound":  ("🩹", "상처", "#FFCCBC", "스택 1당 모든 받는 피해가\n1 증가합니다"),
     "bleeding": ("🩸", "출혈", "#FFCDD2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막을 무시합니다"),
-    "poison": ("☠️", "중독", "#E1BEE7", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n이 효과로 잃은 체력의 비율만큼\n던지는 눈덩이의 피해가 감소합니다"),
+    "burn":   ("🔥", "화염", "#FFE0B2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
+    "poison": ("☠️", "중독", "#E1BEE7", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n잃은 체력의 비율만큼\n눈덩이의 피해가 감소합니다\n(최대 90%)"),
 }
-STATUS_HIDDEN = ("wound",)      # 도감에 아직 보여주지 않는 상태이상 (확정되면 여기서 빼면 됨)
+TURN_STATUS = ("slow", "weak", "broken")   # 턴이 끝날 때마다 1씩 줄어드는 상태이상 (나머지는 라운드 끝까지)
 BURN_SHIELD = 5                 # 화염: 보호막에는 5배
+POISON_MAX = 0.9                # 중독: 눈덩이 피해 감소 최대 90%
+WEAK_MULT = 0.5                 # 약화: 던지는 눈덩이 피해 50% 감소
+
+# 마법: 종류 → 눈덩이가 맞으면 주는 효과 설명 (이름·아이콘은 STATUS와 같음)
+MAGIC_TURNS = 2                 # 둔화·약화·손상 마법: 2스택
+DEVIL_MARK = 44                 # 악의 표식 마법: 악마와의 거래 1번마다 44스택
+MAGIC = {**{k: f"맞으면 눈덩이의 피해량만큼 {STATUS[k][1]}에 걸려요" for k in ("bleeding", "burn", "poison")},
+         **{k: f"맞으면 {STATUS[k][1]} {MAGIC_TURNS}에 걸려요" for k in TURN_STATUS},
+         "devil": f"맞으면 악의 표식 {DEVIL_MARK}에 걸려요"}
+
+
+def magic_name(magic):
+    """{"bleeding": 1, "poison": 1} → '출혈 중독 ' (붙은 순서대로). 마법이 없으면 빈 글자"""
+    return "".join(f"{STATUS[k][1]} " for k in magic or {})
+
+
+def my_magic(i):
+    """내가 던질 눈덩이 i의 마법 (악마와의 거래를 쓴 턴의 첫 눈덩이에는 악의 표식이 더해짐)"""
+    m = dict(s.balls[i].get("magic") or {})
+    if s.get("devil_turn_n") and s.my_idxs and i == s.my_idxs[0]:
+        m["devil"] = s.devil_turn_n
+    return m
+
+
+def magic_hit(who, v, magic, up=100):
+    """마법 눈덩이가 who에게 맞음: 상태이상 부여 → 로그에 붙일 글들. v: 눈덩이에 적힌 피해, up: 상태이상 양(%)"""
+    out = []
+    for k, m in (magic or {}).items():
+        base = MAGIC_TURNS if k in TURN_STATUS else DEVIL_MARK if k == "devil" else v
+        n = base * m * up // 100
+        if n > 0:
+            out.append(add_status(who, k, n))
+    return out
 
 
 def st_n(who, kind):
@@ -1768,10 +1867,54 @@ def add_status(who, kind, n=1):
     return f"{icon} {'나' if who == 'my' else '상대'}에게 {name} +{n:,}"
 
 
-def wound_up(who, n):
-    """상처: 받는 피해 증가 (1스택당 1%)"""
-    w = st_n(who, "wound")
-    return (int(n) * (100 + w) + 50) // 100 if w and n > 0 else n
+def amp_status(who, kind, pct):
+    """상태이상 증폭: 지금 걸린 스택을 pct% 늘림 (반올림)"""
+    n = st_n(who, kind)
+    if n > 0:
+        s.status[who][kind] = (n * (100 + pct) + 50) // 100
+
+
+def inflict(kind, n, amp=0):
+    """상대에게 상태이상 n스택을 준 다음 amp% 증폭 → 로그에 쓸 글"""
+    msg = add_status("opp", kind, n)
+    if amp:
+        amp_status("opp", kind, amp)
+        msg += f" → {amp}% 증폭 ({st_n('opp', kind):,})"
+    return msg
+
+
+def strike(p, title, n, kind, stacks, amp, pause=0.5):
+    """상대에게 피해 + 상태이상 부여 + 증폭. 상대가 쓰러지면 True"""
+    n, cm, cursed = curse_hit(n)
+    p_msg = f"{title} 상대 피해 {n:,} · {inflict(kind, stacks, amp)}"
+    p.step(p_msg, opp=-n, pause=pause, fx="zap")
+    if p.dead("opp"):
+        p.do("clear")
+        return True
+    return False
+
+
+def take_up(who, n):
+    """받는 피해 증가: 상처·악의 표식(+1씩) → 취약·악의 표식(+1%씩) → 손상(x1.5)"""
+    if n <= 0 or not s.get("status", {}).get(who):
+        return n
+    dv = st_n(who, "devil")
+    n = ((int(n) + st_n(who, "wound") + dv) * (100 + st_n(who, "vuln") + dv) + 50) // 100
+    return (n * 3 + 1) // 2 if st_n(who, "broken") else n
+
+
+def status_turn_end():
+    """턴이 끝나면 둔화·약화·손상이 1씩 줄어듦"""
+    for box in (s.get("status") or {}).values():
+        for k in TURN_STATUS:
+            if box.get(k, 0) > 1:
+                box[k] -= 1
+            else:
+                box.pop(k, None)
+
+
+def status_copy():
+    return {w: dict(v) for w, v in (s.get("status") or {"my": {}, "opp": {}}).items()}
 
 
 def status_tick(p, who):
@@ -1779,11 +1922,13 @@ def status_tick(p, who):
     keep = 1.0
     target = "나의" if who == "my" else "상대"
     for kind in ("burn", "bleeding", "poison"):
-        n = wound_up(who, st_n(who, kind))
+        n = st_n(who, kind)
         if n <= 0:
             continue
         if who == "opp":                      # 내가 주는 피해: 최종 피해 증가와 저주 적용 (눈더미는 쓰지 않음)
             n = curse_hit(n, pile=False)[0]
+        else:
+            n = take_up("my", n)
         if rcount("devilstaff"):              # 악마의 지팡이: 받는 피해 x1.5
             n = int(n * DEVIL_MULT + 0.5)
         sh, dmg = p.sh[who], n
@@ -1796,6 +1941,7 @@ def status_tick(p, who):
         if kind == "poison":
             top = p.my_max if who == "my" else opp_max_hp(s.level)
             rate = min(max(before - p.hp[who], 0) / top, 1) if top > 0 else 0
+            rate = min(rate, POISON_MAX)
             keep = 1 - rate
             if rate >= 0.001:
                 p.steps[i]["msg"] += f" · 눈덩이 피해 -{rate * 100:.1f}%"
@@ -1805,15 +1951,16 @@ def status_tick(p, who):
         if p.dead("opp"):
             p.do("clear")
             return True, keep
-    return False, keep
+    return False, keep * (WEAK_MULT if st_n(who, "weak") else 1)   # 약화
 
 
-def curse_hit(n, pile=True):
+def curse_hit(n, pile=True, bonus=0):
     """상대에게 주는 피해에 최종 피해 증가(잠재력)와 저주를 적용 → (최종 피해, 저주 배율, 저주가 적용됐는지)
     저체온증(눈보라 중 x0.4) → 눈더미(이번 레벨 첫 피해 x0.2) → 생체보호막(최대체력 60%까지)"""
     if n <= 0:
         return n, 1, False
-    n = final_dmg(n)
+    extra = final_dmg(min(bonus, n)) if bonus else 0         # bonus: n에 포함된 추가피해 (받는 피해 증가가 적용되지 않음)
+    n = take_up("opp", final_dmg(n) - extra) + extra         # 상대의 취약·상처·악의 표식·손상
     m = 1.0
     if ccount("cold") and storm_stage():
         m *= COLD_MULT
@@ -1944,6 +2091,8 @@ def new_round():
     s.radar_found = []                    # 감지 레이더로 조사한 눈덩이 (증폭·해체 레이더)
     s.radar_msg = None                    # 감지 레이더 강화로 추가 정보를 얻었을 때 안내
     s.trap_idx = None                     # 가시 함정을 설치한 눈덩이 번호
+    s.rat_idx = s.fire_idx = None         # 쥐 함정·불꽃 함정을 설치한 눈덩이 번호
+    s.ench_kind = None                    # 마법 부여: 고른 마법
     s.swap_from = None                    # 교체 전 내 눈덩이 번호 (교체 취소용)
     s.ambi_used = False                   # 이번 턴에 양손잡이를 썼는지
     s.throw_pending = False               # 던지기를 눌렀는지 (두 번 눌러도 한 번만 던짐)
@@ -2130,6 +2279,7 @@ def reset_game():
     s.my_record = None                    # 방금 등록한 기록
     s.confirm_quit = False
     s.quit_cleared = None                 # 무한모드 질문에서 포기했을 때 클리어 레벨
+    s.magic_tip = {}                      # 마법마다 처음 나온 턴 ("레벨-턴")
     s.giant_tip = None                    # 거대 눈덩이 첫 등장 안내를 보여준 턴 (레벨, 턴)
     s.curses = {}                         # 가진 저주 {저주: 개수}
     s.demolished = []                     # 철거로 초기화된 능력 기록 (능력, 원래 레벨)
@@ -2223,6 +2373,7 @@ def add_pop(icon):
 
 def cancel_mode():
     s.mode = None
+    s.ench_kind = None
     s.mode_idx = None
     s.sel = []
 
@@ -2263,6 +2414,7 @@ def storm_val(v, opp=False):
 
 
 def end_round():
+    status_turn_end()
     s.opp_shield = 0                          # 턴이 끝나면 보호막은 모두 사라짐
     if not rcount("canteen"):                 # 수통: 나는 보호막을 잃지 않음
         s.my_shield = 0
@@ -2332,6 +2484,13 @@ def dot_tick(p):
     """출혈 가시·소각의 불꽃: 턴 시작마다 남은 피해를 줌. 상대가 쓰러지면 True"""
     keep = []
     for d in s.get("dots", []):
+        if d.get("st"):                       # 역병 수류탄·불꽃 함정: 피해 + 상태이상
+            if d["left"] > 1:
+                keep.append({**d, "left": d["left"] - 1})
+            if strike(p, f"{d['icon']} {d['name']}!", d["n"], d["st"], d["sn"], d["amp"], pause=0.4):
+                s.dots = []
+                return True
+            continue
         p.step(f"{d['icon']} {d['name']}! 상대 피해 {d['n']:,}", opp=-d["n"], pause=0.4, fx="zap")
         if d["left"] > 1:
             keep.append({**d, "left": d["left"] - 1})
@@ -2347,6 +2506,13 @@ def add_dot(icon, name, n):
     """다음 2턴 동안 턴 시작에 같은 피해"""
     if n > 0:
         s.dots = s.get("dots", []) + [{"icon": icon, "name": name, "n": n, "left": DOT_TURNS}]
+
+
+def add_status_dot(k, n, kind, sn, amp):
+    """다음 2턴 동안 턴 시작에 피해 n + 상태이상 sn + 증폭 amp%"""
+    a = ABILITIES[k]
+    s.dots = s.get("dots", []) + [{"icon": a["icon"], "name": a["name"], "n": n, "left": DOT_TURNS,
+                                   "st": kind, "sn": sn, "amp": amp}]
 
 
 CLASSIC_EXCLUDE = {"greed", "farming"}            # 클래식 모드에는 나오지 않는 능력 (골드 관련)
@@ -2886,7 +3052,7 @@ SAVE_SHEET = "saves"
 SAVE_HEADER = ["저장 코드", "데이터", "날짜"]
 # 저장하지 않는 값: 버튼 등 화면 요소의 상태, 진행 중인 애니메이션, 화면 전환용 값
 SAVE_SKIP_PREFIX = ("qd_", "bigbtn_", "abcard_", "ballbtn_", "ballcard_", "buy_", "cu_", "pick", "pu_",
-                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "$$")
+                    "use_", "side_", "FormSubmitter", "sv_", "pt_", "inq_", "adm_", "ench_", "$$")
 SAVE_SKIP = {"queue", "fx_icons", "screen", "save_code", "user", "acct_mode", "acct_msg", "acct_info",
              "pot", "pot_user", "pot_msg", "fast", "eco", "mobile", "modes_hidden", "cookie_op", "cookie_n", "cookie_token",
              "acct_info_key", "confirm_quit", "my_delta", "opp_delta",
@@ -4324,6 +4490,10 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "☠️ 상태이상 9종 추가: 취약, 둔화, 악의 표식, 약화, 손상, 상처, 출혈, 화염, 중독",
+        "🔮 20라운드부터 마법이 붙은 눈덩이 등장",
+        "🔆 새 능력: 역병 수류탄, 단검 투척, 마법 부여, 쥐 함정, 불꽃 함정, 마법 강화",
+        "🔥 점화, 가시 함정, 악마와의 거래 개편",
         "🌌 확장 트리 추가: 사용 능력을 종류별로 하나씩 더 가질 수 있음",
         "💬 문의에 제작자의 답장 기능 추가 (문의하기 탭에서 확인)",
         "💎 PP 획득량 노드 조정: 추가 40% → 30%, 상급 60% → 40%, 최상급 80% → 60%",
@@ -4883,7 +5053,7 @@ def dex_screen():
     """모든 능력의 설명을 보여주는 도감"""
     st.markdown(TITLE_CSS + DEX_CSS, unsafe_allow_html=True)
     nav = [("passive", "🟢 상시 능력"), ("use", "🔵 사용 능력"), ("up", "🟣 사용 능력 강화"),
-           ("special", "🎲 특별 능력"), ("status", "☠️ 상태이상"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
+           ("special", "🎲 특별 능력"), ("status", "☠️ 상태이상"), ("magic", "🔮 마법 눈덩이"), ("cast", "🎬 시전 모습"), ("relic", "💎 상시 유물"),
            ("unique", "🗝️ 고유 유물"), ("collab", "🌈 초월 고유 유물"),
            ("demon", "👿 악마 고유 유물"), ("curse", "😈 저주")]
     st.markdown('<div class="dx-head">📖 게임 도감</div>'
@@ -4895,7 +5065,6 @@ def dex_screen():
     rnd = "".join(_dx("rnd", sp["icon"], sp["name"], "특별", sp["desc"]) for sp in SPECIALS.values())
     normal = [k for k in RELICS if relic_kind(k) == "normal"
               and k not in CONTRACT and RELICS[k]["grade"] != "악마"]
-    shown_status = [v for k, v in STATUS.items() if k not in STATUS_HIDDEN]
     st.markdown(
         f'<div class="dx-sec" id="dx-passive">상시 능력 ({len(passive)})</div>'
         f'<div class="dx-grid">{"".join(dex_card(k) for k in passive)}</div>'
@@ -4904,9 +5073,12 @@ def dex_screen():
         f'<div class="dx-sec" id="dx-up">사용 능력 강화</div>'
         f'<div class="dx-grid">{"".join(dex_up_card(k) for k in use if "up" in ABILITIES[k])}</div>'
         f'<div class="dx-sec" id="dx-special">특별 능력</div><div class="dx-grid">{rnd}</div>'
-        f'<div class="dx-sec" id="dx-status">상태이상 ({len(shown_status)})</div>'
+        f'<div class="dx-sec" id="dx-status">상태이상 ({len(STATUS)})</div>'
         f'<div class="dx-sub">나와 상대 모두 걸릴 수 있고, 라운드가 끝나면 모두 사라져요</div>'
-        f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in shown_status)}</div>'
+        f'<div class="dx-grid">{"".join(_dx("curse", v[0], v[1], "상태이상", v[3]) for v in STATUS.values())}</div>'
+        f'<div class="dx-sec" id="dx-magic">마법 눈덩이 ({len(MAGIC)})</div>'
+        f'<div class="dx-sub">{MAGIC_FROM_LEVEL}라운드부터 눈덩이마다 {MAGIC_P * 100:.0f}% 확률로 마법이 붙어요 (악의 표식은 악마와의 거래로만)</div>'
+        f'<div class="dx-grid">{"".join(_dx("rnd", STATUS[k][0], STATUS[k][1] + " 마법", "마법", t) for k, t in MAGIC.items())}</div>'
         f'<div class="dx-sec" id="dx-cast">시전 모습</div>'
         f'<div class="dx-sub">게임 중 사용 능력 카드가 강화 전과 1단계 강화 후에 어떻게 보이는지 보여줘요</div>'
         f'{"".join(dex_cast_pair(k) for k in use)}'
@@ -5258,14 +5430,31 @@ def ball_text(b):
     return "?" if b.get("fog") else str(b["v"])
 
 
+BALL_KIND = {"snow": "눈덩이", "ice": "얼음덩이", "giant": "거대 눈덩이", "giant_ice": "거대 얼음덩이"}
+
+
 def ball_name(b, i):
-    if b["t"] == "ice":
-        return "얼음덩이"
-    if b["t"] == "giant":
-        return "거대 눈덩이"
-    if b["t"] == "giant_ice":
-        return "거대 얼음덩이"
-    return f"눈덩이 {i + 1}"
+    """눈덩이 이름. 마법이 있으면 앞에 붙음 (예: 중독 눈덩이 / 출혈 중독 얼음덩이)"""
+    if b.get("magic"):
+        return magic_name(b["magic"]) + BALL_KIND.get(b["t"], "눈덩이")
+    return f"눈덩이 {i + 1}" if b["t"] == "snow" else BALL_KIND[b["t"]]
+
+
+def magic_icons(magic):
+    """카드 표시용: '☠️ 중독 · 🩸 출혈' (효과가 커진 마법은 x2)"""
+    return " · ".join(f"{STATUS[k][0]} {STATUS[k][1]}" + (f" x{m}" if m > 1 else "") for k, m in (magic or {}).items())
+
+
+def trapped():
+    """함정이 설치된 눈덩이 번호들 (내가 고를 수 없음)"""
+    return {s.get(v[2]) for v in TRAPS.values()} - {None}
+
+
+TRAPS = {   # 함정 능력: (아이콘, 이름, 설치한 번호를 담는 칸)
+    "trap": ("🌵", "가시 함정", "trap_idx"),
+    "rattrap": ("🐀", "쥐 함정", "rat_idx"),
+    "firetrap": ("🧨", "불꽃 함정", "fire_idx"),
+}
 
 
 def card_html(i, value=None, who=None, tag=None, extra_cls=""):
@@ -5429,6 +5618,12 @@ def merge_balls(idxs):
         merged["fog"] = True
     if any(b.get("frost") for b in parts):
         merged["frost"] = True
+    magic = {}
+    for b in parts:                           # 마법도 따라감 (같은 마법은 더 큰 배수)
+        for k, m in (b.get("magic") or {}).items():
+            magic[k] = max(magic.get(k, 0), m)
+    if magic:
+        merged["magic"] = magic
     first = min(idxs)
     rest = [x for j, x in enumerate(s.balls) if j not in idxs]
     rest.insert(first, merged)
@@ -5690,14 +5885,17 @@ def hp_row(label, hp, max_hp, color, track, shield=0):
 
 def status_row(who):
     """HP 아래에 걸려 있는 상태이상과 스택 수 (없으면 빈 글자)"""
+    view = (s.get("st_view") or {}).get(who, {})
     chips = "".join(
         f'<span title="{html_escape(desc.replace(chr(10), " "))}" style="background:{color};color:#212121;border-radius:999px;'
-        f'padding:2px 10px;font-size:14px;font-weight:800;white-space:nowrap">{icon} {name} {st_n(who, k):,}</span>'
-        for k, (icon, name, color, desc) in STATUS.items() if st_n(who, k) > 0)
+        f'padding:2px 10px;font-size:14px;font-weight:800;white-space:nowrap">{icon} {name} {view[k]:,}</span>'
+        for k, (icon, name, color, desc) in STATUS.items() if view.get(k, 0) > 0)
     return f'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 90px">{chips}</div>' if chips else ""
 
 
 def draw_hp():
+    if not s.queue:
+        s.st_view = status_copy()
     # 첫째 줄: 내 HP(빨강), 둘째 줄: 상대 HP(파랑)
     hp_ph.markdown(
         hp_row("내 HP", s.my_hp, s.my_max, "#e53935", "#ffcdd2", s.get("my_shield", 0)) + status_row("my")
@@ -5790,7 +5988,7 @@ class Plan:
             msg = " · ".join([msg] + tags)
         self.steps.append({"msg": msg, "my": ch["my"], "opp": ch["opp"], "pause": pause, "fx": fx,
                            "ball": ball, "mx": mx, "my_sh": shc["my"], "opp_sh": shc["opp"],
-                           "speed": speed})
+                           "speed": speed, "st": status_copy()})
         if ch["my"] < 0 and ccount("bleed"):
             s.bleed_on = True                     # 출혈 시작 (이번 라운드 동안)
         # 부담감(절반): 이번 라운드에 처음으로 체력이 절반 이하가 되면 더 잃음
@@ -5932,6 +6130,9 @@ def run_queue(head, default):
                         "reflect": 1.0}.get(fx, 0.25) * st_.get("speed", 1.0))
         else:
             time.sleep(0.25 * st_.get("speed", 1.0))
+        if "st" in st_ and st_["st"] != s.get("st_view"):   # 상태이상은 그 로그가 나올 때 화면에 반영
+            s.st_view = st_["st"]
+            draw_hp()
         animate(st_.get("speed", 1.0))
         if s.my_hp > s.my_max:                    # 최대 체력이 줄어 넘친 체력은 잘라냄
             s.my_hp = s.my_max
@@ -6188,8 +6389,7 @@ def resolve_throw(skip_me=False):
         total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
         if keep < 1:                                         # 중독: 잃은 체력의 비율만큼 피해 감소
             total = int(total * keep + 0.5)
-        total = wound_up("opp", total)                       # 상대의 상처: 받는 눈덩이 피해 증가
-        total, cm, cursed = curse_hit(total)                 # 저주로 줄어드는 피해
+        total, cm, cursed = curse_hit(total, bonus=int(c["bonus"] * min(keep, 1) + 0.5))                 # 저주로 줄어드는 피해
         if cursed:
             parts = ["저주"] + (["치명타"] if crit else []) + ([fz_name] if fz else [])
             msg = "나의 눈덩이! " + hit_tail(parts, m * cm, total)
@@ -6202,6 +6402,9 @@ def resolve_throw(skip_me=False):
             msg = f"내 눈덩이! {'총 피해' if my_mod else '피해'} {total}"
         if c["bonus"]:
             msg += f" (추가피해 {c['bonus']:,} 포함)"
+        up = 100 + (eff("magicup") if "magicup" in c["act"] else 0)   # 마법 강화
+        for i in s.my_idxs:                                  # 마법 눈덩이: 맞은 상대에게 상태이상
+            msg += "".join(" · " + x for x in magic_hit("opp", s.balls[i]["v"], my_magic(i), up))
         if len(my_ts) > 1:                                 # 양손잡이: 눈덩이 2개를 차례로 던짐
             p.step(msg, opp=-total, fx="me2", ball="|".join(my_ts[:2]))
         else:
@@ -6229,16 +6432,20 @@ def resolve_throw(skip_me=False):
     def opp_part():
         """상대의 눈덩이 (누군가 쓰러지면 True)"""
         ai_b, keep = c["ai_b"], 1
+        if c["ai_attack"] and s.get("trap_hit"):      # 가시 함정이 발동한 턴: 상대가 던지기 전에 한 번 더
+            if strike(p, "🌵 가시에 찔렸어요!", more_of("trap", "m"), "bleeding", more_of("trap", "k"), 20, pause=0.4):
+                return True
         if c["ai_attack"]:
             over_, keep = status_tick(p, "opp")   # 상태이상: 상대가 던지기 전
             if over_:
                 return True
         if c["ai_attack"] and c["reflect"]:
             # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가 피해)
-            n = wound_up("opp", int(c["reflect_n"] * keep + 0.5) if keep < 1 else c["reflect_n"])
+            n = int(c["reflect_n"] * keep + 0.5) if keep < 1 else c["reflect_n"]
             n2, cm, cursed = curse_hit(n)
             msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
                    else f"🪞 반사! 상대 {'총 피해' if n2 != ai_b['v'] else '피해'} {n2}")
+            msg += "".join(" · " + x for x in magic_hit("opp", ai_b["v"], ai_b.get("magic")))   # 마법도 반사
             p.step(msg, opp=-n2, fx="reflect", ball=ai_b["t"])
             if ("devildeal" in s.get("ab_used_turn", []) and rcount("demonmirror")
                     and p.hp["my"] < p.my_max):      # 악마의 거울: 반사 피해만큼 회복
@@ -6251,8 +6458,9 @@ def resolve_throw(skip_me=False):
             if random.random() < c["dodge_p"]:
                 p.step("🌀 나의 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
                 if rcount("roguedagger"):             # 도적의 단검: 회피하면 적 최대체력의 4%
-                    n2, cm, cursed = curse_hit(int(opp_max_hp(s.level) * ROGUE_RATE))
-                    p.step(f"🔪 도적의 단검! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
+                    ex_ = extra_dmg(int(opp_max_hp(s.level) * ROGUE_RATE))   # 추가피해
+                    n2, cm, cursed = curse_hit(ex_, bonus=ex_)
+                    p.step(f"🔪 도적의 단검! 상대 추가피해 {n2:,}", opp=-n2, pause=0.4, fx="zap")
                     if p.dead("opp"):
                         p.do("clear")
                         return True
@@ -6269,8 +6477,9 @@ def resolve_throw(skip_me=False):
                     s.gold = s.get("gold", 0) + g
                     p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
             else:
-                n = wound_up("my", int(c["ai_final"] * keep + 0.5) if keep < 1 else c["ai_final"])
-                p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}",
+                n = take_up("my", int(c["ai_final"] * keep + 0.5) if keep < 1 else c["ai_final"])
+                p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}"
+                       + "".join(" · " + x for x in magic_hit("my", ai_b["v"], ai_b.get("magic"))),
                        my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"], hit=True)
                 if p.dead("my"):
                     p.do("lose")
@@ -6294,8 +6503,14 @@ def resolve_throw(skip_me=False):
     if c["ai_attack"] and s.get("freeze_weak"):
         s.freeze_weak = False                                 # 저주의 빙결은 한 번만
     swift = ccount("swift") and s.turn == 1               # 저주 '신속': 첫 턴은 상대가 먼저
-    if c["ai_attack"] and (swift or random.random() < first_p):   # 선제 타격: 상대가 먼저 던짐
-        p.step("💨 신속! 첫 턴은 상대가 먼저 던져요" if swift else "⚔️ 선제 타격! 상대가 먼저 던져요", pause=0.6)
+    opp_first = bool(swift or random.random() < first_p)
+    first_msg = "💨 신속! 첫 턴은 상대가 먼저 던져요" if swift else "⚔️ 선제 타격! 상대가 먼저 던져요"
+    if st_n("opp", "slow"):                               # 둔화: 먼저 던질 수 없음 (둘 다 둔화면 원래대로 내가 먼저)
+        opp_first = False
+    elif st_n("my", "slow") and not opp_first:
+        opp_first, first_msg = True, "🐌 둔화! 상대가 먼저 던져요"
+    if c["ai_attack"] and opp_first:                      # 선제 타격: 상대가 먼저 던짐
+        p.step(first_msg, pause=0.6)
         if opp_part() or my_part():
             return p.steps
     elif my_part() or opp_part():
@@ -6337,6 +6552,19 @@ if s.phase in ("show", "pick", "throw") and any(b["t"] in ("giant", "giant_ice")
         s.giant_tip = (s.level, s.turn)
     if s.giant_tip == (s.level, s.turn):
         st.warning("거대 눈덩이 등장! 거대 눈덩이는 피할 수 없어요", icon="⚠️")
+
+# 마법 눈덩이가 이번 판에서 처음 나온 턴에만: 마법의 효과와 상태이상 설명 (마법마다 한 번씩)
+if s.phase in ("show", "pick", "throw"):
+    if s.get("magic_tip") is None:
+        s.magic_tip = {}
+    _now = f"{s.level}-{s.turn}"
+    _seen = [k for b in s.balls for k in (b.get("magic") or {})] + (["devil"] if s.get("devil_turn_n") else [])
+    for _k in dict.fromkeys(_seen):
+        s.magic_tip.setdefault(_k, _now)
+    for _k, _t in s.magic_tip.items():
+        if _t == _now and _k in MAGIC:
+            st.warning(f"{STATUS[_k][1]} 눈덩이 등장! {MAGIC[_k]}  \n"
+                       f"{STATUS[_k][1]}: {STATUS[_k][3].replace(chr(10), ' ')}", icon=STATUS[_k][0])
 
 # ---------------------------------------------------------------- 레벨 클리어: 능력 선택
 if s.phase == "victory":
@@ -6768,6 +6996,17 @@ if s.phase == "show":
         st.info("🔆 위력을 집중할 눈덩이를 하나 선택하세요.")
     elif s.mode == "powercopy":
         st.info(f"🧬 위력을 복제할 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
+    elif s.mode == "enchant" and not s.get("ench_kind"):
+        st.info("🧙 부여할 마법을 고르세요.")
+        for row in range(0, len(MAGIC_RANDOM), 3):
+            for c_, k_ in zip(st.columns(3), MAGIC_RANDOM[row:row + 3]):
+                if c_.button(f"{STATUS[k_][0]} {STATUS[k_][1]}", key=f"ench_{k_}", use_container_width=True,
+                             help=MAGIC[k_]):
+                    s.ench_kind = k_
+                    st.rerun()
+    elif s.mode == "enchant":
+        _e = STATUS[s.ench_kind]
+        st.info(f"{_e[0]} {_e[1]} 마법을 부여할 눈덩이를 하나 선택하세요. (피해 +{eff('enchant')}%)")
 
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
@@ -6778,6 +7017,8 @@ if s.phase == "show":
                         unsafe_allow_html=True)
             if s.mode in ("ignite", "frost", "powerfocus"):
                 can = True
+            elif s.mode == "enchant":
+                can = bool(s.get("ench_kind"))
             elif s.mode in ("merge", "powercopy"):
                 can = i not in s.sel
             else:
@@ -6794,13 +7035,14 @@ if s.phase == "show":
                     cancel_mode()
                     p = Plan()                        # 점화: 상대에게 즉시 피해
                     if not p.dead("my"):              # 스킬의 무게로 쓰러졌으면 생략
-                        n0 = eff("ignite")
+                        n0, ex_ = eff("ignite"), 0
                         if rcount("ignitesear"):      # 작열의 불꽃: 상대가 잃은 체력의 10% 추가피해
-                            n0 += extra_dmg(int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE))
-                        n, cm, cursed = curse_hit(n0)
+                            ex_ = extra_dmg(int((opp_max_hp(s.level) - p.hp["opp"]) * IGNITESEAR_RATE))
+                        n, cm, cursed = curse_hit(n0 + ex_, bonus=ex_)
                         s.ignite_dmg = n              # 악마의 불꽃: 이번 턴 점화 피해 기억
-                        p.step("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
-                               else f"🔥 점화! 상대 피해 {n}", opp=-n, pause=0.6, fx="zap")
+                        burn = " · " + inflict("burn", more_of("ignite", "n"), 50)
+                        p.step(("🔥 점화! " + hit_tail(["저주"], cm, n) if cursed
+                                else f"🔥 점화! 상대 피해 {n}") + burn, opp=-n, pause=0.6, fx="zap")
                         if p.dead("opp"):
                             p.do("clear")
                         elif rcount("igniteburn"):    # 소각의 불꽃: 다음 2턴 같은 피해
@@ -6816,6 +7058,14 @@ if s.phase == "show":
                     if rcount("refrost") and random.random() < REFROST_P:   # 재동결: 쿨타임 초기화
                         s.cd[s.mode_idx] = 0
                         s.head_msg = "🔂 재동결! 동결의 쿨타임이 초기화됐어요"
+                    cancel_mode()
+                elif s.mode == "enchant":
+                    # 마법 부여: 피해 증가 + 고른 마법 (이미 같은 마법이 있으면 효과 2배)
+                    b, k_ = s.balls[i], s.ench_kind
+                    magic = dict(b.get("magic") or {})
+                    magic[k_] = magic[k_] * 2 if k_ in magic else 1
+                    s.balls[i] = {**b, "v": int(b["v"] * (100 + eff("enchant")) / 100 + 0.5), "magic": magic}
+                    use_ability(s.mode_idx)
                     cancel_mode()
                 elif s.mode == "powerfocus":
                     # 위력 집중: 나머지 눈덩이를 감소시키고, 그 감소량의 x%를 선택한 눈덩이에 더함
@@ -6879,6 +7129,16 @@ if s.phase == "show":
                 toggle_post(clicked)                  # 켜기/끄기 (끄면 쿨타임 되돌림)
                 if clicked in s.active and rcount("blessneck"):   # 증폭 축복의 목걸이: 하나는 2배
                     s.bless_dbl = random.randrange(len(s.balls))
+            elif s.abilities[clicked] in ("plague", "dagger"):   # 바로 발동
+                k_ = s.abilities[clicked]
+                use_ability(clicked)
+                p = Plan()
+                if not p.dead("my"):                  # 스킬의 무게로 쓰러졌으면 생략
+                    if k_ == "dagger":
+                        strike(p, "🔪 단검 투척!", eff(k_), "bleeding", more_of(k_, "n"), 50)
+                    elif not strike(p, "🦠 역병 수류탄!", eff(k_), "poison", more_of(k_, "n"), 50):
+                        add_status_dot(k_, more_of(k_, "m"), "poison", more_of(k_, "m"), 20)
+                    s.queue += p.steps
             elif s.abilities[clicked] == "merge" and rcount("mergeall") and len(s.balls) >= 3:
                 merge_balls(list(range(len(s.balls))))   # 초결합: 3개 모두 결합 + 새 눈덩이 2개
                 use_ability(clicked)
@@ -6923,10 +7183,11 @@ elif s.phase == "pick":
         st.info("🔍 데미지를 확인할 눈덩이를 하나 선택하세요.")
     elif s.mode == "double":
         st.info(f"🙌 던질 눈덩이를 두 개 고르세요. ({len(s.sel)}/2)")
-    elif s.mode == "trap":
-        st.info("🌵 가시 함정을 설치할 눈덩이를 하나 선택하세요.")
-    if s.trap_idx is not None:
-        st.caption(f"🌵 눈덩이 {s.trap_idx + 1}에 가시 함정이 설치돼 있어요. 이 눈덩이는 내가 고를 수 없어요.")
+    elif s.mode in TRAPS:
+        st.info(f"{TRAPS[s.mode][0]} {TRAPS[s.mode][1]}을 설치할 눈덩이를 하나 선택하세요.")
+    for icon_, name_, key_ in TRAPS.values():
+        if s.get(key_) is not None:
+            st.caption(f"{icon_} 눈덩이 {s[key_] + 1}에 {name_}이 설치돼 있어요. 이 눈덩이는 내가 고를 수 없어요.")
     if s.radar_msg:
         st.success(s.radar_msg)
 
@@ -6948,14 +7209,16 @@ elif s.phase == "pick":
                 s.phase = "throw"
                 return
         if s.trap_idx is not None and s.ai_idx == s.trap_idx:
-            n0 = eff("trap")
+            n0, ex_ = eff("trap"), 0                  # ex_: 추가피해
             if "devildeal" in s.get("ab_used_turn", []) and rcount("demontrap"):   # 악마의 함정
-                n0 = int(n0 * DEMON_BIG) + extra_dmg(int((p.my_max - p.hp["my"]) * 0.44))
+                n0 = int(n0 * DEMON_BIG)
+                ex_ += extra_dmg(int((p.my_max - p.hp["my"]) * 0.44))
             if rcount("trapsmash"):                   # 강타 가시: 최대 체력의 10% 추가피해
-                n0 += extra_dmg(int(opp_max_hp(s.level) * SMASH_MAX_RATE))
-            n, cm, cursed = curse_hit(n0)
-            p.step("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
-                   else f"🌵 가시 함정 발동! 상대 피해 {n}", opp=-n, pause=0.5, fx="zap")
+                ex_ += extra_dmg(int(opp_max_hp(s.level) * SMASH_MAX_RATE))
+            n, cm, cursed = curse_hit(n0 + ex_, bonus=ex_)
+            bleed_ = " · " + inflict("bleeding", more_of("trap", "n"), 100)
+            p.step(("🌵 가시 함정 발동! " + hit_tail(["저주"], cm, n) if cursed
+                    else f"🌵 가시 함정 발동! 상대 피해 {n}") + bleed_, opp=-n, pause=0.5, fx="zap")
             s.trap_hit = True                         # 가시 박힌 짱돌용
             if rcount("trapbleed"):                   # 출혈 가시: 다음 2턴 같은 피해
                 add_dot("🩸", "출혈 가시", n)
@@ -6969,6 +7232,15 @@ elif s.phase == "pick":
                 s.queue += p.steps
                 s.phase = "throw"
                 return
+        for k_, kind_ in (("rattrap", "poison"), ("firetrap", "burn")):   # 쥐 함정·불꽃 함정
+            if s.get(TRAPS[k_][2]) is None or s.ai_idx != s.get(TRAPS[k_][2]):
+                continue
+            if strike(p, f"{TRAPS[k_][0]} {TRAPS[k_][1]} 발동!", eff(k_), kind_, more_of(k_, "n"), 100):
+                s.queue += p.steps
+                s.phase = "throw"
+                return
+            if k_ == "firetrap":                      # 다음 두 턴 시작에도
+                add_status_dot(k_, more_of(k_, "m"), "burn", more_of(k_, "k"), 20)
         if rcount("frostheal") and any(s.balls[i].get("frost") for i in s.my_idxs) and p.hp["my"] < p.my_max:
             h, cursed = curse_heal(FROSTHEAL_HP, p.hp["my"])   # 동결 치료
             p.step(f"💚 동결 치료! 체력 {h} 회복", my=h, fx="heal")
@@ -6985,13 +7257,13 @@ elif s.phase == "pick":
         if i in s.detected:
             # 감지 레이더로 조사한 눈덩이: 종류와 피해를 두 줄로
             b = s.balls[i]
-            kind = {"ice": "얼음덩이", "giant": "거대 눈덩이",
-                    "giant_ice": "거대 얼음덩이"}.get(b["t"], "눈덩이")
+            kind = magic_name(b.get("magic")) + BALL_KIND.get(b["t"], "눈덩이")
             label = f"❄️ {kind}  \n피해 {abcd(b['v'])}" + (" ☠️" if b.get("dtrap") else "")
         if i in s.sel:
             label += " ✅"
-        if i == s.trap_idx:
-            label += " 🌵"
+        for icon_, _, key_ in TRAPS.values():
+            if i == s.get(key_):
+                label += f" {icon_}"
         return label
 
     with st.container(key="ballrow"):
@@ -6999,10 +7271,10 @@ elif s.phase == "pick":
         for i in range(n_balls):
             if s.mode == "detect":
                 off = i in s.detected
-            elif s.mode == "trap":
-                off = False
+            elif s.mode in TRAPS:                 # 내가 고를 눈덩이가 하나는 남아야 함
+                off = len(trapped() | {i}) >= n_balls
             else:                                 # 내 눈덩이 고르기: 함정 눈덩이는 못 고름
-                off = i in s.sel or i == s.trap_idx
+                off = i in s.sel or i in trapped()
             if cols[i].button(label_of(i), key=f"pick{i}", use_container_width=True, disabled=off):
                 if s.mode == "detect":
                     s.detected.append(i)
@@ -7033,8 +7305,10 @@ elif s.phase == "pick":
                     if extra:
                         s.radar_msg = "  \n".join(([s.radar_msg] if s.get("radar_msg") else []) + extra)
                     cancel_mode()
-                elif s.mode == "trap":
-                    s.trap_idx = i
+                elif s.mode in TRAPS:
+                    s[TRAPS[s.mode][2]] = i
+                    if s.mode == "rattrap":               # 쥐 함정: 그 눈덩이의 피해 절반
+                        s.balls[i]["v"] = int(s.balls[i]["v"] / 2 + 0.5)
                     use_ability(s.mode_idx)
                     cancel_mode()
                 else:
@@ -7058,7 +7332,7 @@ elif s.phase == "pick":
                     conf_p = 1 - (1 - CONFUSE_P) ** ccount("confuse")
                     for n_, mi in enumerate(list(s.my_idxs)):
                         other = [j for j in range(n_balls)
-                                 if j not in s.my_idxs and j != s.trap_idx]
+                                 if j not in s.my_idxs and j not in trapped()]
                         if other and random.random() < conf_p:
                             s.my_idxs[n_] = random.choice(other)
                             s.confused = True
@@ -7077,9 +7351,9 @@ elif s.phase == "pick":
         st.markdown("**능력**")
         blocked = {i for i in pre
                    if (s.abilities[i] == "radar" and len(s.detected) == n_balls)
-                   or (s.abilities[i] == "trap" and s.trap_idx is not None)
-                   or (s.abilities[i] == "trap" and frozen())
-                   or (s.abilities[i] == "ambi" and n_balls < 3)
+                   or (s.abilities[i] in TRAPS and (s.get(TRAPS[s.abilities[i]][2]) is not None
+                                                    or frozen() or n_balls < 2))
+                   or (s.abilities[i] == "ambi" and (n_balls < 3 or n_balls - len(trapped()) < 2))
                    or (s.abilities[i] == "devildeal"
                        and logical_hp("my") <= devildeal_hp_cost())}
         clicked = ability_use_cards(pre, lock_others=s.mode is not None, blocked=blocked)
@@ -7128,7 +7402,7 @@ elif s.phase == "pick":
                         lost = lose_max_hp(amt)
                         extra = f" · 👹 추가 사용! 최대 체력 -{lost}"
                 p = Plan()
-                p.step(f"👿 악마와의 거래! 체력 {cost + extra_my} 잃음 · 모든 눈덩이 피해 +{boost:,}%"
+                p.step(f"👿 악마와의 거래! 체력 {cost + extra_my} 잃음 · 모든 눈덩이 피해 +{boost:,}% · 이번 눈덩이에 악의 표식"
                        + "".join(" · " + t for t in tags) + extra,
                        my=-(cost + extra_my), pause=0.4, fx="hurt")
                 if rcount("demonflame") and s.get("ignite_dmg"):   # 악마의 불꽃: 점화 피해의 44444%
@@ -7145,7 +7419,7 @@ elif s.phase == "pick":
                 k = s.abilities[clicked]
                 s.mode_idx = clicked
                 s.sel = []
-                s.mode = {"radar": "detect", "ambi": "double", "trap": "trap"}[k]
+                s.mode = {"radar": "detect", "ambi": "double"}.get(k, k)
             st.rerun()
 
 # ---------------------------------------------------------------- 3단계: 능력 사용 + 던지기
@@ -7174,20 +7448,30 @@ elif s.phase == "throw":
                 my_text[mi] = hide(mi, my_text[mi])
             if s.ai_idx is not None:
                 ai_text = hide(s.ai_idx, ai_text)
+    my_mg = {i: my_magic(i) for i in s.my_idxs}   # 눈덩이에 붙은 마법 표시
+    ai_mg = (s.balls[s.ai_idx].get("magic") or {}) if s.ai_idx is not None else {}
+    if not s.throw_pending and s.get("halluc_on") and s.my_idxs and s.ai_idx is not None:   # 환각: 마법 정보도 뒤바뀜
+        my_mg[s.my_idxs[0]], ai_mg = ai_mg, my_mg[s.my_idxs[0]]
+
+    def mg_tag(magic):
+        return f"<br>{magic_icons(magic)}" if magic else ""
+
     cols = st.columns(3)
     for i, b in enumerate(s.balls):
         if i in s.my_idxs:
-            swapped = "내가 고른 눈덩이 · 🔄 교체" if s.swap_from is not None else None
-            cols[i].markdown(card_html(i, my_text[i], "mine", swapped), unsafe_allow_html=True)
+            swapped = "내가 고른 눈덩이" + (" · 🔄 교체" if s.swap_from is not None else "")
+            cols[i].markdown(card_html(i, my_text[i], "mine", swapped + mg_tag(my_mg[i])), unsafe_allow_html=True)
         elif i == s.ai_idx:
             tag = "상대가 고른 눈덩이"
-            if i == s.trap_idx:
-                tag += " · 🌵 함정!"
+            hit_ = "".join(v[0] for v in TRAPS.values() if i == s.get(v[2]))
+            if hit_:
+                tag += f" · {hit_} 함정!"
             if reflect:
                 tag += " · 🪞 반사"
-            cols[i].markdown(card_html(i, ai_text, "opp", tag), unsafe_allow_html=True)
+            cols[i].markdown(card_html(i, ai_text, "opp", tag + mg_tag(ai_mg)), unsafe_allow_html=True)
         else:
-            cols[i].markdown(card_html(i, ball_text(b) if not s.throw_pending else str(b["v"]), "rest"),
+            cols[i].markdown(card_html(i, ball_text(b) if not s.throw_pending else str(b["v"]), "rest",
+                                       "아무도 안 고른 눈덩이" + mg_tag(b.get("magic"))),
                              unsafe_allow_html=True)
 
     # 눈덩이와 능력 사이에 던지기 버튼
@@ -7220,7 +7504,9 @@ elif s.phase == "throw":
                    # 패딩 착용과 반사는 함께 쓸 수 없음
                    or (s.abilities[i] == "padding" and "reflect" in act)
                    or (s.abilities[i] == "reflect" and "padding" in act)
-                   or (s.abilities[i] == "focus" and not my_final)}
+                   or (s.abilities[i] == "focus" and not my_final)
+                   # 마법 강화: 내가 던질 눈덩이에 마법이 있을 때만
+                   or (s.abilities[i] == "magicup" and not any(my_magic(j) for j in s.my_idxs))}
         clicked = ability_use_cards(post, blocked=blocked, frozen=s.throw_pending)
         if clicked is not None:
             if s.abilities[clicked] == "farming":     # 파밍: 골드를 얻고 이번 턴은 던지지 않고 넘어감
