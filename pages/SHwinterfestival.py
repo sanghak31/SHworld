@@ -5,6 +5,7 @@ import hmac
 import importlib.util
 from html import escape as html_escape
 import json
+import math
 import os
 import zlib
 import random
@@ -1906,18 +1907,19 @@ def extra_dmg(n):
 
 # ---------------------------------------------------------------- 상태이상 (나와 상대 모두, 라운드가 끝날 때까지)
 STATUS = {   # 종류: (아이콘, 이름, 칩 색, 설명)
-    "vuln":   ("🎯", "취약", "#FFF59D", "스택 1당 모든 받는 피해가\n1% 증가합니다"),
-    "slow":   ("🐌", "둔화", "#CFD8DC", "스택 1당 1턴 지속\n지속시간 동안\n먼저 던질 수 없습니다"),
-    "devil":  ("👿", "악의 표식", "#D1C4E9", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입고\n스택 1당 모든 받는 피해가\n1 증가합니다"),
-    "weak":   ("🥀", "약화", "#DCEDC8", "스택 1당 1턴 지속\n지속시간 동안 던지는\n눈덩이의 피해가\n50% 감소합니다"),
-    "broken": ("💢", "손상", "#FFAB91", "스택 1당 1턴 지속\n지속시간 동안 모든 받는\n피해가 50% 증가합니다"),
-    "wound":  ("🩹", "상처", "#FFCCBC", "스택 1당 모든 받는 피해가\n1 증가합니다"),
-    "bleeding": ("🩸", "출혈", "#FFCDD2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막을 무시합니다"),
-    "burn":   ("🔥", "화염", "#FFE0B2", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
-    "poison": ("☠️", "중독", "#E1BEE7", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n잃은 체력의 비율만큼\n눈덩이의 피해가 감소합니다\n(최대 90%)"),
+    "vuln":   ("🎯", "취약", "#FFFACE", "스택 1당 모든 받는 피해가\n1% 증가합니다"),
+    "slow":   ("🐌", "둔화", "#E7ECEE", "스택 1당 1턴 지속\n지속시간 동안\n먼저 던질 수 없습니다"),
+    "devil":  ("👿", "악의 표식", "#E8E2F4", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입고\n스택 1당 모든 받는 피해가\n1 증가합니다"),
+    "weak":   ("🥀", "약화", "#EEF6E4", "스택 1당 1턴 지속\n지속시간 동안 던지는\n눈덩이의 피해가\n50% 감소합니다"),
+    "broken": ("💢", "손상", "#FFD5C8", "스택 1당 1턴 지속\n지속시간 동안 모든 받는\n피해가 50% 증가합니다"),
+    "wound":  ("🩹", "상처", "#FFE6DE", "스택 1당 모든 받는 피해가\n1 증가합니다"),
+    "bleeding": ("🩸", "출혈", "#FFE6E8", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막을 무시합니다"),
+    "burn":   ("🔥", "화염", "#FFF0D8", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n보호막에는 5배의 피해를 줍니다"),
+    "poison": ("☠️", "중독", "#F0DEF3", "눈덩이를 던지기 전에\n스택 1당 피해를 1 입습니다\n중독이 준 피해의 10%만큼\n눈덩이의 피해량이 감소합니다\n(최대 90%)"),
 }
 TURN_STATUS = ("slow", "weak", "broken")   # 턴이 끝날 때마다 1씩 줄어드는 상태이상 (나머지는 라운드 끝까지)
 BURN_SHIELD = 5                 # 화염: 보호막에는 5배
+POISON_RATE = 0.1               # 중독: 중독으로 잃은 체력의 10%만큼 이번 눈덩이 피해 감소 (50 잃으면 -5)
 POISON_MAX = 0.9                # 중독: 눈덩이 피해 감소 최대 90%
 WEAK_MULT = 0.5                 # 약화: 던지는 눈덩이 피해 50% 감소
 
@@ -1925,8 +1927,8 @@ WEAK_MULT = 0.5                 # 약화: 던지는 눈덩이 피해 50% 감소
 MAGIC_TURNS = 2                 # 둔화·약화·손상 마법: 2스택
 MAGIC_LABEL = {**{k: v[:2] for k, v in STATUS.items()}, "swift": ("⚡", "신속")}   # 마법: (아이콘, 이름)
 MAGIC_BG = {   # 마법 눈덩이 카드의 배경색 (마법이 여러 개면 가장 최근에 붙은 마법의 색)
-    "poison": "#D3F0D0", "bleeding": "#FFD9DB", "burn": "#FFE3BF", "wound": "#FAD3E4", "swift": "#FFF6AE",
-    "slow": "#E3D6CD", "weak": "#EAF2AE", "broken": "#C9D3DA", "devil": "#DDD0F2",
+    "poison": "#E7F7E5", "bleeding": "#FFEAEB", "burn": "#FFF0DC", "wound": "#FCE7F0", "swift": "#FFFAD2",
+    "slow": "#F0E8E4", "weak": "#F3F8D2", "broken": "#E1E7EB", "devil": "#ECE5F8",
 }
 
 
@@ -2160,9 +2162,19 @@ def status_copy():
     return {w: dict(v) for w, v in (s.get("status") or {"my": {}, "opp": {}}).items()}
 
 
+def weaken(n, keep):
+    """약화(곱하기) → 중독(빼기) 순서로 눈덩이 피해를 줄임. keep: status_tick이 준 (배율, 뺄 피해). 중독으로는 최대 90%까지만 줄어듦"""
+    mult, cut = keep
+    if n <= 0:
+        return n
+    if mult != 1:
+        n = int(n * mult + 0.5)
+    return max(n - cut, math.ceil(n * (1 - POISON_MAX) - 1e-9)) if cut else n
+
+
 def status_tick(p, who):
-    """who가 눈덩이를 던지기 직전: 화염 → 출혈 → 악의 표식 → 중독 피해. (쓰러졌는지, 이번 눈덩이의 피해 배율)"""
-    keep = 1.0
+    """who가 눈덩이를 던지기 직전: 화염 → 출혈 → 악의 표식 → 중독 피해. (쓰러졌는지, weaken에 줄 이번 눈덩이의 (배율, 뺄 피해))"""
+    cut = 0
     target = "나의" if who == "my" else "상대"
     for kind in ("burn", "bleeding", "devil", "poison"):
         n = st_n(who, kind)
@@ -2182,19 +2194,16 @@ def status_tick(p, who):
         p.step(f"{icon} {name}! {target} 피해 {dmg:,}", pause=0.4, fx="hurt" if who == "my" else "zap",
                hit=True, raw=True, pierce=kind == "bleeding", **{who: -dmg})
         if kind == "poison":
-            top = p.my_max if who == "my" else opp_max_hp(s.level)
-            rate = min(max(before - p.hp[who], 0) / top, 1) if top > 0 else 0
-            rate = min(rate, POISON_MAX)
-            keep = 1 - rate
-            if rate >= 0.001:
-                p.steps[i]["msg"] += f" · 눈덩이 피해 -{rate * 100:.1f}%"
+            cut = int(max(before - p.hp[who], 0) * POISON_RATE + 0.5)
+            if cut:
+                p.steps[i]["msg"] += f" · 눈덩이 피해 -{cut:,}"
         if p.dead("my"):
             p.do("lose")
-            return True, keep
+            return True, (1, cut)
         if p.dead("opp"):
             p.do("clear")
-            return True, keep
-    return False, keep * (WEAK_MULT if st_n(who, "weak") else 1)   # 약화
+            return True, (1, cut)
+    return False, (WEAK_MULT if st_n(who, "weak") else 1, cut)   # 약화
 
 
 def curse_hit(n, pile=True, bonus=0):
@@ -4820,6 +4829,7 @@ def board_screen():
 # 새 패치는 맨 위에 추가: (날짜, [내용...]) — 최근 → 옛날 순서
 NOTICES = [
     ("2027-01-01", [
+        "☠️ 중독 변경: 눈덩이의 피해량이 중독이 준 피해의 10%만큼 감소 (최대 90%)",
         "🎨 마법 눈덩이마다 배경색 추가 (마법이 2개 이상이면 가장 최근에 부여한 마법의 색)",
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
         "📜 일일퀘스트 추가: 퀘스트로 MP를 모아 PP 상자를 열 수 있음 (로그인 필요)",
@@ -7440,9 +7450,10 @@ def resolve_throw(skip_me=False):
         if m != 1:
             total = int(total * m + 0.5)
         total += c["bonus"]                                  # 추가피해: 배율 뒤에 그대로 더함
-        if keep < 1:                                         # 중독: 잃은 체력의 비율만큼 피해 감소
-            total = int(total * keep + 0.5)
-        total, cm, cursed = curse_hit(total, bonus=int(c["bonus"] * min(keep, 1) + 0.5))                 # 저주로 줄어드는 피해
+        raw_total = total
+        total = weaken(total, keep)                          # 약화·중독: 피해 감소
+        ex_ = int(c["bonus"] * total / raw_total + 0.5) if raw_total > 0 else 0   # 그중 추가피해
+        total, cm, cursed = curse_hit(total, bonus=ex_)                 # 저주로 줄어드는 피해
         if cursed:
             parts = ["저주"] + (["치명타"] if crit else []) + ([fz_name] if fz else [])
             msg = "나의 눈덩이! " + hit_tail(parts, m * cm, total)
@@ -7492,7 +7503,7 @@ def resolve_throw(skip_me=False):
 
     def opp_part():
         """상대의 눈덩이 (누군가 쓰러지면 True)"""
-        ai_b, keep = c["ai_b"], 1
+        ai_b, keep = c["ai_b"], (1, 0)
         if c["ai_attack"] and s.get("trap_hit"):      # 가시 함정이 발동한 턴: 상대가 던지기 전에 한 번 더
             if strike(p, "🌵 가시에 찔렸어요!", more_of("trap", "m"), "bleeding", more_of("trap", "k"), more_of("trap", "q"), pause=0.4):
                 return True
@@ -7502,7 +7513,7 @@ def resolve_throw(skip_me=False):
                 return True
         if c["ai_attack"] and c["reflect"]:
             # 반사: 상대 눈덩이를 그대로 상대에게 (강화 시 추가피해)
-            n = int(c["reflect_n"] * keep + 0.5) if keep < 1 else c["reflect_n"]
+            n = weaken(c["reflect_n"], keep)
             n2, cm, cursed = curse_hit(n)
             msg = (f"🪞 반사! " + hit_tail(["저주"], cm, n2) if cursed
                    else f"🪞 반사! 상대 {'총 피해' if n2 != ai_b['v'] else '피해'} {n2}")
@@ -7519,7 +7530,7 @@ def resolve_throw(skip_me=False):
             if random.random() < c["dodge_p"]:
                 p.step("🌀 나의 회피!", pause=0.8, fx="dodge", ball=ai_b["t"])
                 if "roll" in c["act"] and devil_turn() and rcount("demoncloak"):   # 악마의 외투: 피한 피해의 444% 반사
-                    n2, cm, cursed = curse_hit(int(c["ai_raw"] * 4.44 * keep + 0.5))
+                    n2, cm, cursed = curse_hit(int(weaken(c["ai_raw"], keep) * 4.44 + 0.5))
                     p.step(f"🧥 악마의 외투! 상대 피해 {n2:,}", opp=-n2, pause=0.4, fx="reflect", ball=ai_b["t"])
                     if p.dead("opp"):
                         p.do("clear")
@@ -7544,7 +7555,7 @@ def resolve_throw(skip_me=False):
                     s.gold = s.get("gold", 0) + g
                     p.step(f"🎭 퍼포먼스 망토! +{g:,}골드", pause=0.4)
             else:
-                n = take_up("my", int(c["ai_final"] * keep + 0.5) if keep < 1 else c["ai_final"])
+                n = take_up("my", weaken(c["ai_final"], keep))
                 p.step(f"상대의 눈덩이! {'총 피해' if n != ai_b['v'] else '피해'} {n}"
                        + "".join(" · " + x for x in magic_hit("my", ai_b["v"], ai_b.get("magic"))),
                        my=-n, pause=0.8 if n == 0 else 0.4, fx="opp", ball=ai_b["t"], hit=True)
