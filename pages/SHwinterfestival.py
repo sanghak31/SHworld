@@ -4387,9 +4387,18 @@ def pick_node(k):
     s.pt_sel, s.pot_msg = k, None
 
 
+# 자리를 직접 정한 트리: {트리: {노드: 가로 칸 번호}} (0이 가장 왼쪽, 빠진 노드가 있으면 자동 배치)
+TREE_COLS = {"12": {"12": 1.5,
+                    "12-1": 1, "12-1-1": 1, "12-1-1-1": 1, "12-1-1-1-1": 1, "12-1-2": 0, "12-1-1-2": 0,
+                    "12-2": 2, "12-2-1": 2, "12-2-1-1": 2, "12-2-1-1-1": 2, "12-2-2": 3, "12-2-1-2": 3}}
+
+
 def tree_layout(t):
     """트리 배치: ({노드: 가로 위치(잎 단위)}, 잎 수, 층 수). 부모는 자식들의 가운데에 놓임"""
     ks = tree_nodes(t)
+    cols = TREE_COLS.get(t, {})
+    if set(cols) == set(ks):
+        return {k: cols[k] + 0.5 for k in ks}, int(max(cols.values())) + 1, max(k.count("-") for k in ks) + 1
     kids = {k: [c for c in ks if node_parent(c) == k] for k in ks}
     pos, n = {}, 0
 
