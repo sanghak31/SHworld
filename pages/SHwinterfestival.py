@@ -2005,15 +2005,28 @@ def magic_boost():
             + 100 * has_node("12-1-1-1-1"))
 
 
+def magic_boosted(kind):
+    """기초 마법 증폭이 적용되는 상태이상인지 (하드 마법 적용: 악의 표식을 뺀 모두 / 악의 마법 적용: 악의 표식도)"""
+    if kind == "devil":
+        return has_node("12-1-1-2")
+    return kind in ("bleeding", "burn", "poison") or has_node("12-1-2")
+
+
 def tick_boost():
     """잠재력 '틱 데미지 증폭': 상대가 받는 출혈·화염·중독 피해 증가율(%) 20 → 50 → 100 → 200"""
     return 20 * has_node("12-2") + 30 * has_node("12-2-1") + 50 * has_node("12-2-1-1") + 100 * has_node("12-2-1-1-1")
 
 
+def opp_hurt_n(kind):
+    """상대의 상처·악의 표식이 늘리는 피해 (잠재력 '상처 적용'·'악의 표식 적용'이면 틱 데미지 증폭만큼 더)"""
+    n = st_n("opp", kind)
+    return (n * (100 + tick_boost()) + 50) // 100 if has_node({"wound": "12-2-2", "devil": "12-2-1-2"}[kind]) else n
+
+
 def add_status(who, kind, n=1):
     """상태이상 부여: add_status("opp", "burn", 3) → 상대에게 화염 3스택. 로그에 쓸 글을 돌려줌"""
     icon, name = STATUS[kind][:2]
-    if who == "opp" and kind in ("bleeding", "burn", "poison"):
+    if who == "opp" and magic_boosted(kind):
         n = (n * (100 + magic_boost()) + 50) // 100
     box = s.get("status") or {"my": {}, "opp": {}}
     box[who][kind] = box[who].get(kind, 0) + n
@@ -2171,8 +2184,8 @@ def take_up(who, n):
     """받는 피해 증가: 상처·악의 표식(+1씩) → 취약(+1%씩) → 손상(x1.5)"""
     if n <= 0 or not s.get("status", {}).get(who):
         return n
-    dv = st_n(who, "devil")
-    n = ((int(n) + st_n(who, "wound") + dv) * (100 + st_n(who, "vuln")) + 50) // 100
+    wd, dv = (opp_hurt_n("wound"), opp_hurt_n("devil")) if who == "opp" else (st_n(who, "wound"), st_n(who, "devil"))
+    n = ((int(n) + wd + dv) * (100 + st_n(who, "vuln")) + 50) // 100
     return (n * 3 + 1) // 2 if st_n(who, "broken") else n
 
 
@@ -2208,8 +2221,8 @@ def status_tick(p, who):
         n = st_n(who, kind)
         if n <= 0:
             continue
-        if who == "opp" and kind != "devil":  # 잠재력 '틱 데미지 증폭' (스택은 그대로, 피해만)
-            n = (n * (100 + tick_boost()) + 50) // 100
+        if who == "opp":                      # 잠재력 '틱 데미지 증폭' (스택은 그대로, 피해만)
+            n = opp_hurt_n("devil") if kind == "devil" else (n * (100 + tick_boost()) + 50) // 100
         if who == "opp":                      # 내가 주는 피해: 최종 피해 증가와 저주 적용 (눈더미는 쓰지 않음)
             n = curse_hit(n, pile=False)[0]
         else:
@@ -4210,10 +4223,14 @@ POT_NODES = {
     "12-1-1": ("🔮", "상급 기초 마법 증폭", "기초 마법의 증폭량이 30% → 50%로 증가합니다", 158900),
     "12-1-1-1": ("🔮", "최상급 기초 마법 증폭", "기초 마법의 증폭량이 50% → 100%로 증가합니다", 5483700),
     "12-1-1-1-1": ("🔮", "최종 기초 마법 증폭", "기초 마법의 증폭량이 100% → 200%로 증가합니다", 23745800),
+    "12-1-1-2": ("👿", "악의 마법 적용", "이제 악의 표식도 기초 마법 증폭의 효과를 받습니다", 10000000),
+    "12-1-2": ("🌀", "하드 마법 적용", "이제 기초 마법 증폭의 효과가 악의 표식을 제외한 모든 상태이상에 적용됩니다", 10000000),
     "12-2":  ("☄️", "틱 데미지 증폭", "출혈 / 화염 / 중독의 피해량이 20% 증가합니다", 24000),
     "12-2-1": ("☄️", "상급 틱 데미지 증폭", "틱 데미지 증폭량이 20% → 50%로 증가합니다", 150000),
     "12-2-1-1": ("☄️", "최상급 틱 데미지 증폭", "틱 데미지 증폭량이 50% → 100%로 증가합니다", 4582900),
     "12-2-1-1-1": ("☄️", "최종 틱 데미지 증폭", "틱 데미지 증폭량이 100% → 200%로 증가합니다", 24938500),
+    "12-2-1-2": ("👿", "악의 표식 적용", "이제 악의 표식도 틱 데미지 증폭의 효과를 받습니다", 10000000),
+    "12-2-2": ("🩹", "상처 적용", "이제 상처도 틱 데미지 증폭의 효과를 받습니다", 1000000),
 }
 POT_TREE_NAMES = {"1": "대비 트리", "2": "전략 트리", "3": "마녀 트리", "4": "쿨타임 트리",
                   "5": "상점 트리", "6": "골드 트리", "7": "피해량 트리", "8": "PP 효율 트리", "9": "스킵 트리", "10": "확장 트리",
