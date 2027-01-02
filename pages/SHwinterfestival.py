@@ -20,6 +20,9 @@ import streamlit as st
 
 st.set_page_config(page_title="랜덤 눈싸움", page_icon="❄️")
 
+# 앱 다운로드 버튼이 여는 주소 (홈 화면에 아이콘을 추가하는 안내 페이지). 비어 있으면 유저에게는 버튼이 안 보임
+APP_URL = "https://sanghak31.github.io/snowball/"
+
 s = st.session_state
 
 BASE_MY_HP = 20          # 내 기본 최대 HP
@@ -5154,6 +5157,7 @@ NOTICES = [
         "🆓 마녀 트리에 저주 리롤 제공 노드 3개 추가: 저주 라운드마다 저주 리롤이 최대 3번 무료",
         "🌠 별빛 트리 추가: 강화 능력을 얻으면 최대체력 증가, 능력 리롤과 능력 강화의 가격 할인",
         "🔮 마법 트리 추가: 상대에게 주는 출혈, 화염, 중독의 양과 피해 증가, 상태이상 강화",
+        "📲 앱 다운로드 추가: 휴대폰 홈 화면에 아이콘을 만들어 바로 게임 접속 (사이드바의 공지사항 아래)",
     ]),
     ("2027-01-01", [
         "📅 출석체크 추가: 매일 PP를 받고, 연속으로 출석하면 연속 일수마다 1%씩 보너스 (로그인 필요)",
@@ -6575,6 +6579,10 @@ if s.screen in ("title", "dex", "board", "account", "potential", "att", "quest",
                      disabled=s.screen == "notice"):
             s.screen = "notice"
             st.rerun()
+        if APP_URL:
+            st.link_button("📲 앱 다운로드", APP_URL, use_container_width=True)
+        elif is_admin():                      # 주소를 넣기 전: 제작자에게만 알려줌
+            st.button("📲 앱 다운로드 (주소 필요)", key="side_app", use_container_width=True, disabled=True)
         if st.button("✉️ 문의하기", key="side_inquiry", use_container_width=True,
                      disabled=s.screen == "inquiry"):
             s.screen, s.inq_list, s.inq_msg = "inquiry", None, None
