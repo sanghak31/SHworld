@@ -14,11 +14,15 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
-st.set_page_config(page_title="랜덤 눈싸움", page_icon="❄️")
+# 주소 끝에 ?admin=1이 붙어 있으면 '눈덩이 관리' (유저 관리 화면만 나옴, 제작자 계정만 볼 수 있음)
+ADMIN_APP = st.query_params.get("admin") == "1"
+st.set_page_config(page_title="눈덩이 관리" if ADMIN_APP else "랜덤 눈싸움", page_icon="🛠️" if ADMIN_APP else "❄️")
 
 # 앱 다운로드 버튼이 여는 주소 (홈 화면에 아이콘을 추가하는 안내 페이지). 비어 있으면 유저에게는 버튼이 안 보임
 APP_URL = "https://sanghak31.github.io/snowball/"
@@ -3611,8 +3615,75 @@ def _pw_hash(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), PW_ROUNDS).hex()
 
 
+def _pw_mark(h):
+    """새 웹 서버에 저장하는 비밀번호 확인값 (해시를 한 번 더 해시). 새 웹에서 가입한 회원은 시트에도 'sha:확인값'으로 적힘"""
+    return h[4:] if h.startswith("sha:") else hashlib.sha256(h.encode("utf-8")).hexdigest()
+
+
+# ---- 새 웹과 계정·PP 함께 쓰기
+# Secrets에 [web] url, key가 있을 때만 켜짐. 켜지면 PP와 잠재력은 새 웹 서버의 기록이 진짜이고, 시트에는 복사본만 남김
+WEB_TIMEOUT = 8
+
+
+def _web_conf():
+    """(주소, 열쇠). 설정이 없으면 None → 지금까지처럼 시트만 씀"""
+    try:
+        web = st.secrets["web"]
+        return str(web["url"]).rstrip("/"), str(web["key"])
+    except Exception:
+        return None
+
+
+def web_call(path, body):
+    """새 웹 서버에 부탁하기. 응답이 없으면 한 번 더 (같은 op는 서버가 한 번만 처리하므로 PP가 두 번 더해지지 않음)"""
+    url, key = _web_conf()
+    req = urllib.request.Request(f"{url}/api/sync/{path}", json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                                 {"Content-Type": "application/json", "X-Sync-Key": key, "User-Agent": "snowball-site/1"})
+    for again in (False, True):
+        try:
+            with urllib.request.urlopen(req, timeout=WEB_TIMEOUT) as res:
+                return json.loads(res.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and not again:
+                continue
+            try:
+                msg = json.loads(e.read().decode("utf-8"))["error"]
+            except Exception:
+                msg = f"새 웹 서버 오류 {e.code}"
+            raise RuntimeError(msg) from None
+        except (OSError, ValueError):
+            if again:
+                raise RuntimeError("새 웹 서버에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.") from None
+
+
+def _user_add(uid, salt, h, now):
+    """회원 한 명을 시트(또는 파일)에 추가"""
+    conf = _sheet_conf()
+    if conf is not None:
+        _tab_wide(conf, USER_SHEET, USER_HEADER).append_row([uid, salt, h, now, now], value_input_option="RAW")
+        return
+    try:
+        with open(USER_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    data[uid] = {"salt": salt, "hash": h, "date": now, "last": now}
+    with open(USER_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
 def _user_row(uid):
-    """(salt, hash) 또는 None"""
+    """(salt, hash) 또는 None. 새 웹에서 가입한 회원이면 시트에도 추가함"""
+    row = _user_sheet_row(uid)
+    if row is None and uid and _web_conf():
+        u = web_call("user", {"id": uid})["user"]
+        if u:
+            row = u["salt"], "sha:" + u["mark"]
+            _user_add(uid, *row, u["joined"])
+    return row
+
+
+def _user_sheet_row(uid):
     conf = _sheet_conf()
     if conf is not None:
         ws = _tab(conf, USER_SHEET, USER_HEADER)
@@ -3644,18 +3715,9 @@ def sign_up(uid, pw, pw2):
         salt = os.urandom(16).hex()
         h = _pw_hash(pw, salt)
         now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
-        conf = _sheet_conf()
-        if conf is not None:
-            _tab_wide(conf, USER_SHEET, USER_HEADER).append_row([uid, salt, h, now, now], value_input_option="RAW")
-        else:
-            try:
-                with open(USER_FILE, encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception:
-                data = {}
-            data[uid] = {"salt": salt, "hash": h, "date": now, "last": now}
-            with open(USER_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+        if _web_conf():                       # 새 웹에 먼저 (같은 아이디가 양쪽에 따로 생기지 않게)
+            web_call("join", {"id": uid, "salt": salt, "mark": _pw_mark(h), "joined": now})
+        _user_add(uid, salt, h, now)
     except Exception as e:
         return False, f"가입하지 못했어요: {e}"
     s.user = uid
@@ -3689,7 +3751,7 @@ def log_in(uid, pw):
         row = _user_row(uid)
     except Exception as e:
         return False, f"로그인하지 못했어요: {e}"
-    if row is None or not hmac.compare_digest(_pw_hash(pw or "", row[0]), row[1]):
+    if row is None or not hmac.compare_digest(_pw_mark(_pw_hash(pw or "", row[0])), _pw_mark(row[1])):
         return False, "아이디 또는 비밀번호가 맞지 않아요."
     s.user = uid
     touch_login(uid)
@@ -3933,6 +3995,25 @@ def forget_login():
                     _login_write(conf, i, ["-", "-", "0000-00-00", "-"], rows)
         except Exception:
             pass                              # 시트 오류여도 쿠키는 지워짐
+
+
+def renew_login():
+    """눈덩이 관리: 열 때마다 이 기기의 자동 로그인 기간을 다시 늘림 (자주 쓰면 비밀번호를 다시 묻지 않음)"""
+    token = s.get("cookie_token")
+    if not token:
+        return
+    cookie_do("set", token)                   # 쿠키 기간은 매번 (아이폰은 쿠키가 1주일만 유지됨)
+    try:
+        conf = _sheet_conf()
+        rows = _login_rows(conf)
+        until = (datetime.now(KST) + timedelta(days=LOGIN_DAYS)).strftime("%Y-%m-%d")
+        for i, row in enumerate(rows):
+            if len(row) >= 4 and row[0] == _token_hash(token):
+                if row[2] < until:
+                    _login_write(conf, i, [row[0], row[1], until, row[3]], rows)
+                break
+    except Exception:
+        pass                                  # 시트 오류: 원래 기간은 그대로라 다음에 다시
 
 
 def _cookie_box():
@@ -4314,7 +4395,19 @@ def node_parent(k):
 
 
 def pot_load(uid):
-    """회원의 잠재력 기록 {"snp": 숫자, "nodes": [노드...], "runs": {판 id: 정산한 레벨}}"""
+    """회원의 잠재력 기록 {"snp": 숫자, "nodes": [노드...], "runs": {판 id: 정산한 레벨}}
+    새 웹과 함께 쓰는 중이면 그 서버에서 읽음. 서버에 아직 없는 회원은 시트 기록을 한 번 옮김"""
+    if not _web_conf():
+        return pot_sheet_load(uid)
+    raw = web_call("pot", {"id": uid})["data"]
+    if raw is None:
+        raw = web_call("pot", {"id": uid, "seed": pot_sheet_load(uid)})["data"]
+    pot = pot_parse(json.dumps(raw))
+    pot["_b"] = raw                           # 읽었을 때의 기록: 저장할 때 바뀐 만큼만 보냄
+    return pot
+
+
+def pot_sheet_load(uid):
     conf = _sheet_conf()
     raw = None
     if conf is not None:
@@ -4351,9 +4444,86 @@ def pot_parse(raw):
 
 
 def pot_save(uid, data):
+    if _web_conf():
+        pot_web_save(uid, data)
+    else:
+        pot_sheet_save(_sheet_conf(), uid, data)
+    if uid == s.get("user"):              # 제작자가 다른 회원에게 지급할 때는 내 화면을 바꾸지 않음
+        s.pot = data
+
+
+def pot_web_save(uid, data):
+    """읽은 뒤로 바뀐 만큼(+PP, 새 노드)만 서버에 보냄. 그사이 새 웹에서 바뀐 것이 있어도 덮어쓰지 않음"""
+    old = data.pop("_b")
+    on, nn, runs = old["nodes"], data["nodes"], old["runs"]
+    out = web_call("save", {"id": uid, "op": secrets.token_hex(8), "from": old["v"], "v": data["v"],
+                            "snp": data["snp"] - old["snp"], "total": data["total"] - old["total"],
+                            "add": [k for k in nn if k not in on], "del": [k for k in on if k not in nn],
+                            "runs": {k: v for k, v in data["runs"].items() if runs.get(k) != v},
+                            "drop": [k for k in runs if k not in data["runs"]]})
+    data.update(out["data"])                  # 합쳐진 결과로 화면도 맞춤
+    data["_b"] = json.loads(json.dumps(out["data"]))
+    box, conf = _store(), _sheet_conf()
+    with box["lock"]:                         # 시트의 복사본은 뒤에서 천천히 (서버에 문제가 생겼을 때를 위한 보관용)
+        wait = box.setdefault("pot_bak", {})
+        if out["ver"] > wait.get(uid, (0, None))[0]:
+            wait[uid] = (out["ver"], out["data"])
+        go, box["pot_bak_on"] = not box.get("pot_bak_on"), True
+    if go:
+        threading.Thread(target=pot_backup, args=(box, conf), daemon=True).start()
+
+
+def pot_backup(box, conf):
+    """시트에 PP 복사본 저장. st 함수를 쓰지 않음. 실패하면 다음 저장 때 다시"""
+    while True:
+        with box["lock"]:
+            if not box["pot_bak"]:
+                box["pot_bak_on"] = False
+                return
+            uid, (ver, data) = next(iter(box["pot_bak"].items()))
+        try:
+            pot_sheet_save(conf, uid, data)
+        except Exception:
+            with box["lock"]:
+                box["pot_bak_on"] = False
+            return
+        with box["lock"]:
+            if box["pot_bak"].get(uid, (0, None))[0] == ver:
+                del box["pot_bak"][uid]
+
+
+def web_move():
+    """제작자: 시트의 모든 회원을 새 웹 서버로 옮김. 이미 옮긴 회원의 PP는 건드리지 않음 → (회원 수, 이번에 옮긴 수)"""
+    conf = _sheet_conf()
+    if conf is not None:
+        users = [(list(r) + [""] * 4)[:4] for r in _tab_wide(conf, USER_SHEET, USER_HEADER).get_all_values()[1:]]
+        pots = {r[0]: r[1] for r in _tab(conf, POT_SHEET, POT_HEADER).get_all_values()[1:] if len(r) > 1}
+    else:
+        with open(USER_FILE, encoding="utf-8") as f:
+            users = [[k, u["salt"], u["hash"], u.get("date", "")] for k, u in json.load(f).items()]
+        pots = {}
+        if os.path.exists(POT_FILE):
+            with open(POT_FILE, encoding="utf-8") as f:
+                pots = json.load(f)
+    best = {}
+    for r in _fetch_rows(conf):
+        if r["계정"]:
+            k = (r["계정"], row_mode(r) == DUAL)
+            best[k] = max(best.get(k, 0), r["클리어 레벨"])
+    items, seen = [], set()
+    for uid, salt, h, joined in users:
+        if uid and salt and h and uid not in seen:
+            seen.add(uid)
+            items.append({"id": uid, "salt": salt, "mark": _pw_mark(h), "joined": joined, "pot": pot_parse(pots.get(uid)),
+                          "dual": best.get((uid, True), 0), "classic": best.get((uid, False), 0)})
+    new = sum(web_call("import", {"users": items[i:i + 15]})["new"] for i in range(0, len(items), 15))
+    return len(items), new
+
+
+def pot_sheet_save(conf, uid, data):
+    data = {k: v for k, v in data.items() if k != "_b"}
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
-    conf = _sheet_conf()
     if conf is not None:
         ws = _tab(conf, POT_SHEET, POT_HEADER)
         ids = ws.col_values(1)
@@ -4371,8 +4541,6 @@ def pot_save(uid, data):
         allp[uid] = raw
         with open(POT_FILE, "w", encoding="utf-8") as f:
             json.dump(allp, f, ensure_ascii=False)
-    if uid == s.get("user"):              # 제작자가 다른 회원에게 지급할 때는 내 화면을 바꾸지 않음
-        s.pot = data
 
 
 def my_pot():
@@ -4383,7 +4551,10 @@ def my_pot():
         try:
             s.pot = pot_load(s.user)
         except Exception:
-            s.pot = {"snp": 0, "nodes": [], "runs": {}, "v": POT_VERSION}
+            try:                              # 새 웹 서버가 안 될 때: 시트의 복사본으로 보여줌 (저장은 서버가 될 때만)
+                s.pot = pot_sheet_load(s.user)
+            except Exception:
+                s.pot = {"snp": 0, "nodes": [], "runs": {}, "v": POT_VERSION}
         s.pot_user = s.user
     return s.pot
 
@@ -5442,6 +5613,10 @@ def adm_load():
         users = [(k, u.get("date", ""), u.get("last", ""), u.get("play", 0), u.get("seen", ""),
                   u.get("clear", "")) for k, u in read(USER_FILE).items()]
         pots = read(POT_FILE)
+    if _web_conf():                           # 새 웹과 함께 쓰는 중: PP는 서버 기록으로, 새 웹에서만 가입한 회원도 보여줌
+        web, have = web_call("all", {}), {u[0] for u in users}
+        pots.update({k: json.dumps(v) for k, v in web["pots"].items()})
+        users += [(u["id"], u["joined"], "", 0, "", "") for u in web["users"] if u["id"] not in have]
     best = {}                                 # 리더보드의 듀얼 최고기록
     for r in _fetch_rows(conf):
         if r["계정"] and row_mode(r) == DUAL:
@@ -6124,6 +6299,14 @@ def user_admin_screen():
     if st.button("🔄 새로고침", key="adm_reload", use_container_width=True):
         s.adm_list, s.adm_msg, s.adm_ask = None, None, None
         st.rerun()
+    if _web_conf() and st.button("🌐 새 웹으로 회원 옮기기", key="adm_web", use_container_width=True):
+        try:
+            n, new = web_move()
+            s.adm_msg = f"🌐 전체 {n}명 중 {new}명을 새로 옮겼어요." if new else f"🌐 {n}명 모두 이미 옮겨져 있어요."
+        except Exception as e:
+            s.adm_msg = f"옮기지 못했어요. 다시 눌러 주세요: {e}"
+        s.adm_list = None
+        st.rerun()
     if s.get("adm_list") is None:
         try:
             s.adm_list = adm_load()
@@ -6523,6 +6706,60 @@ def toggle_mobile():
 def toggle_modes():
     s.modes_hidden = not s.get("modes_hidden")
 
+
+def admin_app():
+    """눈덩이 관리: 유저 관리 화면만 보여줌. 제작자 계정이 아니면 아무 정보도 나오지 않음"""
+    st.markdown("""<style>
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
+[data-testid="stMainBlockContainer"] { padding: 3.2rem 1rem 3rem; max-width: 760px; }
+@media (max-width: 640px) { .stApp .tt-title { font-size: 2.2rem !important; } }
+</style>""", unsafe_allow_html=True)
+    if is_admin() and not s.get("adm_renewed"):
+        s.adm_renewed = True
+        renew_login()
+    auto_login()                              # 쿠키로 자동 로그인 (새로 저장할 쿠키도 여기서 처리)
+    if is_admin():
+        s.screen = "user_admin"
+        user_admin_screen()
+        if st.button("이 기기에서 로그아웃", key="adm_logout", use_container_width=True):
+            forget_login()
+            s.user, s.adm_list, s.adm_msg, s.adm_ask, s.adm_renewed = None, None, None, None, None
+            st.rerun()
+        return
+    menu_title("🛠️ 눈덩이 관리")
+    if s.get("cookie_op") and s.cookie_op[0] == "get":   # 아직 쿠키를 읽는 중
+        st.caption("자동 로그인을 확인하는 중이에요…")
+        return
+    if s.get("user"):
+        st.warning("제작자 계정으로만 볼 수 있어요.")
+        if st.button("로그아웃하고 다시 로그인", key="adm_switch", use_container_width=True):
+            forget_login()
+            s.user = None
+            st.rerun()
+        return
+    with st.form("adm_login"):
+        st.caption("이 기기에서는 처음 한 번만 로그인하면 돼요.")
+        uid = st.text_input("아이디", max_chars=ID_MAX)
+        pw = st.text_input("비밀번호", type="password")
+        ok = st.form_submit_button("로그인", type="primary", use_container_width=True)
+    if ok:
+        good, msg = log_in(uid, pw)
+        if good and is_admin():
+            s.adm_renewed = True
+            try:
+                remember_login()
+            except Exception:
+                s.adm_msg = "자동 로그인은 켜지 못했어요. 다음에 열 때 다시 로그인해 주세요."
+            st.rerun()
+        if good:                              # 다른 계정: 로그인해 두지 않음
+            s.user = None
+            msg = "제작자 계정으로만 볼 수 있어요."
+        st.error(msg)
+
+
+if ADMIN_APP:
+    admin_app()
+    st.stop()
 
 if "mobile" not in s:
     s.mobile = st.query_params.get("m") == "1"
