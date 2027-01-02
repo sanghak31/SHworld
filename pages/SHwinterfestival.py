@@ -770,7 +770,7 @@ RELICS = {
     "rocksmash": {"name": "강타 짱돌", "icon": "💥", "grade": "전설", "price": 37000, "stack": False,
                   "desc": "짱돌 첨가된 눈덩이가\n상대방의 잃은 체력의\n10%만큼의 추가피해를 줍니다"},
     "rockgiant": {"name": "거대 짱돌", "icon": "⛰️", "grade": "신화", "price": 70000, "stack": False,
-                  "desc": "짱돌 첨가된 눈덩이가\n상대방의 최대체력의\n40%만큼의 추가피해를 줍니다"},
+                  "desc": "짱돌 첨가된 눈덩이가\n상대방의 최대체력의\n20%만큼의 추가피해를 줍니다"},
     "rollatk":  {"name": "공격 구르기", "icon": "🤾", "grade": "영웅", "price": 12000, "stack": False,
                  "desc": "구르기 사용시\n다음 나의 눈덩이의\n피해가 20% 증가합니다"},
     "rollchain": {"name": "연속 구르기", "icon": "🔁", "grade": "전설", "price": 35000, "stack": False,
@@ -1067,7 +1067,7 @@ GIANTSWORD_RATE = 0.4           # 거인학살자의 검: 라운드 시작시 �
 PADLEATHER_RATE = 0.5           # 패딩 가죽: 패딩 착용시 상대 피해 -50%
 ROCKSPLIT_RATE, ROCKSPLIT_N = 0.2, 2   # 분열 짱돌: 다음 눈덩이 2개에 짱돌 20%
 ROCKSMASH_RATE = 0.1            # 강타 짱돌: 상대가 잃은 체력의 10% 추가피해
-ROCKGIANT_RATE = 0.4            # 거대 짱돌: 상대 최대체력의 40% 추가피해
+ROCKGIANT_RATE = 0.2            # 거대 짱돌: 상대 최대체력의 20% 추가피해
 ROLLATK_RATE = 20               # 공격 구르기: 구르기 사용시 내 눈덩이 피해 +20%
 ROLLCHAIN_CD = 2                # 연속 구르기: 회피 성공시 구르기 쿨타임 -2
 RADARAMP_RATE = 20              # 증폭 레이더: 조사한 눈덩이 피해 +20%
@@ -6096,8 +6096,10 @@ ADM_STATS = ("플레이 시간(분)", "최고 라운드", "가장 최근 클리�
 
 
 def adm_stats(rows):
-    """모든 유저의 평균과 최고 (최고 기록을 가진 회원 이름도)"""
-    out = []
+    """모든 유저의 평균과 최고 (최고 기록을 가진 회원 이름도). 제작자 계정은 빼고 계산"""
+    rows, out = [u for u in rows if u["아이디"] != ADMIN_ID], []
+    if not rows:
+        return out
     for k in ADM_STATS:
         top = max(u[k] for u in rows)
         who = [u["아이디"] for u in rows if u[k] == top] if top else []
@@ -6136,6 +6138,8 @@ def user_admin_screen():
         if every:
             st.markdown(f"#### 🌐 모든 유저 ({len(rows)}명)")
             st.dataframe(adm_stats(s.adm_list), use_container_width=True, hide_index=True)
+            if ADMIN_ID in rows:
+                st.caption(f"통계는 제작자 계정({ADMIN_ID})을 뺀 {len(rows) - 1}명으로 계산해요.")
         else:
             u = rows[uid]
             try:
@@ -7588,12 +7592,12 @@ def compute_throw():
     if s.ambi_used and rcount("ambismash") and my_final:   # 강타 양손잡이: 던진 눈덩이마다
         bonus += int(opp_max_hp(s.level) * SMASH_MAX_RATE) * len(my_final)
     if rock and my_final and s.get("trap_hit") and rcount("thornrock") and relic_ab_owned("thornrock"):
-        bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * THORNROCK_RATE)   # 가시 박힌 짱돌
+        bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * THORNROCK_RATE) * len(my_final)   # 가시 박힌 짱돌: 눈덩이마다
     if rock and my_final:
         if rcount("rocksmash"):
-            bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * ROCKSMASH_RATE)
+            bonus += int((opp_max_hp(s.level) - logical_hp("opp")) * ROCKSMASH_RATE) * len(my_final)   # 던진 눈덩이마다
         if rcount("rockgiant"):
-            bonus += int(opp_max_hp(s.level) * ROCKGIANT_RATE)
+            bonus += int(opp_max_hp(s.level) * ROCKGIANT_RATE) * len(my_final)
     if bonus and devil_on and rcount("demonrock"):            # 악마의 짱돌: 짱돌 추가피해 +44%
         bonus = int(bonus * DEMON_44 + 0.5)
     bonus = extra_dmg(bonus)                                   # 잠재력 '추가피해 강화'
